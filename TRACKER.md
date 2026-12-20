@@ -35,7 +35,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| B1 | Data: train the predictor on ABO (Amazon Berkeley Objects; direct download, no request form), holding out the ABO-500 test objects; hand-weighed test set size still undecided | in progress | calebwang26 (with coding agent) | |
+| B1 | Data: train the predictor on ABO (direct download), holding out the ABO-500 test objects. No hand-weighed objects (owner's decision); testing uses public datasets only | in progress | calebwang26 (with coding agent) | |
 | B2 | Object describer | todo | calebwang26 (with coding agent) | |
 | B3 | Search with cache | todo | calebwang26 (with coding agent) | |
 | B4 | Match checker | todo | calebwang26 (with coding agent) | |
@@ -87,6 +87,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
 | 2026-12-19 | Tracker lives in `TRACKER.md` | |
+| 2026-12-19 | No hand-weighed or physically measured objects; use online datasets only | Part B data & evaluation |
 | 2026-12-19 | Caleb takes Part B, Titanicspike takes Part A | owners of all A & B items |
 | 2026-12-19 | The full Part A, B & C breakdown goes in the public `README.md` | README only |
 | 2026-12-19 | Claude API is fine for the search layer; key lives in a git-ignored `.env` | Part B search |
