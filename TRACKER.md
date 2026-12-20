@@ -48,7 +48,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
 | B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
-| B13 | Join the search layer end to end (describe, search, extract, match, estimate) behind the shared cache & run it on about 10 well-documented products | in progress | coding agent 4 | |
+| B13 | Search layer joined end to end (photo to estimate, with friction from the material table). On 12 branded products: a mass for 12 of 12, published weight within 1 std for 9 & within 2 std for 12. Not a held-out score | done | coding agent 4 | [#12](https://github.com/calebwang26/robotics-env-calibration-layer/pull/12) |
 
 ## Part C: joining the two & showing the payoff
 
@@ -101,6 +101,10 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Joints: no public dataset gives measured joint limits, friction or damping for named furniture. Real-IKEA has no public release; ArtVIP's 37 IKEA assets are usable for type, count & axis only (its limits are round defaults, & its licence is unclear, so nothing from it is committed).
 - Joints: documentation stated a range for only 2 of 12 joints; axis direction is always inferred from the part name; position of the axis on the object is unknown. Possible next steps: look up the hinge's own page for a door's angle; restrict sources to the maker's domain; fix the hinge 2-pack count.
 
+- Search chain weak points (from the 12-product run): the describer misreads size, revision or model from a photo (3 of 12) & nothing downstream corrects it; an "exact" verdict can be confidently wrong (Raspberry Pi B+ for B, 21% off with a 10% std); resellers disagree with makers & the maker's page gets no preference; many maker pages refuse fetches; no size means "near" at best.
+- Search chain: center of mass is a placeholder until the estimator lands; `ProductSpecs` should gain `item_weight_options` & `item_weight_spread` (currently in `other`); friction takes the first material the table knows (e.g. "copper" for a circuit board); the density cross-check only catches gross errors.
+- Search chain not yet tested on: real phone photos or scans, objects with no logo, blocked domains on a live run, independently measured weights.
+
 ## Waiting on the owner
 
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
@@ -126,10 +130,11 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.64 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.08 on the API, $0 on AWS. No paid work in progress.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
 | 2026-12-19 | B2 & B3 development & a 5-product smoke test (17 requests, 11 web searches) | up to $3 | about $0.18 (ledger estimate) |
 | 2026-12-19 | B4 & B5 development & a 12-page extraction check (two runs) | up to $3 | about $0.033 |
 | 2026-12-19 | B11 joints: development & an 11-product run (45 requests, 23 web searches, 10 PDF manuals) | up to $4 | about $0.43 |
+| 2026-12-19 | B13 search chain: development & a 12-product end-to-end run, twice (108 requests, 24 web searches) | up to $3 | about $0.44 |
