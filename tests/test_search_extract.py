@@ -436,9 +436,10 @@ def test_specs_keep_every_option_in_other():
          "variant": "Excluding battery"}]
     specs, dropped = extract.specs_from_answer(raw, cand)
     assert specs.item_weight.value == pytest.approx(0.5165)
-    assert specs.other[extract.OPTION_KEY.format(1)].value == pytest.approx(0.557)
-    assert specs.other[extract.OPTION_KEY.format(2)].note == "variant: Excluding battery"
-    assert specs.other[extract.SPREAD_KEY].value == pytest.approx(0.0405)
+    assert specs.item_weight_options[0].value == pytest.approx(0.557)
+    assert specs.item_weight_options[1].note == "Excluding battery"
+    assert specs.item_weight_spread == pytest.approx(0.0405)
+    assert specs.other == {}
 
 
 def test_over_long_pages_are_cut_with_a_warning_but_quotes_check_the_full_text(monkeypatch):

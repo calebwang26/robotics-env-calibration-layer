@@ -1,31 +1,50 @@
-"""A real end-to-end check of the search pipeline on a dozen branded products.
+"""Real end-to-end checks of the search pipeline on branded & unbranded products.
 
-    uv run --env-file .env python -m physest.search.smoke_pipeline
+    uv run --env-file .env python -m physest.search.smoke_pipeline --set dev
+    uv run --env-file .env python -m physest.search.smoke_pipeline --set heldout
 
 NOT part of the test suite: it needs the network & an API key, & it costs
-money (about 5 to 10 US cents per product on the first run; a rerun is free
+money (about 4 to 8 US cents per product on the first run; a rerun is free
 because every call is cached). The unit tests in tests/ use fakes instead.
 
-For each product in PRODUCTS it downloads one photo, runs
-`pipeline.run_pipeline` with the photo & the product's size, & compares the
-estimated mass with the weight the maker publishes.
+Two product sets:
+
+  dev      the 12 products of the first live run (tracker item B13). The
+           chain's rules were changed after looking at these results, so a
+           score on this set says little.
+  heldout  20 products chosen & written down here BEFORE the hardened chain
+           (B14) was run on them, & not used to change any rule afterwards.
+           14 are branded; 6 show no brand or logo in the photo. For those 6
+           the photo & the reference weight come from one shop's listing, &
+           that shop's site is blocked from the search, so the chain has to
+           find the product somewhere else or admit it can't.
+
+For each product it downloads one photo, runs `pipeline.run_pipeline` with
+the photo & the product's size, & compares the estimated mass with the
+published weight.
 
 How to read the result, & what it does NOT show:
 
   * The reference weight is "published": the number on the maker's own page
-    (or, where noted, a reseller's). Nobody weighed anything.
-  * The photos are clean product shots (mostly the maker's own picture, which
-    often shows the logo). A real scan of a real object is harder to identify.
-  * The size given to the pipeline is the maker's published size, so the size
-    check is as favourable as it can be. A measured size would differ by a
-    few percent.
-  * No sites are blocked, so the maker's page is allowed as a source. That is
-    the intended use (look the object up), but it means this checks
-    "can the chain find & read the right page", not "can it estimate a weight
-    it has never seen".
+    (or, where noted, a reseller's or the listing's). Nobody weighed anything.
+  * Most photos are clean product shots. The ones marked "real photo" are
+    ordinary photographs from Wikimedia Commons.
+  * The size given to the pipeline is the published size, so the size check
+    is as favourable as it can be. A measured size would differ by a few
+    percent. Where the maker publishes fewer than three sides, no size is given.
+  * For branded products nothing is blocked, so the maker's page is allowed
+    as a source: that tests "can the chain find & read the right page", not
+    "can it estimate a weight it has never seen".
+
+"Right page" columns. Each product has a rule (`same`) that says, from a
+page's title & address alone, whether the page is about this very product:
+every group in `must` needs one of its words present, & no `must_not` word
+may be. It is a rough automatic check, written before the run; the chosen
+pages were also read by a person for the report.
 """
 
 import argparse
+import json
 import os
 import urllib.request
 
@@ -39,7 +58,7 @@ MM = 0.001
 
 # (id, what it is, photo URL, size in metres or None, published kg, where published)
 # Size is None when the maker does not publish all three sides.
-PRODUCTS = [
+DEV = [
     ("stanley_bottle", "Stanley Classic Legendary Bottle 1.5 qt",
      "https://www.stanley1913.com/cdn/shop/files/B2B_Web_PNG-The-Legendary-Classic-Bottle-"
      "1-5QT-Hammertone-Silver-Front_30af6c9a-5bbb-4770-8504-3422753ba06f.png",
@@ -96,6 +115,172 @@ PRODUCTS = [
      "gopro.com: 'Weight 154g (Camera w/mounting fingers + Battery) 121g (Without Battery)'"),
 ]
 
+
+LB = 0.45359237
+
+
+def P(id, name, photo, dims, kg, where, must, must_not=(), block=(), tags=()):
+    """One held-out product. `must` is a list of groups (each a tuple of
+    alternatives); `tags` are any of "unbranded", "siblings", "real photo"."""
+    return {"id": id, "name": name, "photo": photo, "dims": dims, "kg": kg, "where": where,
+            "must": must, "must_not": must_not, "block": block, "tags": tags}
+
+
+_COMMONS = "https://thumb.wikimedia.org/wikipedia/commons/thumb/"
+_YAMAZAKI = "https://cdn.shopify.com/s/files/1/0066/5737/6307/files/"
+_EASTFORK = "https://cdn.shopify.com/s/files/1/2281/6071/products/"
+
+# Chosen 2026-12-19, before the hardened chain was run on any of them.
+HELDOUT = [
+    # ---- branded: the maker's published weight, nothing blocked ----
+    P("homepod_mini", "Apple HomePod mini",
+      _COMMONS + "3/3f/HomePod_mini_2024.jpg/1280px-HomePod_mini_2024.jpg",
+      (97.9 * MM, 97.9 * MM, 84.3 * MM), 0.345,
+      "support.apple.com/en-us/111914: 'Weight: 0.76 pound (345 grams)'",
+      must=[("homepod mini", "homepod-mini")], tags=("real photo",)),
+    P("leatherman_skeletool", "Leatherman Skeletool multi-tool",
+      "https://www.leatherman.com/cdn/shop/files/skeletool_20260402201835_h7kd.jpg",
+      (4.0 * IN, 1.24 * IN, 0.52 * IN), 5 * LB / 16,
+      "leatherman.com: 'Weight 5 oz'",
+      must=[("skeletool",)], must_not=(" cx", "-cx", "kbx", "kb ", " rx", "-rx"),
+      tags=("siblings",)),
+    P("leatherman_micra", "Leatherman Micra keychain tool",
+      "https://www.leatherman.com/cdn/shop/files/micra_20260402201535_gze7.jpg",
+      (2.5 * IN, 0.75 * IN, 0.37 * IN), 1.8 * LB / 16,
+      "leatherman.com: 'Weight 1.8 oz'", must=[("micra",)]),
+    P("victorinox_classic_sd", "Victorinox Classic SD pocket knife",
+      "https://imageengine.victorinox.com/transform/bf6fa8ec-6a22-4da9-8486-077c9764573e/"
+      "SAK_0_6223__S1",
+      (2.3 * IN, 0.7 * IN, 0.4 * IN), 0.8 * LB / 16,
+      "victorinox.com: 'Weight: 0.8 oz'",
+      must=[("classic sd", "classic-sd")], must_not=("alox",), tags=("siblings",)),
+    P("victorinox_spartan", "Victorinox Spartan pocket knife",
+      "https://imageengine.victorinox.com/transform/3e41526b-7ced-4cc1-8fee-c8447ed9d818/"
+      "SAK_1_3603_S1",
+      (3.6 * IN, 1.0 * IN, 0.6 * IN), 2.1 * LB / 16,
+      "victorinox.com: 'Weight: 2.1 oz'", must=[("spartan",)], tags=("siblings",)),
+    P("arduino_mega_2560", "Arduino Mega 2560 Rev3 board (no size given)",
+      "https://store.arduino.cc/cdn/shop/files/A000067_00.front_1200x900.jpg",
+      None, 0.037,
+      "store.arduino.cc tech specs: 'Weight 37 g' (only length & width are published)",
+      must=[("mega",), ("2560",)], tags=("siblings",)),
+    P("arduino_nano", "Arduino Nano board (no size given)",
+      "https://store.arduino.cc/cdn/shop/files/A000005_03.front_1200x900.jpg",
+      None, 0.007,
+      "store.arduino.cc tech specs: 'Weight 7 g' (only length & width are published)",
+      must=[("nano",)], must_not=("every", "33", "esp32", "rp2040", "matter"),
+      tags=("siblings",)),
+    P("stanley_quencher_40", "Stanley Quencher H2.0 tumbler 40 oz",
+      "https://www.stanley1913.com/cdn/shop/files/"
+      "B2B_Web_PNG-TheQuencherH2.OFlowStateTumbler40OZ-Cream2.0-Front.png",
+      (3.54 * IN, 5.43 * IN, 11.02 * IN), 1.18 * LB,
+      "stanley1913.com: 'Weight: 1.18 lb.'",
+      must=[("quencher",), ("40",)], tags=("siblings",)),
+    P("klean_kanteen_18", "Klean Kanteen Classic 18 oz bottle",
+      "https://www.kleankanteen.com/cdn/shop/files/K18CNFSS-ROV.jpg",
+      (83.3 * MM, 83.3 * MM, 223 * MM), 0.2172,
+      "kleankanteen.com: 'Weight 7.7 ounces (217.2 g)'",
+      must=[("klean kanteen", "kleankanteen", "klean-kanteen"), ("18",)], tags=("siblings",)),
+    P("ath_m50x", "Audio-Technica ATH-M50x headphones (no size given)",
+      "https://www.audio-technica.com/media/catalog/product/cache/"
+      "4c54125f062bf26160bb6e241a5e0899/a/t/ath-m50x_01a.png",
+      None, 0.285,
+      "audio-technica.com: 'Weight 285 g (10 oz), without cable and connector'",
+      must=[("m50x",)], must_not=("m50xbt", "bt2", "sts"), tags=("siblings",)),
+    P("at2020", "Audio-Technica AT2020 microphone",
+      "https://www.audio-technica.com/media/catalog/product/cache/"
+      "4c54125f062bf26160bb6e241a5e0899/a/t/at2020_01a.png",
+      (162.0 * MM, 52.0 * MM, 52.0 * MM), 0.345,
+      "audio-technica.com: 'Weight 12.1 oz (345 g)'",
+      must=[("at2020",)], must_not=("usb", "at2020v", "pk")),
+    P("duncan_imperial", "Duncan Imperial yo-yo (no size given)",
+      "https://duncantoys.com/cdn/shop/files/Duncan_Imperial_Asst._3124IM-GR1-a.png",
+      None, 0.0517,
+      "duncantoys.com: 'Weight : 51.7 g' (no size is published)",
+      must=[("imperial",)], tags=("siblings",)),
+    P("nalgene_32", "Nalgene 32 oz wide mouth bottle",
+      _COMMONS + "0/09/Nalgene_Wide_Mouth_water_bottle_%2849110583652%29.jpg/"
+      "1280px-Nalgene_Wide_Mouth_water_bottle_%2849110583652%29.jpg",
+      (89 * MM, 89 * MM, 210 * MM), 0.17725,
+      "nalgene.com: 'Weight 6.25 oz (177.25g)'",
+      must=[("nalgene",), ("32",)], must_not=("narrow",), tags=("siblings", "real photo")),
+    P("raspberry_pi_pico", "Raspberry Pi Pico board",
+      _COMMONS + "4/41/Raspberry_Pi_Pico_oblique.jpg/1280px-Raspberry_Pi_Pico_oblique.jpg",
+      (51.3 * MM, 21.0 * MM, 3.9 * MM), 0.003,
+      "adafruit.com/product/4864 (a reseller, not the maker): 'Product Weight: 3.0g'",
+      must=[("pico",)], must_not=("pico w", "pico-w", "pico 2", "pico-2", "pico h", "wh"),
+      tags=("siblings", "real photo")),
+    # ---- no brand or logo visible in the photo: the listing is the reference,
+    # ---- & its site is blocked from the search ----
+    P("eastfork_mug", "plain stoneware mug (East Fork 'The Mug')",
+      _EASTFORK + "0bf6ab403584803c9ca31e2fb74984444d506041-2000x2000.jpg",
+      (4.25 * IN, 3.1 * IN, 3.1 * IN), 1.0 * LB,
+      "eastfork.com/products/east-fork-mug: 'Weight: 1 lb'",
+      must=[("east fork", "eastfork", "east-fork"), ("mug",)],
+      must_not=("small mug", "big mug", "diner"),
+      block=("eastfork.com",), tags=("unbranded", "siblings")),
+    P("eastfork_everyday_bowl", "plain stoneware bowl (East Fork 'Everyday Bowl')",
+      _EASTFORK + "6c132d2f9d408687060a5ac916a1e4a77be18be9-2000x2000.jpg",
+      (8.0 * IN, 8.0 * IN, 2.25 * IN), 1.3 * LB,
+      "eastfork.com/products/east-fork-everyday-bowl: 'Weight: 1.3 lb'",
+      must=[("east fork", "eastfork", "east-fork"), ("everyday bowl", "everyday-bowl")],
+      block=("eastfork.com",), tags=("unbranded",)),
+    P("yamazaki_side_table", "steel & wood side table (Yamazaki 'Apto Outline')",
+      _YAMAZAKI + "10801_WH_01.jpg",
+      (0.43, 0.36, 0.61), 11.2,
+      "theyamazakihome.com/products/contour-side-table-steel-wood-black: "
+      "'Weight — 24.7 lbs. (11.2 kg)'",
+      must=[("yamazaki",), ("outline", "contour"), ("side table", "side-table")],
+      block=("theyamazakihome.com",), tags=("unbranded",)),
+    P("yamazaki_trivet", "wooden trivet (Yamazaki 'Apto Wave Magnetic Trivet')",
+      _YAMAZAKI + "11091_WH_02_3.jpg",
+      (0.20, 0.20, 0.02), 0.33,
+      "theyamazakihome.com/products/apto-wave-magnetic-trivet-wood: "
+      "'Weight — 0.73 lbs. (0.33 kg)'",
+      must=[("yamazaki",), ("wave",), ("trivet",)],
+      block=("theyamazakihome.com",), tags=("unbranded",)),
+    P("yamazaki_boot_tray", "steel boot tray (Yamazaki 'Apto Furrow Boot Tray')",
+      _YAMAZAKI + "10490_WH_08_1.jpg",
+      (0.76, 0.355, 0.025), 2.16,
+      "theyamazakihome.com/products/furrow-boot-tray-steel-black: "
+      "'Weight — 4.8 lbs (2.16 kg)'",
+      must=[("yamazaki",), ("furrow", "boot tray", "boot-tray")],
+      block=("theyamazakihome.com",), tags=("unbranded",)),
+    P("uline_rubber_mallet", "rubber mallet, 16 oz (Uline H-2215; no size given)",
+      "https://img.uline.com/is/image/uline/H-2215",
+      None, 1.20 * LB,
+      "uline.com/Product/Detail/H-2215: 'Unit Weight: 1.20 lbs.'",
+      must=[("uline", "h-2215"), ("mallet",)],
+      block=("uline.com",), tags=("unbranded",)),
+]
+
+# The dev set in the same form. `must` is the product's plain name; nothing is blocked.
+_DEV_MUST = {
+    "stanley_bottle": [("stanley",), ("1.5", "1-5", "1.4 l", "1.4l")],
+    "victorinox_huntsman": [("huntsman",)], "arduino_uno": [("uno",)],
+    "leatherman_wave": [("wave",)],
+    "klean_kanteen_27": [("klean kanteen", "kleankanteen", "klean-kanteen"), ("27", "800")],
+    "fellow_stagg_ekg": [("stagg",), ("ekg",)],
+    "msr_pocketrocket2": [("pocketrocket 2", "pocketrocket-2", "pocket rocket 2")],
+    "fujifilm_xt5": [("x-t5", "xt5", "x t5")], "gsi_backpacker_mug": [("backpacker",)],
+    "duncan_butterfly_xt": [("butterfly xt", "butterfly-xt")],
+    "raspberry_pi_3b": [("3 model b", "3-model-b", "pi 3 b", "pi 3 - model b")],
+    "gopro_hero12": [("hero12", "hero 12")],
+}
+_DEV_MUST_NOT = {"msr_pocketrocket2": ("deluxe",), "raspberry_pi_3b": ("b+", "plus")}
+DEV = [P(pid, name, photo, dims, kg, where, must=_DEV_MUST[pid],
+         must_not=_DEV_MUST_NOT.get(pid, ()))
+       for pid, name, photo, dims, kg, where in DEV]
+SETS = {"dev": DEV, "heldout": HELDOUT}
+
+
+def same_product(product, title, url):
+    """The rough automatic test: is this page about this very product?"""
+    text = f" {title} {url} ".lower()
+    return (all(any(word in text for word in group) for group in product["must"])
+            and not any(word in text for word in product["must_not"]))
+
+
 _EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
                "image/gif": ".gif"}
 
@@ -140,8 +325,23 @@ def _failure_reason(trace, mass, published):
     return ""
 
 
+def right_page_status(product, trace):
+    """Where the right page got to: 'chosen', 'read, not chosen', 'found, not
+    read', or 'not found' (it was not among the search results at all)."""
+    chosen = trace.candidates[trace.chosen] if trace.chosen is not None else None
+    if chosen is not None and chosen.mass is not None and same_product(
+            product, chosen.title, chosen.url):
+        return "chosen"
+    if any(same_product(product, t.title, t.url) for t in trace.candidates):
+        return "read, not chosen"
+    if any(same_product(product, title, url) for url, title in trace.candidates_all):
+        return "found, not read"
+    return "not found"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--set", choices=sorted(SETS), default="heldout", dest="which")
     ap.add_argument("--only", nargs="*", help="run just these product ids")
     ap.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
     ap.add_argument("--photo-dir", default=os.path.join("data", "search_smoke", "photos"))
@@ -152,44 +352,67 @@ def main(argv=None):
     cache = Cache(a.cache_dir)
     spent_before = len(ledger.read(a.cache_dir))
     os.makedirs(a.trace_dir, exist_ok=True)
-    rows = []
-    for pid, name, photo_url, dims, published, where in PRODUCTS:
+    rows, n = [], {"run": 0, "mass": 0, "in1": 0, "in2": 0, "exact": 0, "exact_right": 0}
+    for product in SETS[a.which]:
+        pid, name, published = product["id"], product["name"], product["kg"]
         if a.only and pid not in a.only:
             continue
         try:
-            photo = download_photo(pid, photo_url, a.photo_dir)
+            photo = download_photo(pid, product["photo"], a.photo_dir)
         except Exception as e:  # a missing photo is a result, not a crash
-            rows.append(f"| {name} | PHOTO FAILED: {type(e).__name__} {e} | | | | | | | |")
+            rows.append(f"| {name} | PHOTO FAILED: {type(e).__name__} {e} |")
             continue
-        query = ObjectQuery(id=pid, image_paths=(photo,), dimensions_m=dims)
-        estimate, trace = pipeline.run_pipeline(query, cache=cache)
+        query = ObjectQuery(id=pid, image_paths=(photo,), dimensions_m=product["dims"])
+        estimate, trace = pipeline.run_pipeline(query, blocked_domains=product["block"],
+                                                cache=cache)
         with open(os.path.join(a.trace_dir, pid + ".txt"), "w", encoding="utf-8") as f:
             f.write(pipeline.format_trace(estimate, trace))
+        with open(os.path.join(a.trace_dir, pid + ".json"), "w", encoding="utf-8") as f:
+            json.dump(pipeline.trace_to_dict(trace), f, indent=1, ensure_ascii=False)
 
-        d = trace.description
+        d = trace.revised_description or trace.description
         identified = f"{d.brand or '?'} / {d.model_text or '?'}" if d else "(no description)"
+        if trace.revised_description is not None:
+            identified += " (after second reading)"
         chosen = trace.candidates[trace.chosen] if trace.chosen is not None else None
         level = chosen.verdict.level if chosen and chosen.verdict else "-"
+        check = chosen.photo_check.relation if chosen and chosen.photo_check else "-"
+        maker = "maker" if chosen and chosen.maker else "other"
+        status = right_page_status(product, trace)
         mass = estimate.params.get("mass")
+        n["run"] += 1
         if mass is not None:
             z = abs(mass.mean - published) / mass.std
             est = f"{mass.mean * 1000:.1f} +- {mass.std * 1000:.1f} g"
             err = f"{(mass.mean - published) / published:+.0%}"
             in1, in2 = ("yes" if z <= 1 else "no"), ("yes" if z <= 2 else "no")
+            n["mass"] += 1
+            n["in1"] += z <= 1
+            n["in2"] += z <= 2
+            if level == "exact":
+                n["exact"] += 1
+                n["exact_right"] += status == "chosen"
         else:
             est, err, in1, in2 = "(none)", "", "-", "-"
         cost = trace.cost.get("cost_usd", 0.0)
         reason = _failure_reason(trace, mass, published)
         flags = "; ".join(trace.flags)
-        rows.append(f"| {name} | {identified} | {level} | {est} | {published * 1000:.1f} g | "
-                    f"{err} | {in1} | {in2} | ${cost:.3f} | {reason}{' FLAG: ' + flags if flags else ''} |")
-        print(f"done: {pid}: {est} vs {published * 1000:.1f} g ({level})", flush=True)
+        rows.append(
+            f"| {name} [{', '.join(product['tags']) or 'branded'}] | {identified} | {level} | "
+            f"{check} | {maker} | {est} | {published * 1000:.1f} g | {err} | {in1} | {in2} | "
+            f"{status} | ${cost:.3f} | {reason}{' FLAG: ' + flags if flags else ''} |")
+        print(f"done: {pid}: {est} vs {published * 1000:.1f} g ({level}; right page {status})",
+              flush=True)
 
-    print("\n| product | identified as (brand / model) | best match | estimated mass | "
-          "published | error | in 1 std | in 2 std | cost | failure reason / flags |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("\n| product [tags] | identified as (brand / model) | verdict | photo check | "
+          "chosen page | estimated mass | published | error | in 1 std | in 2 std | "
+          "right page (automatic) | cost | failure reason / flags |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     print("\n".join(rows))
-    print("\nthis run: " + ledger.format_total(ledger.total(a.cache_dir, since=spent_before)))
+    print(f"\n{n['run']} products: mass for {n['mass']}, within 1 std {n['in1']}, within 2 std "
+          f"{n['in2']}; verdict 'exact' for {n['exact']}, of which the chosen page passes the "
+          f"automatic same-product test for {n['exact_right']}")
+    print("this run: " + ledger.format_total(ledger.total(a.cache_dir, since=spent_before)))
     print("all runs in this cache: " + ledger.format_total(ledger.total(a.cache_dir)))
     print(f"traces written to {a.trace_dir}/")
 

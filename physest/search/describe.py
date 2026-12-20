@@ -69,6 +69,10 @@ SCHEMA = {
                                       "printed on the object, copied exactly; otherwise empty."},
         "materials": {"type": "array", "items": {"type": "string"},
                       "description": "Materials it appears to be made of, most of the object first."},
+        "contact_material": {"type": "string",
+                             "description": "The material of the outer surface the object "
+                                            "rests on when set down normally, e.g. 'rubber' "
+                                            "for rubber feet under a steel appliance."},
         "features": {"type": "array", "items": {"type": "string"},
                      "description": "Short details that tell this product apart from similar ones."},
         "search_queries": {"type": "array", "items": {"type": "string"},
@@ -77,7 +81,7 @@ SCHEMA = {
         "confidence": {"type": "number",
                        "description": "0 to 1: how sure you are which exact product this is."},
     },
-    "required": ["category", "brand", "model_text", "materials", "features",
+    "required": ["category", "brand", "model_text", "materials", "contact_material", "features",
                  "search_queries", "confidence"],
     "additionalProperties": False,
 }
@@ -93,11 +97,21 @@ design. Leave empty rather than guess.
 - model_text: product name or model number printed on the object, copied \
 exactly. Leave empty if none is visible.
 - materials: what it appears to be made of, main material first.
+- contact_material: the one material of the outer surface that touches the \
+table when the object is set down the way it is normally stored or used (the \
+feet, the base, the underside). It decides how the object slides, & it is \
+often not the main material: a steel kettle on a plastic base, a wooden chair \
+with felt pads. Use a plain material name ("stainless steel", "rubber", \
+"ceramic"). If you cannot see the underside, give the most likely one.
 - features: short details that distinguish this exact product (colour, shape, \
 count, size class, finish, pattern).
 - search_queries: 2 to 4 queries a shopper would type to find this exact \
 product, best first. Put the brand & model text in the first query when known; \
-otherwise describe it specifically. Do not put a shop name in a query.
+otherwise describe it specifically. Do not put a shop name in a query. Many \
+products come in several sizes, capacities, revisions or generations that look \
+alike. Name one in model_text or a query ONLY if it is printed on the object \
+or follows from the measured size given below; otherwise leave it out, so the \
+search is not sent to the wrong variant.
 - confidence: 0 to 1, how sure you are of the exact product (not just the \
 category). A generic unbranded object should score low.
 {size_line}"""
@@ -161,11 +175,29 @@ def _clean_list(value, limit):
     return tuple(out[:limit])
 
 
+def _materials(data):
+    """The materials list with the contact material FIRST.
+
+    ObjectDescription has no field of its own for the contact material, so
+    the rule is: `materials[0]` is the surface that touches the table (when
+    the describer gave one), then the rest in the describer's order. The
+    friction lookup in pipeline.py relies on this order.
+    """
+    listed = list(_clean_list(data["materials"], MAX_ITEMS))
+    contact = data.get("contact_material")
+    contact = _clean(contact) if isinstance(contact, str) else ""
+    if not contact:
+        return tuple(listed)
+    rest = [m for m in listed if m.lower() != contact.lower()]
+    return tuple([contact] + rest)[:MAX_ITEMS]
+
+
 def parse_description(data) -> ObjectDescription:
     """Validate the model's JSON (already a dict) into an ObjectDescription."""
     if not isinstance(data, dict):
         raise DescribeError(f"expected a JSON object, got {type(data).__name__}")
-    missing = [k for k in SCHEMA["required"] if k not in data]
+    # `contact_material` was added later; replies saved before that lack it.
+    missing = [k for k in SCHEMA["required"] if k not in data and k != "contact_material"]
     if missing:
         raise DescribeError(f"description is missing fields: {missing}")
     category = _clean(data["category"])
@@ -178,7 +210,7 @@ def parse_description(data) -> ObjectDescription:
         category=category,
         brand=_clean(data["brand"]) or None,
         model_text=_clean(data["model_text"]) or None,
-        materials=_clean_list(data["materials"], MAX_ITEMS),
+        materials=_materials(data),
         features=_clean_list(data["features"], MAX_ITEMS),
         search_queries=_clean_list(data["search_queries"], MAX_QUERIES),
         confidence=min(1.0, max(0.0, float(conf))),  # clamp into 0..1

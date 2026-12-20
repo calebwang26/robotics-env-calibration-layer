@@ -364,3 +364,150 @@ Example, the same chest of drawers as in B7 (true weight 40.0 kg, a test object;
 - **One seed is saved**, & its sigma scale differs from the 3-seed mean in the tables (1.09 & 1.00 against 1.16 & 1.08).
 - **780 training listings have a logo or "coming soon" card instead of a photo.** They are still in the training data; the image model can learn nothing from them. Dropping them is a possible small improvement, not tried.
 - Everything here is still ABO catalog photos with seller-entered weights. The first test on other data is the next part.
+
+### B9, part 1: the material table's friction against measured friction (2026-12-19)
+
+**The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
+
+There is real signal underneath that average. Where the table has a kinetic row for the material (tier 2), it beats the default (0.137 vs 0.153, relative error 55% vs 83%). The loss comes from one entry: cardboard has only static rows, mostly against rubber, & answers 0.515 for kinetic questions whose measured answers are 0.11 to 0.29.
+
+Code: `eval/answer_keys/` (`friction.py`, `friction_mapping.csv`). Reproduce with `uv run python -m eval.answer_keys.friction`. No API calls. Run on main commit `8f6897d` plus this branch.
+
+#### Setup
+
+- **Answer keys** (details & sources in `docs/answer_keys.md`):
+  - IDPP real friction split: 28 object-surface pairs, kinetic, spring dynamometer. The main test.
+  - NeRF2Physics: 6 surfaces, kinetic, against a felt pad.
+  - SMDRA: 8 materials (mean of 68 layouts each). Whether static or kinetic, & what the probe is made of, could not be verified, so absolute numbers are weak evidence; only the ranking is safe.
+- **Mapping.** `friction_mapping.csv` says which table entry each dataset name stands for, with a reason per row. It was written from the papers' words & photos before scoring. A name is left unmapped when the source does not say what it is made of ("plastic disk", "metal pencil box", the thin white "tablecloth") or the table has no such entry (brick, carpet, concrete, sand, grass, felt, painted metal). 14 of 27 names are mapped.
+- **The question asked.** `friction_lookup(object material, against=surface material, state=...)` in the state the dataset measured: kinetic for IDPP & NeRF2Physics, "combined" (state unknown) for SMDRA. If the object is unmapped, the surface's material is asked about instead. If neither is mapped, the case is counted & not scored.
+- **Baseline.** The table's own default for that state (kinetic 0.38 ± 0.224), which ignores the material. Shown on the same cases the table answered, & on all cases.
+- "Inside 1 std" means |estimate − measured| ≤ the estimate's std.
+
+#### Scoreboard
+
+| dataset | mapped | estimator | mean abs error | mean rel error | bias | inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|---|
+| IDPP (kinetic) | 26 of 28 | material table | 0.191 | 103% | +0.149 | 6/26 (23%) | 17/26 (65%) |
+| | | default, same 26 | 0.173 | 104% | +0.160 | 19/26 (73%) | 26/26 (100%) |
+| | | default, all 28 | 0.178 | 109% | +0.166 | 20/28 (71%) | 28/28 (100%) |
+| NeRF2Physics (kinetic) | 2 of 6 | material table | 0.315 | 51% | −0.117 | 0/2 | 1/2 |
+| | | default, same 2 | 0.282 | 33% | −0.259 | 1/2 | 1/2 |
+| | | default, all 6 | 0.206 | 39% | −0.115 | 4/6 | 5/6 |
+| SMDRA (state unknown) | 4 of 8 | material table | 0.222 | 85% | +0.222 | 0/4 | 4/4 |
+| | | default, same 4 | 0.153 | 69% | +0.125 | 4/4 | 4/4 |
+| | | default, all 8 | 0.221 | 184% | +0.206 | 6/8 | 8/8 |
+| IDPP & NeRF2Physics pooled | 28 of 34 | material table | 0.200 | 99% | +0.130 | 6/28 (21%) | 18/28 (64%) |
+| | | default, same 28 | 0.181 | 99% | +0.130 | 20/28 (71%) | 27/28 (96%) |
+
+With 26 cases the shares are rough: 6 of 26 is compatible with a true rate anywhere from 11% to 42%, & 17 of 26 with 46% to 81% (95% Wilson intervals). Both ranges are clearly below 68% & 95%. NeRF2Physics (2 scored) & SMDRA (4 scored) are too small to conclude anything alone; they agree in direction.
+
+For scale: IDPP's 28 measured values run from 0.105 to 0.544 with mean 0.214. An estimator that always said 0.214 would have a mean absolute error of 0.071. Neither the table nor its default is near that, because both are centred on handbook values around 0.4.
+
+#### IDPP by lookup tier, grade & material asked about
+
+Each row compares the table with the default on the same cases.
+
+| group | n | table: mean abs error | default: mean abs error | table: mean rel error | default: mean rel error | table inside 1 / 2 std |
+|---|---|---|---|---|---|---|
+| tier 2 (kinetic rows for this material) | 16 | 0.137 | 0.153 | 55% | 83% | 5 / 13 |
+| tier 3 (no kinetic row; static & kinetic combined) | 10 | 0.278 | 0.206 | 179% | 138% | 1 / 4 |
+| grade A (2 or more independent sources) | 14 | 0.239 | 0.162 | 143% | 96% | 2 / 7 |
+| grade C (one source) | 12 | 0.136 | 0.187 | 56% | 113% | 4 / 10 |
+| asked about ABS | 6 | 0.098 | 0.212 | 31% | 133% | 3 / 5 |
+| asked about paper | 2 | 0.049 | 0.229 | 38% | 162% | 1 / 2 |
+| asked about wood | 6 | 0.110 | 0.110 | 48% | 48% | 2 / 5 |
+| asked about fabric | 4 | 0.236 | 0.128 | 103% | 58% | 0 / 3 |
+| asked about cardboard | 8 | 0.335 | 0.200 | 214% | 131% | 0 / 2 |
+| everything except cardboard | 18 | 0.127 | 0.161 | 54% | 91% | 6 / 15 |
+
+No lookup reached tier 1 (an exact pair row), tier 4 or tier 5: the table has no row for any of these pairs, so every answer is "this material against anything".
+
+- **Tier matters, in the expected direction.** Kinetic rows for the material beat the default; a combined range standing in for a missing kinetic row loses to it.
+- **Grade does not track accuracy here; it runs backwards.** Grade A answers are worse than grade C ones. Grade counts independent sources, & the grade A answers are cardboard (three static rows from two sources) & wood (many rows, wide range). The grade C answers are single rows that happen to be relevant (stainless steel on ABS). The std multiplier that widens grade C & leaves grade A alone therefore widens the wrong ones on this data.
+- **Which side is asked about barely changes the total.** Asking about the surface first (`--subject surface`) gives 0.195 mean absolute error, 5 of 26 inside 1 std & 16 of 26 inside 2 std.
+
+#### Every case
+
+IDPP, as asked (object first):
+
+| object on surface | measured | table asked for | tier | grade | table says | error | stds off |
+|---|---|---|---|---|---|---|---|
+| disk on gray-towel | 0.333 | fabric | 2 | C | 0.487 ± 0.146 | +0.154 | 1.1 |
+| disk on kitchen-paper | 0.181 | paper | 3 | C | 0.200 ± 0.060 | +0.019 | 0.3 |
+| disk on plastic-paperboard | 0.143 | cardboard | 3 | A | 0.515 ± 0.145 | +0.372 | 2.6 |
+| disk on red-towel | 0.250 | fabric | 2 | C | 0.487 ± 0.146 | +0.237 | 1.6 |
+| disk on table | 0.236 | wood | 2 | A | 0.380 ± 0.076 | +0.144 | 1.9 |
+| disk on table-cloth | 0.167 | (unmapped) | - | - | - | - | - |
+| lego on gray-towel | 0.544 | abs against fabric | 2 | C | 0.140 ± 0.042 | −0.404 | 9.6 |
+| lego on kitchen-paper | 0.128 | abs against paper | 2 | C | 0.140 ± 0.042 | +0.012 | 0.3 |
+| lego on plastic-paperboard | 0.107 | abs against cardboard | 2 | C | 0.140 ± 0.042 | +0.033 | 0.8 |
+| lego on red-towel | 0.192 | abs against fabric | 2 | C | 0.140 ± 0.042 | −0.052 | 1.2 |
+| lego on table | 0.208 | abs against wood | 2 | C | 0.140 ± 0.042 | −0.068 | 1.6 |
+| lego on table-cloth | 0.160 | abs | 2 | C | 0.140 ± 0.042 | −0.020 | 0.5 |
+| paper-box on gray-towel | 0.293 | cardboard against fabric | 3 | A | 0.515 ± 0.145 | +0.222 | 1.5 |
+| paper-box on kitchen-paper | 0.147 | cardboard against paper | 3 | A | 0.515 ± 0.145 | +0.368 | 2.5 |
+| paper-box on plastic-paperboard | 0.176 | cardboard against cardboard | 3 | A | 0.515 ± 0.145 | +0.339 | 2.3 |
+| paper-box on red-towel | 0.187 | cardboard against fabric | 3 | A | 0.515 ± 0.145 | +0.328 | 2.3 |
+| paper-box on table | 0.240 | cardboard against wood | 3 | A | 0.515 ± 0.145 | +0.275 | 1.9 |
+| paper-box on table-cloth | 0.147 | cardboard | 3 | A | 0.515 ± 0.145 | +0.368 | 2.5 |
+| pencil-box on gray-towel | 0.242 | fabric | 2 | C | 0.487 ± 0.146 | +0.245 | 1.7 |
+| pencil-box on kitchen-paper | 0.121 | paper | 3 | C | 0.200 ± 0.060 | +0.079 | 1.3 |
+| pencil-box on plastic-paperboard | 0.105 | cardboard | 3 | A | 0.515 ± 0.145 | +0.410 | 2.8 |
+| pencil-box on red-towel | 0.182 | fabric | 2 | C | 0.487 ± 0.146 | +0.305 | 2.1 |
+| pencil-box on table | 0.182 | wood | 2 | A | 0.380 ± 0.076 | +0.198 | 2.6 |
+| pencil-box on table-cloth | 0.121 | (unmapped) | - | - | - | - | - |
+| wooden-box on kitchen-paper | 0.308 | wood against paper | 2 | A | 0.380 ± 0.076 | +0.072 | 0.9 |
+| wooden-box on plastic-paperboard | 0.289 | wood against cardboard | 2 | A | 0.380 ± 0.076 | +0.091 | 1.2 |
+| wooden-box on table | 0.385 | wood against wood | 2 | A | 0.380 ± 0.076 | −0.005 | 0.1 |
+| wooden-box on table-cloth | 0.231 | wood | 2 | A | 0.380 ± 0.076 | +0.149 | 2.0 |
+
+NeRF2Physics & SMDRA:
+
+| dataset | object on surface | measured | table asked for | tier | grade | table says | error | stds off |
+|---|---|---|---|---|---|---|---|---|
+| NeRF2Physics | felt pad on gray_mat | 0.920 | fabric | 2 | C | 0.487 ± 0.146 | −0.433 | 3.0 |
+| NeRF2Physics | felt pad on cardboard | 0.357 | corrugated_cardboard | 2 | C | 0.555 ± 0.166 | +0.198 | 1.2 |
+| NeRF2Physics | felt pad on drawer, brick, carpet, table | 0.262, 0.540, 0.643, 0.249 | (unmapped) | - | - | - | - | - |
+| SMDRA | probe on cardboard | 0.263 | cardboard | 3 | A | 0.515 ± 0.145 | +0.252 | 1.7 |
+| SMDRA | probe on rubber | 0.467 | rubber | 3 | A | 0.725 ± 0.222 | +0.258 | 1.2 |
+| SMDRA | probe on stainless steel | 0.178 | stainless_steel | 3 | A | 0.380 ± 0.133 | +0.202 | 1.5 |
+| SMDRA | probe on wood | 0.233 | wood | 3 | A | 0.410 ± 0.107 | +0.177 | 1.7 |
+| SMDRA | probe on carpet, concrete, grass, sand | 0.166, 0.116, 0.148, 0.057 | (unmapped) | - | - | - | - | - |
+
+SMDRA's ranking is reproduced: measured & table both order the four mapped materials stainless steel, wood, cardboard, rubber (Spearman +1.00, on four points). Asking SMDRA for kinetic instead of combined gives 0.186 mean absolute error (default 0.138) & 1 of 4 inside 1 std.
+
+#### Worst misses & the rows behind them
+
+- **Cardboard, 8 IDPP cases & 1 SMDRA case, +0.22 to +0.41.** Every one is answered 0.515 ± 0.145 from the same three rows, all **static**: rubber on cardboard 0.5 to 0.8 (Engineering ToolBox); linerboard on a rubber contact pad 0.29 to 0.78 (Kim et al. 2019); paperboard on paperboard 0.23 to 0.29 (Kim et al. 2019). Two of the three are against rubber. The table has no kinetic cardboard row, so a kinetic question gets the combined range (tier 3). The one row that resembles the test (paperboard on paperboard, 0.23 to 0.29) is close to the measured 0.176 for the paper box on the card surface. The worst single case is the pencil box on that surface: measured 0.105, table 0.515, 2.8 std.
+- **LEGO on the gray towel, −0.404, 9.6 std.** Measured 0.544; the table says 0.140 ± 0.042 from its single ABS row, stainless steel on ABS, kinetic, 0.13 to 0.15 (Yu et al. 2016). That row is right for ABS on hard, smooth surfaces (LEGO on kitchen paper 0.128, on the card 0.107) & wrong on a textured towel that the brick's studs & edges dig into. The surface was known (`against fabric`), but with no ABS-fabric row the table fell back to "ABS against anything" & kept a std of 0.042. One row, one counter-surface, narrow std: the 20% floor on std is far too small to cover an unseen counter-surface.
+- **Felt pad on the gray drying mat (NeRF2Physics), −0.433, 3.0 std.** Measured 0.920; the table says 0.487 ± 0.146 from four kinetic rows of Zhang et al. 2016 (cotton 0.445 to 0.456, linen 0.435 to 0.51, velvet 0.532 to 0.601, waterproof fabric 0.374 to 0.414), whose counter-surface is not stated. Felt on a microfibre pile is textile gripping textile; no row covers it.
+- **Towels under hard objects (IDPP), +0.15 to +0.31.** The same four fabric rows answer 0.487 for a plastic case or metal tin on a towel, where 0.18 to 0.33 was measured.
+- **Pencil box on the wooden table, +0.198, 2.6 std.** Measured 0.182; wood's kinetic range is 0.24 to 0.52 from 8 rows (oak on oak 0.32 & 0.48, cast iron on oak 0.49, leather on oak 0.52, stainless steel on plywood 0.24 to 0.28, PVC on wood 0.296, the Wood Handbook's 0.3 to 0.5, a wood panel 0.287 to 0.374). The lowest rows are the relevant ones (a smooth hard object on wood); the midpoint is pulled up by wood-on-wood & leather.
+
+#### Are the uncertainties honest?
+
+No. They are too narrow by roughly a factor of two on this data: half of the IDPP cases are more than 1.7 std from the measured value, & it takes about 2.1 std to cover 68% of them & 2.8 std to cover all but the LEGO-on-towel case. Three things in how the std is built cause it:
+
+1. **The std describes the spread of the published rows, not the distance from those rows to the question.** A material with one row gets the 20% floor (ABS: ± 0.042) however different the asked-about counter-surface is.
+2. **A tier 3 answer is not widened.** Using static rows for a kinetic question is a known mismatch (the note says so) but the std is the same as if the rows matched.
+3. **The grade multiplier follows source count, which did not follow accuracy here.**
+
+The default's std (0.224 kinetic) is honest on this data: 73% & 100%.
+
+#### Limits
+
+- **One real test set.** IDPP is 5 objects on 6 surfaces from one lab; half its surfaces are towels & paper, which a robot's table rarely is. The 28 pairs share objects & surfaces, so they are far from 28 independent tests: cardboard alone is 8 of the 26.
+- **The mapping is judgement.** Three rows carry most of the weight & can be argued with: kitchen paper as "paper", the white card surface as "cardboard" (the label file calls it "plastic-paperboard"), towels as generic "fabric". Each is recorded with its reason. Dropping a mapping changes the counts, not the direction: without any cardboard-asked case the table beats the default (0.127 vs 0.161) but is still inside 1 std for only 6 of 18.
+- **Light objects.** The table's sources mostly load surfaces far more heavily than a staple box does; friction coefficients at very light loads on soft surfaces need not match.
+- **SMDRA's absolute values rest on an unknown probe**, & NeRF2Physics has two scored points.
+- **IDPP gives one coefficient per pair** with no repeat count or error bar, so the answer key's own noise is unknown.
+- Nothing was tuned on these numbers. If the table is changed in response, these datasets stop being a clean test of it.
+
+#### What this suggests next
+
+1. Add kinetic rows for cardboard & paperboard against hard surfaces, or until then answer tier 3 kinetic questions for it with a wider std. This one entry is the difference between losing to the default & beating it.
+2. Widen the std when the answer does not match the question: no row for the asked counter-surface (the tier 2 fallback from a known `against`), & tier 3. A factor near 2 is what this data supports; it should be set on data other than IDPP if any can be found.
+3. Stop tying the std multiplier to grade alone, or show on more data that it helps.
+4. Look at whether the default's centre is too high for light household objects. Handbook values come from heavy, clean, hard-on-hard tests; IDPP & SMDRA both sit below them (default bias +0.17 & +0.21). NeRF2Physics, felt on mostly rough surfaces, sits above (−0.12), so this is not settled.
+5. Add entries for carpet, brick, concrete, felt & painted metal. 10 of the 42 measured values could not be scored; 7 of those only because the table has no entry for the material (carpet twice, brick, concrete, grass, sand, painted metal). The other 3 are things whose material the source does not state.

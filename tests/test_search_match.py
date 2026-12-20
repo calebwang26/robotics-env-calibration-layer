@@ -307,3 +307,55 @@ def test_end_to_end_page_to_saved_estimate(tmp_path):
     assert loaded == est
     assert loaded.params["mass"].mean == pytest.approx(1.9 * 0.45359237)
     assert loaded.params["mass"].source == "exact_match"
+
+
+# ---- product names without a digit ------------------------------------------------
+def test_product_name_counts_only_when_verbatim_in_the_title():
+    found = match.product_name_found
+    assert found("Huntsman", "Victorinox", "Victorinox Huntsman Pocket Knife - Red") is True
+    assert found("BUTTERFLY XT", "Duncan", "Duncan Butterfly XT Yo-Yo") is True
+    assert found("Butterfly XT", "Duncan", "Duncan Butterfly Yo-Yo, XT colours") is None  # not verbatim
+    assert found("Victorinox", "Victorinox", "Victorinox knife") is None   # only the brand
+    assert found("Pro", "Acme", "Acme Pro kettle") is None                 # too short
+    assert found("KT-200", "Acme", "Acme KT-200") is None                  # has a digit: other rule
+    assert found(None, "Acme", "x") is None
+
+
+def test_product_name_in_the_title_is_identity_evidence():
+    named = ObjectDescription(category="pocket knife", brand="Victorinox", model_text="Huntsman")
+    page = Candidate(url="https://shop.example/k", title="Victorinox Huntsman Pocket Knife",
+                     page_text="A knife.")
+    v = match.check_match(QUERY, named, page, specs_with(dims=scaled(OURS, 1.35)))
+    assert v.level == "near" and any("product name 'Huntsman'" in r for r in v.reasons)
+    # In the body text only, it does not count (& is not held against the page).
+    body_only = Candidate(url="https://shop.example/k", title="Pocket Knife",
+                          page_text="Compare with the Victorinox Huntsman.")
+    v = match.check_match(QUERY, named, body_only, specs_with(dims=OURS))
+    assert not any("product name" in r for r in v.reasons)
+
+
+# ---- the maker's own site ------------------------------------------------------------
+def test_is_maker_page():
+    assert match.is_maker_page("Klean Kanteen", "https://www.kleankanteen.com/products/x")
+    assert match.is_maker_page("Stanley", "https://eu.stanley1913.com/products/x")
+    assert not match.is_maker_page("Stanley", "https://www.rei.com/product/stanley-bottle")
+    assert not match.is_maker_page(None, "https://www.rei.com/")
+    assert not match.is_maker_page("GE", "https://www.gemshop.example/")   # too short to trust
+
+
+# ---- the photo check can only lower a verdict ---------------------------------------
+def test_photo_check_caps_exact_and_never_raises():
+    exact = specs_with(dims=OURS)
+    assert match.check_match(QUERY, DESCRIPTION, PAGE, exact, photo_check="same").level == "exact"
+    for answer in ("sibling", "unclear"):
+        v = match.check_match(QUERY, DESCRIPTION, PAGE, exact, photo_check=answer)
+        assert v.level == "near" and f"photo check: {answer}" in v.reasons
+    assert match.check_match(QUERY, DESCRIPTION, PAGE, exact,
+                             photo_check="different").level == "none"
+    # "same" does not lift a page the other evidence calls "none" or "near".
+    assert match.check_match(QUERY, DESCRIPTION, UNRELATED_PAGE, specs_with(),
+                             photo_check="same").level == "none"
+    assert match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(),
+                             photo_check="same").level == "near"
+    with pytest.raises(ValueError):
+        match.check_match(QUERY, DESCRIPTION, PAGE, exact, photo_check="maybe")
