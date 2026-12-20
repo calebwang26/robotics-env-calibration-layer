@@ -3181,3 +3181,122 @@ For 32 episodes (8 each of the sugar box, master chef can, tuna fish can & bleac
 - Only the means go to the planner, as in C6.
 
 Reproduce: `uv run python -m payoff.prior_vs_fit` (needs C6's Part B estimates in `data/payoff/part_b_ycb/`; see `payoff/README.md`).
+
+### C8: a better search on the same budget, for both calibrators (2026-12-20)
+
+**Partly. With 2 test pushes the fix makes Part B + plain fit land closer (1.7 cm [0.7, 2.6] open-loop) & roughly halves how much good Part B masses get worse (7% before; 20% after plain fit without the fix, 13% with it). It does not make Part B beat defaults: both get the fix's gain (1.3 cm [-0.2, 2.7] plain fit, 0.3 cm [-1.6, 2.1] MAP). For MAP, the gain from Part B is not shown (0.6 cm [-0.4, 1.7]). With 5 pushes the fix, with the split chosen at 2 pushes, makes numbers worse (mass error 7% -> 14%) & lands no closer.** Equal budget throughout: 104 worlds with 2 pushes, 304 with 5, with & without the fix.
+
+**Read this before the numbers.** As in C6 & C7: only mass & size are measured; friction & center of mass are drawn; reality is the same simulator calibration uses (no model mismatch, an easy case); Part B's search was tuned on these YCB objects. New here: the fix's method & split were chosen on C7's 32 diagnostic episodes (4 objects, 2 pushes only), so the 5-push rows test a split nobody tuned for them. Half of C7's draws (15 per object) to fit 30 minutes.
+
+#### The fix
+
+Switched on per row (`Row(..., polish=True)`), for either calibrator; off is the default & reproduces the old search number for number (tested). With it, `CmaCalibrator.polished` (`payoff/calibrate.py`):
+
+1. scores the starting point (the estimate's means) first, & returns the best point scored anywhere, start included, so the answer never scores worse than the start;
+2. runs CMA-ES as before on 40% of the rest of the budget, in whole generations of 8;
+3. spends the rest on Levenberg-Marquardt: both objectives are sums of squares, so a straight-line model of each frame's mismatch gives a step. Each round is one batch of 8 worlds: 4 candidate steps (damping from bold to careful) & 4 small probes along each number, which give the next round's slope.
+
+| pushes | total worlds | start | CMA-ES | refinement |
+|---|---|---|---|---|
+| 2 | 104 | 1 | 40 (5 generations) | 63 |
+| 5 | 304 | 1 | 120 (15 generations) | 183 |
+
+#### The cheap check first (C7's 32 diagnostic episodes)
+
+Part B + 2 pushes, sugar box, master chef can, tuna fish can & bleach cleanser, 8 draws each (C7's seeds). Objective at the answer minus at the true numbers (positive = the search stopped short of the best score):
+
+| calibrator | fix | answer at least as good as the truth | median gap [quartiles] | median mass error |
+|---|---|---|---|---|
+| plain fit | off | 0 of 32 | 2.0e-5 [5.1e-6, 5.1e-5] | 26% |
+| plain fit | on | 0 of 32 | 2.6e-6 [1.1e-6, 7.3e-6] | 16% |
+| MAP | off | 0 of 32 | 251 nats [88, 735] | 22% |
+| MAP | on | 1 of 32 | 32 nats [5, 106] | 13% |
+
+The MAP-off row repeats C7's check exactly. The fix closes about 8/9 of the gap but seldom all of it. **The method & split were chosen on this check:** a pattern search along CMA-ES's final axes first (0 of 32 at refinement shares from 0.2 to 0.9, gap shrank at most 2x), then Levenberg-Marquardt at shares 0.35, 0.6 & 0.8 & probe steps of 0.02 to 1.0 of CMA-ES's final spread; kept: share 0.6, probe 0.3.
+
+#### Setup
+
+Rules in the docstring of `payoff/search_fix.py`, committed before the run (`04d9187`). Seen before: the unit tests, the check above & a 1-draw timing run on seeds never used again (only its timing line). One run, 25.2 minutes on an M1 Pro, 7 processes, nothing tuned afterwards.
+
+- **Design:** C7's, on **new seeds** (1000 x YCB number + 2000 + draw): 18 objects x 15 draws = 270 episodes, 19 rows.
+- **Rows:** truth, defaults & Part B uncalibrated, & {defaults, Part B} x {2, 5 pushes} x {plain fit, MAP} x {fix off, on}. Rows with the same start & push count see exactly the same recording.
+
+#### Final distance from the target (calibrated rows)
+
+| planned with | open-loop mean, cm | median | within 2 cm | closed-loop mean, cm | median | within 2 cm |
+|---|---|---|---|---|---|---|
+| defaults + 2 pushes fit | 10.3 [9.1, 11.5] | 8.3 | 10% | 4.5 [3.3, 5.9] | 2.3 | 45% |
+| defaults + 2 pushes fit + fix | 8.4 [7.2, 9.7] | 6.0 | 23% | 3.0 [2.3, 3.8] | 1.6 | 60% |
+| defaults + 2 pushes MAP | 9.9 [8.8, 11.1] | 8.2 | 10% | 3.6 [2.6, 4.8] | 2.0 | 51% |
+| defaults + 2 pushes MAP + fix | 8.0 [6.6, 9.2] | 6.2 | 21% | 3.2 [2.2, 4.5] | 1.4 | 59% |
+| Part B + 2 pushes fit | 8.8 [7.2, 10.7] | 6.2 | 19% | 3.0 [2.1, 4.2] | 1.4 | 64% |
+| Part B + 2 pushes fit + fix | 7.2 [5.9, 8.6] | 3.9 | 29% | 2.9 [1.5, 5.2] | 1.0 | 69% |
+| Part B + 2 pushes MAP | 8.3 [7.0, 9.8] | 6.0 | 16% | 2.7 [2.0, 3.4] | 1.4 | 60% |
+| Part B + 2 pushes MAP + fix | 7.7 [6.3, 9.2] | 4.3 | 29% | 2.1 [1.3, 3.2] | 1.0 | 74% |
+| defaults + 5 pushes fit | 6.4 [5.2, 7.5] | 3.0 | 35% | 2.2 [1.3, 3.3] | 0.8 | 81% |
+| defaults + 5 pushes fit + fix | 6.9 [5.5, 8.2] | 3.8 | 30% | 2.0 [1.4, 2.9] | 0.9 | 75% |
+| defaults + 5 pushes MAP | 6.9 [5.8, 8.0] | 3.9 | 31% | 1.9 [1.4, 2.6] | 1.0 | 76% |
+| defaults + 5 pushes MAP + fix | 6.4 [5.4, 7.5] | 3.7 | 31% | 1.7 [1.4, 2.0] | 1.0 | 75% |
+| Part B + 5 pushes fit | 5.1 [4.0, 6.3] | 2.4 | 43% | 1.4 [1.0, 1.8] | 0.8 | 83% |
+| Part B + 5 pushes fit + fix | 5.6 [4.9, 6.3] | 3.3 | 33% | 1.3 [1.0, 1.5] | 0.8 | 82% |
+| Part B + 5 pushes MAP | 4.8 [3.7, 5.9] | 2.3 | 44% | 1.3 [0.9, 1.8] | 0.8 | 85% |
+| Part B + 5 pushes MAP + fix | 5.6 [4.7, 6.5] | 2.6 | 40% | 1.2 [1.0, 1.4] | 0.9 | 84% |
+
+Uncalibrated, open-loop: truth 1.0 cm, Part B 19.8, defaults 43.1 (20% lost), not pushing 25.0. No calibrated row lost a box open-loop; Part B + 2 pushes fit + fix lost 1% closed-loop. (In the run's own table the rows are named "small" for 2 pushes & "large" for 5.)
+
+#### Paired differences
+
+Paired by episode, 95% bootstrap intervals over the 18 objects (positive = the second is better). The first four rows are the main question.
+
+| first | second | open-loop, cm | closed-loop, cm |
+|---|---|---|---|
+| Part B + 2 pushes fit | Part B + 2 pushes fit + fix | **1.7 [0.7, 2.6]** | 0.1 [-1.3, 1.1] |
+| defaults + 2 pushes fit + fix | Part B + 2 pushes fit + fix | 1.3 [-0.2, 2.7] | 0.1 [-2.2, 1.6] |
+| Part B + 2 pushes MAP | Part B + 2 pushes MAP + fix | 0.6 [-0.4, 1.7] | 0.5 [0.1, 0.9] |
+| defaults + 2 pushes MAP + fix | Part B + 2 pushes MAP + fix | 0.3 [-1.6, 2.1] | 1.1 [-0.4, 2.6] |
+| defaults + 2 pushes fit | defaults + 2 pushes fit + fix | 1.8 [0.7, 2.9] | 1.5 [0.5, 2.8] |
+| defaults + 2 pushes MAP | defaults + 2 pushes MAP + fix | 1.9 [0.8, 3.2] | 0.3 [-0.9, 1.4] |
+| Part B + 5 pushes fit | Part B + 5 pushes fit + fix | -0.5 [-1.7, 0.8] | 0.1 [-0.2, 0.4] |
+| defaults + 5 pushes fit + fix | Part B + 5 pushes fit + fix | 1.3 [-0.1, 2.7] | 0.7 [0.3, 1.5] |
+| Part B + 5 pushes MAP | Part B + 5 pushes MAP + fix | -0.8 [-1.7, 0.0] | 0.1 [-0.2, 0.4] |
+| defaults + 5 pushes MAP + fix | Part B + 5 pushes MAP + fix | 0.8 [0.1, 1.6] | 0.5 [0.3, 0.7] |
+| defaults + 5 pushes fit | defaults + 5 pushes fit + fix | -0.5 [-1.5, 0.5] | 0.2 [-0.2, 0.8] |
+| defaults + 5 pushes MAP | defaults + 5 pushes MAP + fix | 0.5 [-0.5, 1.6] | 0.2 [-0.2, 0.8] |
+| Part B + 2 pushes fit + fix | Part B + 2 pushes MAP + fix | -0.5 [-1.7, 0.6] | 0.8 [-0.6, 2.7] |
+| Part B + 5 pushes fit + fix | Part B + 5 pushes MAP + fix | -0.0 [-0.9, 1.0] | 0.1 [-0.1, 0.2] |
+
+For the 11 objects whose Part B mass is good (within a factor of 1.3): the fix helps Part B + plain fit by 1.8 cm [0.7, 2.8] open-loop & Part B + MAP by 0.8 cm [-0.5, 2.0]; Part B + fix against defaults + fix: 1.5 cm [-0.9, 3.5] (fit), 0.0 cm [-2.4, 2.5] (MAP).
+
+#### Numbers handed to the planner
+
+Median over episodes (before = the starting estimate):
+
+| numbers | mass, all 18 | mass, Part B good (11) | mass, Part B bad (7) | friction | center of mass, mm |
+|---|---|---|---|---|---|
+| defaults, before | 100% | 76% | 248% | 33% | 7.8 |
+| Part B, before | 14% | 7% | 66% | 34% | 7.8 |
+| defaults + 2 pushes fit / + fix | 29% / 18% | 28% / 17% | 31% / 20% | 32% / 18% | 7.2 / 5.1 |
+| defaults + 2 pushes MAP / + fix | 33% / 21% | 31% / 19% | 33% / 28% | 31% / 19% | 7.4 / 4.6 |
+| Part B + 2 pushes fit / + fix | 23% / 15% | 20% / **13%** | 24% / 20% | 26% / 17% | 6.6 / 3.7 |
+| Part B + 2 pushes MAP / + fix | 25% / 17% | 20% / **13%** | 35% / 24% | 25% / 19% | 6.1 / 3.4 |
+| defaults + 5 pushes fit / + fix | 7% / 16% | 6% / 16% | 11% / 14% | 8% / 16% | 1.8 / 2.2 |
+| defaults + 5 pushes MAP / + fix | 10% / 17% | 8% / 17% | 11% / 19% | 10% / 17% | 1.6 / 2.2 |
+| Part B + 5 pushes fit / + fix | 7% / 14% | 8% / 14% | 6% / 16% | 8% / 16% | 1.7 / 1.9 |
+| Part B + 5 pushes MAP / + fix | 10% / 14% | 10% / 11% | 11% / 17% | 12% / 14% | 1.5 / 1.8 |
+
+#### What it says
+
+- **With 2 pushes the search was the bottleneck, & a better one helps every start.** Every number improves (mass 23% -> 15%, friction 26% -> 17%, center of mass 6.6 -> 3.7 mm from Part B by plain fit), & every 2-push row lands closer open-loop. But defaults gain as much as Part B (1.8 & 1.9 cm), so the fix does not make Part B's head start count for more.
+- **Good Part B masses still get worse, less so:** 7% before, 13% after 2 pushes with the fix (20% without). The search still stops short of its own best score in 31 of 32 checked episodes, so a good start is still partly lost.
+- **With 5 pushes the fix hurts the numbers.** Giving up 184 of CMA-ES's 304 worlds costs more than the refinement wins back: CMA-ES alone already converged well there (mass 7%). Landing is no better (-0.5 cm [-1.7, 0.8] plain fit, -0.8 cm [-1.7, 0.0] MAP). The split was chosen at 2 pushes; this run says it should not be used at 5. A budget-dependent split, or refining only when CMA-ES has not converged, are the obvious next tries, untested.
+- **Default calibrator: no clear choice.** With the fix, plain fit against MAP from Part B is -0.5 cm [-1.7, 0.6] with 2 pushes & -0.0 cm [-0.9, 1.0] with 5, so by the rule fixed beforehand neither should become the default. If a 2-push setting is used, turning the fix on is supported for plain fit (open-loop) & not contradicted for MAP; nothing was changed in the code's defaults.
+
+#### Limits
+
+- Reality is the same simulator calibration uses, so there is no model mismatch: real pushes would add one, & the refinement's sharp local steps may suffer more from it than CMA-ES does.
+- Part B was tuned on these YCB objects; friction & center of mass are drawn, not measured.
+- The fix was chosen on 32 episodes of 4 objects at 2 pushes (C7's check), so it is tuned for that budget; it is not a fair test at 5 pushes.
+- 15 draws per object (half of C7), 18 objects: intervals are wide; the 11-to-7 split is rough.
+- The returned std is still CMA-ES's final spread, not a tested uncertainty; only the means go to the planner.
+
+Reproduce: `uv run python -m payoff.search_fix --check` & `uv run python -m payoff.search_fix` (needs C6's Part B estimates in `data/payoff/part_b_ycb/`; see `payoff/README.md`).
