@@ -4,7 +4,9 @@ Tracker item B25. Given a material name, & optionally what the object lands on, 
 
 The coefficient of restitution `e` is rebound speed divided by impact speed. 0 means the object lands dead; 1 means it bounces back to the height it fell from. Rebound height / drop height = e².
 
-**Read this first: restitution is not a property of a material, & this table is weak evidence.** It belongs to two bodies, & on top of that it changes with impact speed, the size & shape of the bodies, how thick the target is & the temperature. Nearly every row here is a millimetre-sized ball dropped on a thick slab at about 1 to 2 m/s. A mug, a box or a tool landing on a table is a different event. The table says what handbooks & lab papers say, with an uncertainty as wide as their own disagreement; whether that describes real objects is a separate question, answered in `RESULTS.md`, section "B25". Until that section exists in your checkout, treat every number here as unvalidated.
+**Read this first: restitution is not a property of a material, & this table failed its test.** Restitution belongs to two bodies, & on top of that it changes with impact speed, the size & shape of the bodies, how thick the target is & the temperature. Nearly every row here is a millimetre-sized ball dropped on a thick slab at about 1 to 2 m/s. A mug, a box or a tool landing on a table is a different event.
+
+On 21 measured bounces the table had never seen, its mean error was 0.197; always answering with its own wide default (0.74 ± 0.255) had a mean error of 0.102, & the table could not put the cases in order (rank correlation +0.06). See "How it scored" below & `RESULTS.md`, section "B25". **Use the default's width as a prior if you need one; do not trust the per-material means.**
 
 It is a saved file, not a live search. Every number was copied from a page or PDF that was opened & read on 2026-12-20, & the files record which one, with the source's own wording. Nothing was filled in from memory.
 
@@ -171,9 +173,22 @@ Could not be opened, so nothing from them is here: a 2015 paper on 6 mm plastic 
 - Which body gives way. The lookup treats a pair symmetrically, though a ceramic ball on a titanium ball (0.88) & the reverse (0.81) differ in the one source that tried both.
 - Anything but a square-on impact. Real objects land on corners & edges, spin, & hit again.
 
+## How it scored
+
+`eval/answer_keys/restitution.py` scores the table against 21 drop tests of balls from three sources that are not table sources, plus one fitted value for a cube tossed on a table. The rules (`eval/answer_keys/restitution_rules.md`), cases & mapping were committed before the one run.
+
+| Estimator | mean abs error | inside 1 std | inside 2 std |
+|---|---|---|---|
+| table | 0.197 | 12/21 | 20/21 |
+| the table's wide default for every case | 0.102 | 19/21 | 21/21 |
+| flat guess 0.5 ± 0.289 | 0.214 | 16/21 | 21/21 |
+| table without the vendor page | 0.237 | 10/21 | 19/21 |
+
+The worst misses come from something a material pair cannot express: "rubber against a hard surface" in the table is a glass ball landing on a rubber block (about 0.4), while a rubber ball landing on steel, tile or wood measured 0.68 to 0.89. For the one box-shaped object (an acrylic cube on a wooden table, fitted restitution 0.125) the table's exact-pair answer was 0.62. Nothing in the table was changed after scoring.
+
 ## How a simulator uses a restitution
 
-MuJoCo has no restitution coefficient. `scenes/restitution.py` turns a target restitution into MuJoCo contact settings & `scenes/README.md` documents the mapping & where it breaks (added in a separate pull request).
+MuJoCo has no restitution coefficient. `scenes/restitution.py` turns a target restitution into MuJoCo contact settings & `scenes/README.md` documents the mapping & where it breaks (a separate pull request; the scene builder does not use it).
 
 ## Adding or changing a row
 
