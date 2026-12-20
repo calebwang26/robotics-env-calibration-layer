@@ -1,0 +1,78 @@
+id,name,scan,include,reason
+1,Chips can,001_chips_can,yes,"packaged food sold under a brand, with a printed label"
+2,Master chef can,002_master_chef_can,yes,"packaged food sold under a brand, with a printed label"
+3,Cracker box,003_cracker_box,yes,"packaged food sold under a brand, with a printed label"
+4,Sugar box,004_sugar_box,yes,"packaged food sold under a brand, with a printed label"
+5,Tomato soup can,005_tomato_soup_can,yes,"packaged food sold under a brand, with a printed label"
+6,Mustard bottle,006_mustard_bottle,yes,"packaged food sold under a brand, with a printed label"
+7,Tuna fish can,007_tuna_fish_can,yes,"packaged food sold under a brand, with a printed label"
+8,Pudding box,008_pudding_box,yes,"packaged food sold under a brand, with a printed label"
+9,Gelatin box,009_gelatin_box,yes,"packaged food sold under a brand, with a printed label"
+10,Potted meat can,010_potted_meat_can,yes,"packaged food sold under a brand, with a printed label"
+11,Banana,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+12,Strawberry,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+13,Apple,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+14,Lemon,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+15,Peach,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+16,Pear,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+17,Orange,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+18,Plum,,no,"imitation fruit: a generic shape, not a product a shopper looks up by brand"
+19,Pitcher base,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+20,Pitcher lid,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+21,Bleach cleanser,021_bleach_cleanser,yes,"packaged household cleaner sold under a brand, with a printed label"
+22,Windex bottle,022_windex_bottle,yes,packaged household cleaner; the YCB name is itself the brand
+23,Winelass,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+24,Bowl,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+25,Mug,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+26,Sponge,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+27,Skillet,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+28,Skillet lid,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+29,Plate,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+30,Fork,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+31,Spoon,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+32,Knife,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+33,Spatula,,no,generic houseware: the name gives no brand & the same shape is sold under many names
+34,Table cloth,,no,soft or flat generic item; also has no scan folder with photos
+35,Power drill,035_power_drill,yes,durable product that carries its maker's name & model on the body
+36,Wood block,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+37,Scissors,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+38,Padlock,038_padlock,yes,durable product that carries its maker's name on the body
+39,Keys,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+40,Large marker,040_large_marker,yes,retail product with a printed brand label on the barrel
+41,Small marker,041_small_marker,yes,retail product with a printed brand label on the barrel
+42,Adjustable wrench,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+43,Phillips screwdriver,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+44,Flat screwdriver,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+45,Nails,,no,a set of pieces: the table has no single mass for one scanned piece
+46,Plastic bolt,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+47,Plastic nut,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+48,Hammer,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+49,Small clamp,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+50,Medium clamp,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+51,Large clamp,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+52,Extra-large clamp,,no,hand tool or small hardware: any maker's mark is small & the same shape is sold under many names
+53,Mini soccer ball,,no,"sports ball: made to a rule-book weight, so a hit would test the rule book, not product lookup"
+54,Softball,,no,"sports ball: made to a rule-book weight, so a hit would test the rule book, not product lookup"
+55,Baseball,,no,"sports ball: made to a rule-book weight, so a hit would test the rule book, not product lookup"
+56,Tennis ball,,no,"sports ball: made to a rule-book weight, so a hit would test the rule book, not product lookup"
+57,Racquetball,,no,"sports ball: made to a rule-book weight, so a hit would test the rule book, not product lookup"
+58,Golf ball,,no,"sports ball: made to a rule-book weight, so a hit would test the rule book, not product lookup"
+59,Chain,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+60,Washers,,no,a set of pieces: the table has no single mass for one scanned piece
+61,Foam brick,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+62,Dice,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+63,Marbles,,no,a set of pieces: the table has no single mass for one scanned piece
+64,Rope,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+65,Cups,,no,a set of pieces: the table has no single mass for one scanned piece
+66,Blank credit card,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+67,Rope,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+68,Clear box,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+69,Box lid,,no,"raw material or generic item (block, chain, rope, box), not a branded product"
+70,Colored wood blocks,,no,a set of pieces: the table has no single mass for one scanned piece
+71,Nine-hole peg test,,no,"clinical test kit, not a retail product; its table dimensions are also wrong by about ten times"
+72,Toy airplane,,no,a set of pieces: the table has no single mass for one scanned piece
+73,Lego Duplo,,no,a set of pieces: the table has no single mass for one scanned piece
+74,T-shirt,,no,soft or flat generic item; also has no scan folder with photos
+75,Magazine,,no,soft or flat generic item; also has no scan folder with photos
+76,Timer,076_timer,yes,durable product that normally carries its maker's name on the body
+77,Rubik’s Cube,077_rubiks_cube,yes,the YCB name is itself the brand
