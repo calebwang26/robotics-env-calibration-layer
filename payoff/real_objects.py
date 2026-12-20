@@ -8,6 +8,8 @@ pushing, make a push planned in simulation land closer than defaults do?
 
     uv run python -m payoff.real_objects --replay     # once: Part B from its cache, free
     uv run python -m payoff.real_objects              # the experiment
+    uv run python -m payoff.real_objects --editor checkpoints/c6_editor_300k.pt
+                                                      # also with Part A's editor
 
 RULES, fixed before the full run. (Seen before fixing them: a smoke run of 4
 draws on 3 objects, the sugar box, power drill & large marker. It checked that
@@ -374,13 +376,13 @@ def parameter_table(results, rows=ROWS[1:]):
     return "\n".join(lines)
 
 
-def object_table(results, objects):
+def object_table(results, objects, rows=ROWS):
     """Mean open-loop error per object, cm."""
-    lines = ["| object | measured, g | Part B, g | " + " | ".join(r.name for r in ROWS) + " |",
-             "|---|---|---|" + "---|" * len(ROWS)]
+    lines = ["| object | measured, g | Part B, g | " + " | ".join(r.name for r in rows) + " |",
+             "|---|---|---|" + "---|" * len(rows)]
     for obj in objects:
         mine = [e for e in results if e["object"] == obj["scan"]]
-        cells = " | ".join(f"{100 * errors(mine, r.name, 'open').mean():.1f}" for r in ROWS)
+        cells = " | ".join(f"{100 * errors(mine, r.name, 'open').mean():.1f}" for r in rows)
         lines.append(f"| {obj['name']} | {1000 * obj['mass_kg']:.0f} | "
                      f"{1000 * obj['part_b'].params['mass'].mean:.0f} | {cells} |")
     return "\n".join(lines)
@@ -391,10 +393,19 @@ def is_good(obj):
     return max(factor, 1 / factor) <= GOOD_MASS
 
 
-def report(results, objects):
-    print("\n### Final distance from the target\n\n" + error_table(results))
-    print("\n### Paired differences\n\n" + difference_table(results))
-    print("\n### Parameter error\n\n" + parameter_table(results))
+def with_editor(path, rows=ROWS, comparisons=COMPARISONS):
+    """C6's rows plus the same calibrated rows done by Part A's editor
+    (payoff/editor.py), & the comparisons of each with its CMA-ES twin."""
+    extra = tuple(replace(r, name=r.name.replace("calibration", "editor"), editor=path)
+                  for r in rows if r.pushes)
+    pairs = tuple((r.name, e.name) for r, e in zip([r for r in rows if r.pushes], extra))
+    return rows + extra, comparisons + pairs
+
+
+def report(results, objects, rows=ROWS, comparisons=COMPARISONS):
+    print("\n### Final distance from the target\n\n" + error_table(results, rows))
+    print("\n### Paired differences\n\n" + difference_table(results, comparisons))
+    print("\n### Parameter error\n\n" + parameter_table(results, rows[1:]))
     splits = {"Part B's mass is good": [o["scan"] for o in objects if is_good(o)],
               "Part B's mass is bad": [o["scan"] for o in objects if not is_good(o)],
               "Without the markers": [o["scan"] for o in objects if "marker" not in o["scan"]]}
@@ -402,9 +413,9 @@ def report(results, objects):
         some = [e for e in results if e["object"] in names]
         if some:
             print(f"\n### {title}: {len(names)} objects "
-                  f"({', '.join(names)})\n\n{error_table(some)}\n\n"
-                  f"{difference_table(some, COMPARISONS[:3])}\n\n{parameter_table(some)}")
-    print("\n### Open-loop, per object\n\n" + object_table(results, objects))
+                  f"({', '.join(names)})\n\n{error_table(some, rows)}\n\n"
+                  f"{difference_table(some, COMPARISONS[:3])}\n\n{parameter_table(some, rows[1:])}")
+    print("\n### Open-loop, per object\n\n" + object_table(results, objects, rows))
 
 
 def main(argv=None):
@@ -416,18 +427,21 @@ def main(argv=None):
     ap.add_argument("--draws", type=int, default=30, help="draws per object")
     ap.add_argument("--processes", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--out", default="data/payoff/real_objects_results.json")
+    ap.add_argument("--editor", help="also calibrate with Part A's editor from this checkpoint "
+                    "(train one with `python -m eval.run_c6_editor`)")
     a = ap.parse_args(argv)
     if a.replay:
         replay_part_b([o for o in ycb_mass.selected() if not a.only or o["scan"] in a.only],
                       a.checkpoints)
         return
     objects, started = load_objects(a.only), time.perf_counter()
-    results = run_experiment(objects, a.draws, a.processes)
+    rows, comparisons = with_editor(a.editor) if a.editor else (ROWS, COMPARISONS)
+    results = run_experiment(objects, a.draws, a.processes, rows)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(results, f)
     print(f"{len(objects)} objects x {a.draws} draws, {(time.perf_counter() - started) / 60:.1f} "
           f"minutes; raw results in {a.out}")
-    report(results, objects)
+    report(results, objects, rows, comparisons)
 
 
 if __name__ == "__main__":

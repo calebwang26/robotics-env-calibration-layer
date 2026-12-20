@@ -152,6 +152,17 @@ uv run python -m eval.run_phase1                                   # editor vs b
 
 For objects from 0.05 to 10 kg, generate with `--setup wide` (log-scale mass, pushes scaled to the object's weight); `--setup wide_friction` also widens friction to 0.1 to 1.2; `--setup part_b` trains for the guesses Part B actually makes; `--setup part_b_close` also mixes in close pairs, so self-correction works (see RESULTS.md); `--setup shapes` practices on boxes & cylinders of many sizes, & `--setup shapes_wrong` also gives the simulator a mistaken shape in half the pairs, which makes the editor robust to one (A6). `RESULTS.md` compares the setups; `eval.run_wide_mass`, `eval.run_wide_friction` & `eval.run_shapes` reproduce it. For C6's pushing world, `eval.run_c6_editor` trains an editor with C6's own scene & test pushes (`payoff/editor.py`); a C6 row picks it with `Row(..., editor=path)`.
 
+## Using the editor in the whole pipeline
+
+The editor that C6's pushing task uses is trained in C6's own pushing world (`payoff/editor.py`). It isn't committed; train it once (~45 min on a GPU), then add it to the whole-pipeline experiment next to CMA-ES:
+
+```
+uv run python -m eval.run_c6_editor                                          # train & compare with CMA-ES
+uv run python -m payoff.real_objects --editor checkpoints/c6_editor_300k.pt  # Part B -> editor -> pushing task
+```
+
+The second command needs Part B's estimate files (`payoff.real_objects --replay`, from the search cache). In your own code, `payoff.editor.EditorCalibrator(sim, load_editor(path))` turns an estimate & recorded test pushes into a calibrated estimate, like `payoff.calibrate.CmaCalibrator`.
+
 ## Contributing
 
 Open a pull request against `main`. Direct pushes to `main` are blocked; PRs are reviewed & merged by the coordinating agent. In the PR description say what changed, what you tested & on which commit.
