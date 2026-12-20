@@ -1,0 +1,17 @@
+id,states_load,ratings_lb,primary_lb,primary_is_per_part,my_quotes
+shelf_ikea_kallax,yes,29,29,yes,Max load/shelf 29 lb
+shelf_seville_4tier,yes,300;1200;330,1200,no,"300 lb. per shelf weight capacity (on leveling feet) | 1,200 lb. total weight capacity for entire shelving unit on leveling feet | 330 lb. total weight capacity for entire shelving unit on wheels"
+shelf_hcd_hanging,no,,,,
+shelf_hcd_accent,yes,15;30,30,no,Weight Capacity: 15 lbs. for shelf; 30 lbs. total
+hook_ikea_hovolm,no,,,,
+hook_ikea_klyket,no,,,,
+hook_ikea_jordmanen,no,,,,
+stool_cosco_1step,yes,225,225,no,Weight Capacity : 225 lbs
+stool_cosco_3step,yes,225,225,no,Weight Capacity : 225 lbs
+stool_ikea_bekvam,yes,220,220,no,Max. load: 220 lbs.
+cart_seville_10drawer,yes,3.3;16.5,3.3,yes,Weight capacity: 3.3 lb. per drawer and 16.5 lb. for the top shelf
+cart_hcd_15drawer,no,,,,
+cart_hcd_4tier,no,,,,
+bin_iris_1qt,no,,,,
+bin_hcd_large,no,,,,
+bin_ikea_drona,no,,,,
