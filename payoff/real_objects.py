@@ -72,7 +72,7 @@ import numpy as np
 from estimates import ObjectEstimate, ParamEstimate, load, save
 from eval.answer_keys import ycb_mass
 from payoff import metrics
-from payoff.calibrate import CmaCalibrator, footprint, observe, plan_pushes
+from payoff.calibrate import CmaCalibrator, MapCalibrator, footprint, observe, plan_pushes
 from payoff.env import BOX_ID, BOX_SIZE, Simulator, initial_state
 from payoff.experiment import (TARGET_DISTANCE, TARGET_YAW, Condition, final_errors, make_belief,
                                make_estimate)
@@ -88,12 +88,14 @@ GOOD_MASS = 1.3                  # Part B's mass is "good" if within this factor
 @dataclass(frozen=True)
 class Row:
     """One condition: what the planner starts from ("truth", "defaults" or
-    "part_b") & the calibration budget (test pushes, simulated worlds), if any."""
+    "part_b"), the calibration budget (test pushes, simulated worlds), if any,
+    & the calibrator: "fit" (C6's plain fit) or "map" (C7's prior-weighted)."""
 
     name: str
     start: str
     pushes: int = 0
     worlds: int = 0
+    method: str = "fit"
 
 
 SMALL, LARGE = (2, 100), (5, 300)
@@ -197,7 +199,7 @@ def starting_estimate(start, true, obj):
 def make_calibrator(sim, row, seed):
     """The one place that picks the calibration method. To use Part A's trained
     editor, return another function `(estimate, pushes) -> estimate` here."""
-    return CmaCalibrator(sim, row.worlds, seed)
+    return {"fit": CmaCalibrator, "map": MapCalibrator}[row.method](sim, row.worlds, seed)
 
 
 def planner_config(size, base=PlannerConfig()):
@@ -250,20 +252,22 @@ def run_episode(sim, seed, obj, rows=ROWS, config=PlannerConfig()):
 def run_object(job):
     """All draws of one object. One process does one object at a time, because
     the simulator is built for one box size."""
-    obj, seeds = job
+    obj, seeds, rows = job
     sim = Simulator(nthread=1, size=obj["size"])
     try:
-        return [run_episode(sim, seed, obj) for seed in seeds]
+        return [run_episode(sim, seed, obj, rows) for seed in seeds]
     finally:
         sim.close()
 
 
-def run_experiment(objects, draws, processes=1):
+def run_experiment(objects, draws, processes=1, rows=ROWS, seed_offset=0):
     """Episode dicts, object by object. Seeds are the object's YCB number x 1000
-    + the draw's number, so adding objects or draws changes no other episode.
-    Objects are handed out a few draws at a time to keep every core busy."""
+    + seed_offset + the draw's number, so adding objects or draws changes no
+    other episode. Objects are handed out a few draws at a time to keep every
+    core busy."""
     chunk = 5
-    jobs = [(obj, [1000 * obj["id"] + d for d in range(first, min(first + chunk, draws))])
+    jobs = [(obj, [1000 * obj["id"] + seed_offset + d
+                   for d in range(first, min(first + chunk, draws))], rows)
             for obj in objects for first in range(0, draws, chunk)]
     started, results = time.perf_counter(), []
     with multiprocessing.get_context("spawn").Pool(processes) as pool:
@@ -294,10 +298,10 @@ def _cm(triple):
     return f"{100 * triple[0]:.1f} [{100 * triple[1]:.1f}, {100 * triple[2]:.1f}]"
 
 
-def error_table(results):
+def error_table(results, rows=ROWS):
     lines = ["| planned with | open-loop mean, cm | median | within 2 cm | lost "
              "| closed-loop mean, cm | median | within 2 cm | lost |", "|---|" + "---|" * 8]
-    for row in ROWS:
+    for row in rows:
         cells = []
         for mode in ("open", "closed"):
             s = metrics.summarize(errors(results, row.name, mode))
@@ -329,11 +333,11 @@ def difference_table(results, comparisons=COMPARISONS):
     return "\n".join(lines)
 
 
-def parameter_table(results):
+def parameter_table(results, rows=ROWS[1:]):
     """How wrong the numbers handed to the planner are: median over episodes."""
     lines = ["| numbers | mass error | mass, worst tenth above | friction error "
              "| center of mass, mm | worlds simulated |", "|---|---|---|---|---|---|"]
-    for row in ROWS[1:]:
+    for row in rows:
         believed = [(e["rows"][row.name]["believed"], e["true"]) for e in results]
         mass = [abs(b["mass"] / t["mass"] - 1) for b, t in believed]
         friction = [abs(b["friction"] / t["friction"] - 1) for b, t in believed]
