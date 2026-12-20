@@ -24,7 +24,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | A3 | Editor model & training loop (code only; not yet fully trained) | done | master agent | [#1](https://github.com/calebwang26/robotics-env-calibration-layer/pull/1) |
 | A4 | Baselines & scoreboard | done | master agent | [#1](https://github.com/calebwang26/robotics-env-calibration-layer/pull/1) |
 | A5 | First real training run, results in `RESULTS.md`: editor 13.9% mean parameter error vs 25.2% for the mean prior; CMA-ES 7.5% on 30 envs | done | Titanicspike | [#4](https://github.com/calebwang26/robotics-env-calibration-layer/pull/4) |
-| A6 | More shapes & held-out shape test | todo | Titanicspike |  |
+| A6 | More shapes (boxes, cylinders, L-shapes) & a held-out shape test. With the right shape in the simulator, unseen L-shapes are handled almost as well as boxes; training on mistaken shapes cuts the worst tenth of errors by a third to a half (L-shapes given their outline box: mass 6.5% / 40.3% -> 4.1% / 20.9%, median / worst tenth) | done | Titanicspike | [#55](https://github.com/calebwang26/robotics-env-calibration-layer/pull/55) |
 | A7 | GPU data generation (MuJoCo Warp). Not needed for this scene: 20k pairs take 15 s on CPU | not planned | Titanicspike | |
 | A8 | Active probing | todo | Titanicspike |  |
 | A9 | Differentiable scene (MJX) | todo | Titanicspike |  |
@@ -32,6 +32,8 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | A11 | Refinement comparison | todo | Titanicspike |  |
 | A13 | Wider editor range: mass 0.05 to 10 kg & friction 0.1 to 1.2 via shared setups (default unchanged). Median mass error 4 to 6% across the range with 100k pairs. Weak above friction 1.0 | done | Titanicspike | [#22](https://github.com/calebwang26/robotics-env-calibration-layer/pull/22) |
 | A14 | Editor trained on Part B's measured guess errors (`--setup part_b`). With everyday-object guesses: mass median error 6.2% (worst tenth above 22%) vs 7.6% (40%) for the editor trained on kind guesses; friction 10.5% vs 12.8%. An editor only works with the kind of guess it was trained on, so it needs retraining when Part B's errors change | done | Titanicspike | [#39](https://github.com/calebwang26/robotics-env-calibration-layer/pull/39) |
+| A15 | Close pairs: train on guesses near the truth so self-correction works. 300k pairs + close pairs, 5 rounds: mass 1.2% median (worst tenth above 7.0%), friction 2.3%, from Part B's everyday-object guesses; CMA-ES 7.2% / 55.6%. Noise-free, sim to sim | done | Titanicspike | [#53](https://github.com/calebwang26/robotics-env-calibration-layer/pull/53) |
+| A16 | Camera noise: the close-pair editor collapses from 5 mm of noise (18.7% mass); trained with noise it holds 1.5% at 2 mm & 2.7% at 10 mm. Same simple noise form in training & test; sim to sim | done | Titanicspike | [#54](https://github.com/calebwang26/robotics-env-calibration-layer/pull/54) |
 | A12 | Test the editor on real pushing datasets. Blocked: MIT Push links are dead & Omnipush was lost by its authors in 2021 (see `docs/answer_keys.md`) | blocked, no data | Titanicspike | |
 
 ## Part B: looking up & predicting physics
@@ -77,7 +79,8 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
 | C6 | Whole pipeline linked & tested on 18 weighed YCB objects x 30 draws: Part B's real estimate -> scene -> calibration by pushing (CMA-ES) -> the pushing task. Mean miss, open-loop: truth 1.1 cm, defaults 43.7, Part B alone 18.8, defaults + 5 pushes 6.3, Part B + 5 pushes 5.4 (not pushing: 25.3). Part B helps a lot without calibration; with it the extra gain is small (0.9 cm [0.1, 1.7], touching 0 without the two markers). Only mass & size are measured; no simulator mismatch; Part B's search was tuned on these objects | done (first version) | coding agent 12 | [#52](https://github.com/calebwang26/robotics-env-calibration-layer/pull/52) |
-| C7 | Calibration that respects the estimate's confidence (maximum a posteriori: camera-noise likelihood plus the estimate as a prior, no free weighting constant), compared with the plain fit on fresh draws of C6's design | in progress | coding agent 13 | |
+| C7 | Calibration that respects the estimate's confidence (MAP: camera-noise likelihood plus the estimate as prior). NEGATIVE RESULT on fresh draws: with 2 pushes it lands no closer than the plain fit (9.0 vs 9.2 cm) & good Part B masses still get worse (7% -> 20%). Cause found after the run: the 104-world search stops before reaching its own best answer, so the search, not the scoring rule, is the limit. Part B's mass stds are honest (truth inside 2 std for 17 of 18) | done (negative result) | coding agent 13 | [#56](https://github.com/calebwang26/robotics-env-calibration-layer/pull/56) |
+| C8 | Calibration search fix: always score the starting estimate, keep the best point seen, & refine locally after CMA-ES, at the same total simulation budget; rerun on fresh draws | in progress | coding agent 14 | |
 
 ## Setup & tooling
 
@@ -97,6 +100,10 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - A8 needs a model change first: the editor is fixed at 3 pushes.
 
 - A14: mass guesses that are far too heavy fling light boxes (402 of 100,000 training pairs moved over 5 m); a push force cap or a gentle first push would fix it. Error profiles are rough (Physics 101's 101 objects; 28 friction pairs) & assume bell-curve errors.
+
+- A15 to A16: trained editors are not in git (retraining takes 23 to 26 minutes on the RTX 5060 Ti). `--setup part_b_close` does not include noise; pass `augment=training_noise`. Data size & training steps are not separated in A15.
+- `tests/test_hilo_household.py::test_household_load` fails on Windows (`\` vs `/` paths). A Part B test bug.
+- For Part C: the noise-trained editor is the one to link (C6 & C7 already add 2 mm & 1 degree of camera noise), via an adapter or retraining on the payoff scene. Colliding objects with their scanned shape in `scenes/builder.py` is the next gain (A6: exact numbers still mispredict new pushes by 2.5 to 4.3 cm with an outline box).
 
 ## Follow-ups noticed in review (Part B)
 
@@ -168,6 +175,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - B28's more useful finding: text search alone had already read the right page for 5 of 10 unbranded objects, but only 2 gave a mass (one of them the weight of a pair, +94%). The matcher refuses right pages when there is no brand & no full size (Adafruit wheel: two pages say 11.7 g). Accepting right pages is the bigger loss, not finding them. `heldout4` is used up.
 
 - Linked pipeline (C6): (1) the CMA-ES fit ignores how confident the starting estimate is, so 2 pushes made good Part B masses worse (7% -> 21% median error); add the estimate's uncertainty to the fit. (2) C3's default is 0.65 kg whatever the size; add a size-based default as a fairer rival. (3) Rerun on objects Part B was not tuned on, with some simulator mismatch. (4) Part A's trained editor was trained on another scene, so it needs an adapter or retraining, not only its checkpoint.
+
+- Calibration search (after C7): CMA-ES never scores its own starting point, so a good Part B start can be lost; try scoring the start & refining locally from the best point, then rerun on fresh draws. MAP weighs angle against position by the camera noise rather than C6's YAW_WEIGHT, which may explain slightly worse 5-push numbers.
 
 ## Waiting on the owner
 
