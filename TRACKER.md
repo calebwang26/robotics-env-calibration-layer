@@ -46,7 +46,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
-| B11 | Joints from manuals | todo | calebwang26 (with coding agent) | |
+| B11 | Joints from manuals: first slice (verify answer keys such as Real-IKEA, extract joint type, axis & limits from product pages & manuals, test on about 5 products) | in progress | coding agent 3 | |
 | B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
 
 ## Part C: joining the two & showing the payoff
@@ -94,7 +94,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Waiting on the owner
 
-- Should B11 (joints from manuals) move ahead of the search layer, & should Part A gain a "calibrate a drawer or door" item?
+- Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
 
 ## Owner decisions
 
@@ -117,7 +117,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.18 on the API, $0 on AWS. Allowed for a development test in progress: up to $3 for coding agent 4 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.18 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 & up to $4 for coding agent 3 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
