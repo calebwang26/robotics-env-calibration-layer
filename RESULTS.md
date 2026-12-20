@@ -323,7 +323,7 @@ A fourth editor, trained the same way on a 50/50 mix of the two newest profiles 
 
 ## Close pairs & self-correction (2026-12-20)
 
-**Training on close pairs makes self-correction work, & with 300k pairs the editor now beats CMA-ES on every measure, using 5 simulations instead of 300.** With Part B's current everyday-object guesses, mass goes from 6.3% (today's `--setup part_b` editor) to 1.2% after 5 rounds, the worst tenth from above 22% to above 7%, & friction from 10.6% to 2.3%. Without close pairs, extra rounds make every editor slightly worse.
+**Training on close pairs makes self-correction work, & with 300k pairs the editor now beats CMA-ES on every measure, using 5 simulations instead of 300.** With Part B's current everyday-object guesses, mass goes from 6.3% (today's `--setup part_b` editor) to 1.2% after 5 rounds, the worst tenth from above 22% to above 7%, & friction from 10.6% to 2.3%. Without close pairs, extra rounds make mass & friction slightly worse.
 
 ### Why
 
@@ -368,7 +368,7 @@ Catalog guesses (B16):
 
 All rounds for every editor are in `data/close_pairs.txt` (not committed; rerun to get it).
 
-- **Close pairs are what make extra rounds help.** Without them, every round after the first fits the recording better but moves the parameters further from the truth: the editor matches the trajectory by trading one parameter against another. With them, rounds 2 to 5 cut the errors by half to two thirds.
+- **Close pairs are what make extra rounds help.** Without them, every round after the first fits the recording better but moves mass & friction further from the truth (center of mass barely changes). Probably the editor matches the trajectory by trading one parameter against another; this was not checked. With them, rounds 2 to 5 cut the errors by half to two thirds.
 - **Close pairs cost a little in round 1** (6.3% to 6.9% mass at 100k), since a third of the data is spent on them. By round 2 they are well ahead.
 - **More data helps on its own, & a lot.** 300k pairs halve the round-1 errors of 100k (mass 6.3% to 3.0%). This also has 3 times the training steps; earlier (wider mass range) data mattered even at equal steps. The curve may still not be flat.
 - **The two add up.** 300k with close pairs is the best editor on every measure.
@@ -377,7 +377,7 @@ All rounds for every editor are in `data/close_pairs.txt` (not committed; rerun 
 
 ### Limits
 
-- One seed per editor. The CMA-ES rows are from the section above: the first 60 of the same test objects, so the comparison is fair but those numbers are rough.
+- One seed per editor. The CMA-ES rows are from the section above: the first 60 of the same test objects, against 1,000 for the editors, so those numbers are rough.
 - Everything is sim to sim & noise-free. With a real recording, the fit cannot get to 0.5 cm, & later rounds may chase noise. Observation noise is the next thing to test.
 - Same scene, box & push style as before.
 
