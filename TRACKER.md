@@ -64,7 +64,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B25 | Bounciness (restitution): sourced table (59 pair rows, 8 sources), MuJoCo mapping verified by drop tests, held-out check. NEGATIVE RESULT: on 21 held-out cases the table's error is 0.197 vs 0.102 for its own wide default & it cannot order the cases. Verdict: do not carry a looked-up restitution per object; fit it from observed motion if a task needs bounce. A believable bounce also needs a time step 10 to 25x smaller than the scene builder's 5 ms | done (negative result) | coding agent 8 | [#32](https://github.com/calebwang26/robotics-env-calibration-layer/pull/32), [#35](https://github.com/calebwang26/robotics-env-calibration-layer/pull/35), [#40](https://github.com/calebwang26/robotics-env-calibration-layer/pull/40) |
 | B26 | Containers & load limits (`physest/containers/`): container model, 38 contents densities with quoted sources, packaging allowance fitted on Open Food Facts, reader for net contents, packs & rated loads. Scored once: label net weight plus the allowance gives a full package's mass with 2.0 to 3.7% median error vs 5.9% for net alone (4,687 held-out products) & 3.4% vs 10.2% on 125 weighed US products. Not usable: empty mass alone, capacity, fill level of an opened container, center of mass (unchecked). Stds too small on real weighings | done | coding agent 9 | [#36](https://github.com/calebwang26/robotics-env-calibration-layer/pull/36), [#41](https://github.com/calebwang26/robotics-env-calibration-layer/pull/41), [#44](https://github.com/calebwang26/robotics-env-calibration-layer/pull/44) |
 | B27 | Search chain wiring: B26's per-package allowance replaces the flat 18%, optional support-surface input for friction, estimator fallback kept out of the YCB search score. Replay on seen data only: YCB 13 of 15 within 30% (was 12). Glass jars & drinks still wrong; no unseen-product score yet | done | coding agent 10 | [#48](https://github.com/calebwang26/robotics-env-calibration-layer/pull/48) |
-| B28 | Reverse image search step (Google Cloud Vision web detection): optional candidate source for the search chain, off by default, tested against a fake client only. Live run ON HOLD (owner, 2026-12-20) until billing on the Google project is sorted; then choose a fresh list of 10 unbranded objects by the README rule, merge it, & run once | code done, live run paused | coding agent 11 | [#50](https://github.com/calebwang26/robotics-env-calibration-layer/pull/50) |
+| B28 | Reverse image search step (Google Cloud Vision web detection): optional candidate source for the search chain, off by default, tested against a fake client only. The owner's new Google key works (one test call). Live test running: a fresh list of 10 unbranded objects, fixed in a commit before any lookup, run once | in progress | coding agent 11 | [#50](https://github.com/calebwang26/robotics-env-calibration-layer/pull/50) |
 | B16 | Friction table fix pass. Uncertainty now honest (truth inside 1 std 68%, 2 std 97% over 37 measured values, up from 23% & 65% on IDPP). Best guess beats the default only when the counter-surface is known (0.107 vs 0.159); with it unknown the table is no better than the default | done | coding agent 2 | [#25](https://github.com/calebwang26/robotics-env-calibration-layer/pull/25) |
 
 ## Part C: joining the two & showing the payoff
@@ -166,7 +166,6 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Waiting on the owner
 
-- Google project for B28: is a billing account linked? The owner paused use of the key until this is known.
 
 - Should Part A gain a "calibrate a drawer or door" item?
 - Center of mass: the only answer keys (XDen-1K) are computed from X-ray scans, not measured on a scale. Does that satisfy "numbers need to be based on ground truth"? (Proceeding with it labelled "derived".)
@@ -200,7 +199,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $5.87 on the API, under $0.05 on AWS.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $5.87 on the API, under $0.05 on AWS. Google Cloud Vision (owner's own account): 1 test call, inside the monthly free units. Allowed for work in progress: up to $2 of API & 30 Google photo lookups for the B28 live test.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
