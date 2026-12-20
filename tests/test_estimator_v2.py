@@ -17,7 +17,8 @@ from physest.estimator.families import (build_families, drop_families_of, family
                                         placeholder_rows, split_by_family, title_stem)
 from physest.estimator.head import HeadConfig, TrainedHead, train_head
 from physest.estimator.metrics import coverage
-from physest.estimator.predict import HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
+from physest.estimator.familiarity import Familiarity
+from physest.estimator.predict import FAMILIARITY, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
 from tests.test_estimator import FAST, row, synthetic
 
 
@@ -236,6 +237,13 @@ def checkpoint_dir(tmp_path_factory):
     without = train_head(train, val, HeadConfig(use_image=True, use_type=False, use_dims=False,
                                                 target="mass", **FAST), emb)
     without.save(str(folder / HEAD_WITHOUT_SIZE))
+    # The familiarity check, built from the same made-up data. Thresholds are
+    # set to 0 & 0.01 so every test object counts as familiar (weight 1) & the
+    # tests below see the heads' own output; test_estimator_familiarity.py
+    # covers what happens when an object is not familiar.
+    fam = Familiarity.build(train, val, emb, densest_material=8000.0)
+    fam.low, fam.high = 0.0, 0.01
+    fam.save(str(folder / FAMILIARITY))
     return folder, with_size, without, val, emb
 
 

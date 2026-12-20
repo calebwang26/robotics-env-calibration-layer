@@ -75,12 +75,16 @@ def friction_for(material):
     return friction_estimate(names[0] if len(names) == 1 else None)
 
 
-def object_estimate(item_id, dims_m, mu_log_density, sigma_log, label="", material=None):
+def object_estimate(item_id, dims_m, mu_log_density, sigma_log, label="", material=None,
+                    familiarity=None):
     """Build the ObjectEstimate that Part B hands to Part A.
 
-    mu_log_density, sigma_log  the model's prediction for ln(density in kg/m^3)
+    mu_log_density, sigma_log  the prediction for ln(density in kg/m^3)
     dims_m                     measured bounding box (length, width, height), meters
     material                   the object's material as text, if known
+    familiarity                None, or {"similarity": s, "weight": w} from
+                               familiarity.py when the prediction has been
+                               blended with the wide prior (see _mass_param)
 
     What goes in:
       mass      mean +- std in kg, source "learned_estimator". The shared format
@@ -94,28 +98,53 @@ def object_estimate(item_id, dims_m, mu_log_density, sigma_log, label="", materi
                 "default". Length is taken as the x axis & width as y.
     """
     mu_mass = log_density_to_log_mass(mu_log_density, dims_m)
-    how = (f"learned density model: ln(density) = {mu_log_density:.3f} +- {sigma_log:.3f}, "
-           "times the bounding-box volume")
-    params = {"mass": _mass_param(mu_mass, sigma_log, how), "friction": friction_for(material)}
+    how = (f"ln(density) = {mu_log_density:.3f} +- {sigma_log:.3f}, times the bounding-box volume")
+    params = {"mass": _mass_param(mu_mass, sigma_log, how, "learned density model",
+                                  "a wide prior over everyday densities", familiarity),
+              "friction": friction_for(material)}
     params.update(center_of_mass_default(dims_m))
     return ObjectEstimate(id=item_id, label=label, dimensions_m=tuple(dims_m), params=params)
 
 
-def object_estimate_without_size(item_id, mu_log_mass, sigma_log, label="", material=None):
+def object_estimate_without_size(item_id, mu_log_mass, sigma_log, label="", material=None,
+                                 familiarity=None):
     """The same, for an object whose size is not known: the model predicted
     ln(mass) straight from the photo. Mass & friction are filled in; the center
     of mass is left out, because its default is a fraction of the object's size
     & there is no size to take a fraction of."""
-    how = f"learned mass model, photo only, no size: ln(mass) = {mu_log_mass:.3f} +- {sigma_log:.3f}"
+    how = f"no size given: ln(mass) = {mu_log_mass:.3f} +- {sigma_log:.3f}"
     return ObjectEstimate(id=item_id, label=label, dimensions_m=None, params={
-        "mass": _mass_param(mu_log_mass, sigma_log, how), "friction": friction_for(material)})
+        "mass": _mass_param(mu_log_mass, sigma_log, how, "learned mass model, photo only",
+                            "an assumed range for an object on a table, 1 g to 20 kg (an "
+                            "assumption, not a measurement; give a size if there is one)",
+                            familiarity),
+        "friction": friction_for(material)})
 
 
-def _mass_param(mu_log_mass, sigma_log, how):
+def _mass_param(mu_log_mass, sigma_log, how, model, prior, familiarity=None):
+    """The mass ParamEstimate, labelled by how much of it is the model.
+
+    weight 1 (or no familiarity check)  source "learned_estimator"
+    weight between 0 & 1                source "learned_estimator", & the note
+                                        says it was widened toward the prior
+    weight 0                            source "default": the model declined &
+                                        this is only the prior
+    """
     mean, std = lognormal_mean_std(mu_log_mass, sigma_log)
-    note = (f"{how}; median mass {math.exp(mu_log_mass):.4g} kg. "
+    w = 1.0 if familiarity is None else float(familiarity["weight"])
+    if w >= 1.0:
+        source, lead = "learned_estimator", model
+    else:
+        seen = (f"the photo is unlike the training photos (similarity "
+                f"{familiarity['similarity']:.2f} to the nearest one)")
+        if w <= 0.0:
+            source, lead = "default", f"no learned estimate: {seen}, so this is only {prior}"
+        else:
+            source, lead = "learned_estimator", (f"{model}, widened: {seen}, so it is blended "
+                                                 f"(weight {w:.2f} on the model) with {prior}")
+    note = (f"{lead}: {how}; median mass {math.exp(mu_log_mass):.4g} kg. "
             "mean & std are those of the lognormal, so the mean is above the median")
-    return ParamEstimate(mean, std, "kg", "learned_estimator", note=note)
+    return ParamEstimate(mean, std, "kg", source, note=note)
 
 
 def center_of_mass_default(dims_m):
