@@ -112,10 +112,18 @@ def build_report(items, answers, errors, spend_text=""):
          lambda p: p.surface_material is not None),
         ("Pairs whose object AND true surface are table entries",
          lambda p: p.surface_material is not None and p.object_material is not None),
+        # The two subsets below were added after the scored run, to show where
+        # the gain & the loss sit. They change no number above.
+        ("Object is a table entry (rule R2: object against the surface)",
+         lambda p: p.object_material is not None),
+        ("Object is NOT a table entry (rule R4: the surface is looked up on its own)",
+         lambda p: p.object_material is None),
     ]
     for title, keep in subsets:
         out += [f"{title}:", "", fr.summary_table(scored, keep), ""]
-    out += ["Every pair:", "", fr.case_table(scored, answers), ""]
+    out += ["Pair by pair, whose best guess is closer to the measured value (all 34):", "",
+            fr.closer_table(scored), "",
+            "Every pair:", "", fr.case_table(scored, answers), ""]
     if spend_text:
         out += [spend_text, ""]
     return "\n".join(out)

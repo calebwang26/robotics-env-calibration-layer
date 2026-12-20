@@ -140,6 +140,27 @@ def summary_table(scored, keep=lambda pair: True):
     return "\n".join(lines)
 
 
+def closer_table(scored, keep=lambda pair: True):
+    """Pair by pair: how often is one way's best guess closer to the measured
+    value than another's? (Added after the scored run, as a plainer view of
+    the same answers; it changes no number above it.)"""
+    lines = ["| comparison | closer | farther | same (within 0.005) |", "|---|---|---|---|"]
+    for a, b in (("recognised", "unknown"), ("given", "unknown"), ("recognised", "given")):
+        closer = farther = same = 0
+        for pair, s in scored:
+            if not keep(pair):
+                continue
+            d = s[a][0].abs_error - s[b][0].abs_error
+            if abs(d) < 0.005:
+                same += 1
+            elif d < 0:
+                closer += 1
+            else:
+                farther += 1
+        lines.append(f"| {a} vs {b} | {closer} | {farther} | {same} |")
+    return "\n".join(lines)
+
+
 def case_table(scored, estimates):
     """Every pair: measured value, the three answers, & what was recognised."""
     lines = ["| dataset | object on surface | object → table | true surface → table | measured | "

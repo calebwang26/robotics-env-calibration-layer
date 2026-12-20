@@ -91,6 +91,14 @@ Mean absolute error & the share of measured values inside 1 & 2 std for each. Th
 
 The prompt, the rules above & the constants are frozen from this commit. The run is made once.
 
+## What the check found
+
+Full tables in RESULTS.md, "B24". In short (one run, 2026-12-20, 236 photos, about $0.12):
+
+- The kind of surface was right on all 35 answer-key photos that have a truth & on 89% of 195 MINC-2500 patches (always answering "hard" scores 62%). The exact table entry was right 67% of the time on MINC (top three: 85%).
+- Friction on 34 measured pairs, mean absolute error: 0.166 surface unknown, 0.144 recognised, 0.151 true surface given. Recognised is as good as given; given is only a little better than unknown, & pair by pair it is close to a wash (recognised closer 14 times, farther 11).
+- The fallback rule (R1) never fired on real photos: the model never put most of its confidence on "unknown" for an answer-key photo.
+
 ## Limits known before scoring
 
 - The model sees a photo, not the surface: real wood, wood-pattern laminate & veneered board look alike, & the prompt tells it to split its confidence between them.
