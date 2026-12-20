@@ -139,8 +139,10 @@ The page
 {page}
 
 Many products are sold in sibling variants that look alike: sizes, capacities, \
-revisions, generations, with or without an accessory. Work only from what is \
-visible in the photo & from the measured size. First write visible_evidence, \
+revisions, generations, with or without an accessory. A different model name \
+from the same maker counts as a sibling even at the same size: compare the \
+shape details (spout, handle, lid, ports, buttons, layout) with what you know \
+of each model. Work only from what is visible in the photo & from the measured size. First write visible_evidence, \
 then choose relation:
 - "same": something visible (printed model text, a feature only this variant \
 has) or the measured size positively supports THIS model & variant, & nothing \

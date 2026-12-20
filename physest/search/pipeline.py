@@ -17,7 +17,7 @@ This file joins the steps that were built separately (tracker item B13):
       -> pick the best candidate, the maker's own page first
       -> to_estimate   mass +- std                        (to_estimate.py, B6)
       -> fill in what search can't give: friction from the material table,
-         a placeholder for center of mass
+         the project's wide default for center of mass
     = ObjectEstimate (the shared format in estimates/) + a trace
 
 The trace is as important as the estimate. For every candidate page it
@@ -49,9 +49,11 @@ import dataclasses
 import json
 import os
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 from estimates.format import ObjectEstimate, ParamEstimate, save
 from physest import materials
+from physest.estimator.estimate import COM_STD_FRACTION
 from physest.search import ledger
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
@@ -87,6 +89,14 @@ MAX_TRIES_PER_SLOT = 3
 DEFAULT_PHOTO_CHECKS = 3
 # After a second reading, how many NEW pages from its one extra search are read.
 REVISED_MAX_CANDIDATES = 3
+# How many pages of the brand's own website are moved to the front of the
+# reading order. Not all of them: a maker's site can fill every slot with
+# pages that don't list a weight at all.
+MAKER_FIRST_PAGES = 2
+# How the photo check ranks pages of the same match level: confirmed first,
+# then pages not checked yet, then the ones the check could not settle or
+# called a sibling.
+_CHECK_RANK = {"same": 3, None: 2, "unclear": 1, "sibling": 0, "different": 0}
 # When the pages read name the product but none of them lists a weight, one
 # more search is run with these words added to the product's name: spec
 # sheets & comparison pages answer to them, shop listings often don't.
@@ -119,17 +129,18 @@ MIN_FILL_FRACTION = 0.01
 # the other value lies within one std.
 EXACT_DISAGREE_TOL = 0.10
 
-# ---- center of mass: PLACEHOLDER ----------------------------------------------------
-# Search can't tell where an object's weight sits. The learned estimator (B7,
-# physest/estimator/) is to define the project's wide default for this; it is
-# not in the repo yet, so these two numbers stand in & must be replaced by
-# that default when it lands. Mean 0 (the geometric centre); std = 10% of the
-# object's size along that axis, or 2 cm when the size is unknown.
-PLACEHOLDER_COM_REL_STD = 0.10
-PLACEHOLDER_COM_STD_M = 0.02
-PLACEHOLDER_COM_NOTE = ("placeholder default, no evidence: centred, std "
-                        f"{PLACEHOLDER_COM_REL_STD:.0%} of the side length "
-                        "(to be replaced by the learned estimator's default)")
+# ---- center of mass: the project's default ---------------------------------------
+# Search can't tell where an object's weight sits, so it hands on the same
+# wide default as the learned estimator (physest/estimator/estimate.py):
+# mean 0 (the geometric centre), std = COM_STD_FRACTION (about 14%) of the
+# object's size along that axis, which is a flat spread over +- a quarter of
+# the size, the range Part A calibrates over. With no measured size there is
+# nothing to take 14% of; 2 cm stands in.
+COM_STD_M_WITHOUT_SIZE = 0.02
+COM_NOTE = ("no evidence: geometric center, with the std of a flat spread over "
+            "+- a quarter of the object's {side} ({size:.3f} m), the range Part A calibrates over")
+COM_NOTE_WITHOUT_SIZE = ("no evidence & no measured size: geometric center, std "
+                         f"{COM_STD_M_WITHOUT_SIZE} m as a stand-in")
 
 _LEVEL_RANK = {"exact": 2, "near": 1, "none": 0}
 
@@ -221,8 +232,8 @@ def page_text_for(candidate, fetch, blocked_domains=()):
 def reading_order(candidates, description):
     """Candidates sorted most-promising first, so a cap drops the weakest.
 
-    First pages on the brand's own website (the authority on its product),
-    then the pages search itself chose to open (the model picked them as the
+    First up to MAKER_FIRST_PAGES pages on the brand's own website (the
+    authority on its product), then the pages search itself chose to open (the model picked them as the
     likeliest product pages), then by how many of the object's model number,
     brand & category appear in the title, snippet & URL. The snippet is used
     here, & only here: as a hint about which pages are worth reading.
@@ -234,9 +245,22 @@ def reading_order(candidates, description):
             brand_found(description.brand, text),
             category_found(description.category, text)))
     indexed = list(enumerate(candidates))
-    indexed.sort(key=lambda ic: (not is_maker_page(description.brand, ic[1].url),
-                                 not ic[1].page_text, -hits(ic[1]), ic[0]))
-    return [c for _, c in indexed]
+    indexed.sort(key=lambda ic: (not ic[1].page_text, -hits(ic[1]), ic[0]))
+    ordered = [c for _, c in indexed]
+    maker = [c for c in ordered if is_maker_page(description.brand, c.url)][:MAKER_FIRST_PAGES]
+    return maker + [c for c in ordered if not any(c is m for m in maker)]
+
+
+def page_keys(url, title):
+    """Keys under which two search results count as the same page: the same
+    address without its "?..." part, or the same site & the same title (shops
+    list one product under several addresses, one per colour or collection)."""
+    parts = urlparse(url)
+    host = parts.netloc.lower().removeprefix("www.")
+    keys = {(host, "path", parts.path.rstrip("/").lower())}
+    if title.strip():
+        keys.add((host, "title", " ".join(title.lower().split())))
+    return keys
 
 
 # ---- choosing among candidates ----------------------------------------------------------
@@ -246,13 +270,15 @@ def choose_candidate(traces):
     Order of preference, each a tie-break for the one before:
       1. a page that yields a mass at all beats one that doesn't;
       2. better match level (exact > near > none);
-      3. an item weight beats a shipping weight;
-      4. the brand's own website beats a reseller: when they disagree the
+      3. what the photo check said: "same" beats a page not checked yet,
+         which beats "unclear" or "sibling";
+      4. an item weight beats a shipping weight;
+      5. the brand's own website beats a reseller: when they disagree the
          maker is the authority on its own product;
-      5. a single item weight beats a midpoint of several;
-      6. a weight the page labels as the item's ("Item Weight", "Net Weight")
+      6. a single item weight beats a midpoint of several;
+      7. a weight the page labels as the item's ("Item Weight", "Net Weight")
          beats a bare "Weight", which may include packaging;
-      7. higher match score, then smaller dimension error, then search order.
+      8. higher match score, then smaller dimension error, then search order.
     """
     def key(i):
         t = traces[i]
@@ -261,7 +287,8 @@ def choose_candidate(traces):
         unambiguous = specs.item_weight_spread is None
         labelled = bool(specs.item_weight) and UNLABELLED_NOTE not in specs.item_weight.note
         dim_err = verdict.dimension_error if verdict.dimension_error is not None else 1e9
-        return (t.mass is not None, _LEVEL_RANK[verdict.level], weight_rank, t.maker,
+        checked = _CHECK_RANK[t.photo_check.relation if t.photo_check else None]
+        return (t.mass is not None, _LEVEL_RANK[verdict.level], checked, weight_rank, t.maker,
                 unambiguous, labelled, verdict.score, -dim_err, -i)
 
     read = [i for i, t in enumerate(traces) if t.verdict is not None]
@@ -355,18 +382,20 @@ def density_check(mass_kg, dimensions_m, names):
             f"{box_density / main_density:.0%} of solid {main.name}", "")
 
 
-def placeholder_center_of_mass(dimensions_m):
-    """com_x & com_y as wide, centred defaults. See the PLACEHOLDER constants."""
+def default_center_of_mass(dimensions_m):
+    """com_x & com_y as the project's wide, centred default (see COM_NOTE).
+    Length is taken as the x axis & width as y, as in the learned estimator."""
     out = {}
-    for axis, name in enumerate(("com_x", "com_y")):
-        std = (PLACEHOLDER_COM_REL_STD * dimensions_m[axis] if dimensions_m
-               else PLACEHOLDER_COM_STD_M)
-        out[name] = ParamEstimate(mean=0.0, std=std, units="m", source="default",
-                                  note=PLACEHOLDER_COM_NOTE)
+    for axis, (name, side) in enumerate((("com_x", "length"), ("com_y", "width"))):
+        if dimensions_m:
+            std = COM_STD_FRACTION * dimensions_m[axis]
+            note = COM_NOTE.format(side=side, size=dimensions_m[axis])
+        else:
+            std, note = COM_STD_M_WITHOUT_SIZE, COM_NOTE_WITHOUT_SIZE
+        out[name] = ParamEstimate(mean=0.0, std=std, units="m", source="default", note=note)
     return out
 
 
-# ---- the pipeline ---------------------------------------------------------------------------
 def _label(description):
     parts = [description.brand, description.model_text, description.category]
     return " ".join(p for p in parts if p)
@@ -437,8 +466,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                 trace.notes.append(note)
             if flag:
                 trace.flags.append(flag)
-        params.update(placeholder_center_of_mass(query.dimensions_m))
-        trace.notes.append("center of mass is a placeholder default (no estimator yet)")
+        params.update(default_center_of_mass(query.dimensions_m))
+        trace.notes.append("center of mass is the project's wide default (no evidence)")
         trace.cost = ledger.total(cache.root, since=spent_before)
         described = trace.revised_description or trace.description
         label = _label(described) if described else ""
@@ -462,15 +491,23 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             return revise_description(q, d, pages, model=model, cache=cache, client=client)
 
     pages = {}  # id(CandidateTrace) -> the page (title & text) it was built from
+    seen_pages = set()  # page_keys of every page read, to skip repeats
+    repeats = []        # addresses skipped as repeats
 
     def read(candidates, described, round_no, wanted):
         """Fetch, extract & match candidates, best first, until `wanted` pages
         have been read (unreadable ones don't count); append their traces."""
         hints = _hints(described)
         done = 0
-        for candidate in candidates[:wanted * MAX_TRIES_PER_SLOT]:
-            if done >= wanted:
+        tries = 0
+        for candidate in candidates:
+            if done >= wanted or tries >= wanted * MAX_TRIES_PER_SLOT:
                 break
+            keys = page_keys(candidate.url, candidate.title)
+            if keys & seen_pages:
+                repeats.append(candidate.url)
+                continue
+            tries += 1
             t = CandidateTrace(url=candidate.url, title=candidate.title, query=candidate.query,
                                round=round_no, maker=is_maker_page(described.brand, candidate.url))
             trace.candidates.append(t)
@@ -480,6 +517,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             if not text.strip():
                 t.skipped = f"no page text ({t.text_note})"
                 continue
+            seen_pages.update(keys)  # only a page that could be read blocks its repeats
             # The page as the later steps see it: real title & text, NO snippet.
             page = Candidate(url=candidate.url, title=title, snippet="", page_text=text,
                              query=candidate.query, retrieved_at=candidate.retrieved_at)
@@ -502,9 +540,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         t.maker = is_maker_page(described.brand, t.url)
 
     def photo_check_best(described, budget):
-        """Check the best page against the photo; if that lowers it, check the
-        new best; stop when the best page has been checked or the budget is
-        used. Only a page that would give a mass is worth a call."""
+        """Check the best page against the photo; if the answer is not "same"
+        that page drops behind the unchecked ones of its level (see
+        choose_candidate), so check the new best; stop when the best page has
+        been checked or the budget is used. Only a page that would give a
+        mass is worth a call."""
         while budget > 0:
             best, _ = choose_candidate(trace.candidates)
             if best is None:
@@ -559,7 +599,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             if no_mass:
                 extra_query += " " + WEIGHT_QUERY_SUFFIX
         elif no_mass and best_level != "none":
-            extra_query = f"{_label(description)} {WEIGHT_QUERY_SUFFIX}"
+            # The describer's first query is its best guess at the product's
+            # full name (model_text holds only what is printed on the object).
+            name = description.search_queries[0] if description.search_queries \
+                else _label(description)
+            extra_query = f"{name} {WEIGHT_QUERY_SUFFIX}"
         if extra_query:
             trace.extra_query = extra_query
             seen = {url for url, _ in trace.candidates_all}
@@ -578,6 +622,9 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             photo_check_best(description, photo_checks)
 
     # 5. Choose.
+    if repeats:
+        trace.notes.append(f"{len(repeats)} search result(s) skipped as repeats of a page "
+                           "already read (same address or same site & title)")
     trace.chosen, trace.chosen_why = choose_candidate(trace.candidates)
     if trace.chosen is None:
         return finish(material_names=description.materials)

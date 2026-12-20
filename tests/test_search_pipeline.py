@@ -175,12 +175,13 @@ def test_exact_match_path(tmp_path, photo):
     assert mass.mean == pytest.approx(1.9 * LB)
     assert mass.std == pytest.approx(1.9 * LB * to_estimate.EXACT_REL_STD)
     assert mass.source == "exact_match" and mass.reference == MAKER_URL and mass.note is None
-    # Friction from the material table, center of mass from the placeholder.
+    # Friction from the material table, center of mass from the shared default.
     assert est.params["friction"].source == "material_table"
     assert trace.material == "stainless_steel"
     assert est.params["com_x"].source == est.params["com_y"].source == "default"
-    assert est.params["com_x"].std == pytest.approx(
-        pipeline.PLACEHOLDER_COM_REL_STD * OURS[0])
+    from physest.estimator.estimate import COM_STD_FRACTION
+    assert est.params["com_x"].std == pytest.approx(COM_STD_FRACTION * OURS[0])
+    assert est.params["com_y"].std == pytest.approx(COM_STD_FRACTION * OURS[1])
     assert est.dimensions_m == pytest.approx(OURS)
     assert est.label == "Acme KT-200 kettle"
     # It is a valid shared-format record.
@@ -311,12 +312,64 @@ def test_two_exact_pages_that_disagree_are_flagged(tmp_path, photo):
 
 
 def test_max_candidates_limits_how_many_pages_are_read(tmp_path, photo):
-    results = [(f"https://shop.example/p{i}", "Acme kettle") for i in range(5)]
+    results = [(f"https://shop.example/p{i}", f"Acme kettle {i}") for i in range(5)]
     pages = {u: "Acme kettle. No specs here." for u, _ in results}
     est, trace, fetcher = run(tmp_path, photo, results=results, pages=pages,
                               answers={u: EMPTY_ANSWER for u in pages}, max_candidates=2)
     assert trace.candidates_found == 5 and len(trace.candidates) == 2
     assert len(fetcher.calls) == 2
+
+
+def test_repeat_listings_of_one_page_are_read_once(tmp_path, photo):
+    # A shop lists one product under several addresses (a "?variant=" per
+    # colour, a second path with the same title). Reading it once is enough;
+    # the slots saved go to other pages.
+    shop = "https://shop.example/products/acme-kt-200"
+    results = [(shop, "Acme Kettle KT-200"),
+               (shop + "?variant=2", "Acme Kettle KT-200 in red"),
+               ("https://shop.example/collections/kettles/products/acme-kt-200",
+                "Acme Kettle KT-200"),
+               (MAKER_URL, "Acme Kettle KT-200")]
+    pages = {u: "Acme Kettle KT-200. No specs here." for u, _ in results[:3]}
+    pages[MAKER_URL] = MAKER_PAGE
+    est, trace, fetcher = run(
+        tmp_path, photo, results=results, pages=pages,
+        answers={**{u: EMPTY_ANSWER for u in pages}, MAKER_URL: MAKER_ANSWER},
+        max_candidates=3)
+    assert sorted(t.url for t in trace.candidates) == sorted([MAKER_URL, shop])
+    assert any("2 search result(s) skipped as repeats" in n for n in trace.notes)
+    assert len(trace.candidates_all) == 4                    # still all recorded
+
+
+def test_only_the_first_maker_pages_jump_the_reading_queue():
+    from physest.search.describe import parse_description
+    d = parse_description(DESCRIPTION)
+    makers = [Candidate(url=f"https://www.acme.example/page{i}", title=f"Acme page {i}")
+              for i in range(4)]
+    shop = Candidate(url="https://shop.example/acme-kt-200", title="Acme KT-200 kettle",
+                     page_text="text")
+    order = pipeline.reading_order([shop] + makers, d)
+    n = pipeline.MAKER_FIRST_PAGES
+    assert order[:n] == makers[:n] and order[n] is shop
+
+
+def test_a_page_the_photo_check_calls_a_sibling_drops_behind_unchecked_ones(tmp_path, photo):
+    # Two pages at the same match level ("near": neither lists a size). The
+    # first is checked & called a sibling, so the second is checked next &,
+    # being "same", is chosen.
+    a, b = "https://shop.example/a", "https://other.example/b"
+    page = MAKER_PAGE.replace('Product Dimensions\n9.5" x 8.25" x 7"\n', "")
+    answer = {**MAKER_ANSWER, "dimensions": []}
+    check = fake_check({a: "sibling"})
+    est, trace, _ = run(
+        tmp_path, photo, results=[(a, "Acme Kettle KT-200"), (b, "Acme Kettle KT-200")],
+        fetched=[(a, page), (b, page.replace("1.9 lb", "2.0 lb"))],
+        answers={a: answer, b: {**answer, "item_weights": [
+            {"value": 2.0, "unit": "lb", "variant": "", "quote": "Item Weight\n2.0 lb"}]}},
+        check=check)
+    assert check.calls == [a, b]
+    assert trace.candidates[trace.chosen].url == b
+    assert est.params["mass"].mean == pytest.approx(2.0 * LB)
 
 
 # ---------- which page text is read ----------
@@ -471,10 +524,20 @@ def test_density_check_bounds():
     assert pipeline.density_check(1.0, None, ["glass"]) == ("", "")
 
 
-def test_center_of_mass_placeholder_without_dimensions():
-    com = pipeline.placeholder_center_of_mass(None)
-    assert com["com_x"].std == pipeline.PLACEHOLDER_COM_STD_M
-    assert com["com_x"].mean == 0.0 and "placeholder" in com["com_x"].note
+def test_center_of_mass_default_without_dimensions():
+    com = pipeline.default_center_of_mass(None)
+    assert com["com_x"].std == pipeline.COM_STD_M_WITHOUT_SIZE
+    assert com["com_x"].mean == 0.0 and "no measured size" in com["com_x"].note
+
+
+def test_center_of_mass_default_matches_the_learned_estimator():
+    # Search & the learned estimator must hand Part A the same default.
+    from physest.estimator.estimate import object_estimate
+    dims = (0.3, 0.2, 0.1)
+    theirs = object_estimate("x", dims, mu_log_density=6.0, sigma_log=0.5).params
+    ours = pipeline.default_center_of_mass(dims)
+    for name in ("com_x", "com_y"):
+        assert ours[name] == theirs[name]
 
 
 # ---------- the variant rule, through the pipeline ----------
