@@ -80,3 +80,33 @@ def test_wide_friction_test_objects_match_across_setups():
     assert np.array_equal(r1["theta_real"], r2["theta_real"])
     f = r2["theta_real"][:, FRICTION]
     assert f.min() >= 0.1 and f.max() <= 1.2 and (f < 0.2).any()
+
+
+@pytest.mark.parametrize("kind,bias,std", [("catalog", 0.0, 0.63), ("everyday", 0.95, 1.18)])
+def test_part_b_guesses_match_the_measured_errors(kind, bias, std):
+    from dataclasses import replace
+    from envs.setup import FRICTION, PART_B_GUESSES, WIDE_FRICTION
+    setup = replace(PART_B_GUESSES, part_b=kind)
+    a, b = np.random.default_rng(1), np.random.default_rng(1)
+    pairs = [setup.sample_pair(a) for _ in range(6000)]
+    nom, real = np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs])
+    # Same real objects as the setup it is compared with.
+    assert np.array_equal(real, [WIDE_FRICTION.sample_pair(b)[1] for _ in range(6000)])
+    assert (nom[:, 2:] == 0).all()
+    # Middle masses & frictions, where clipping to the range barely matters.
+    q = (real[:, MASS] > 0.4) & (real[:, MASS] < 0.8)
+    err = np.log(nom[q, MASS] / real[q, MASS])
+    assert abs(np.median(err) - bias) < 0.12
+    lo, hi = np.percentile(err, [30, 70])  # inside the clipped tails
+    assert abs((hi - lo) / 1.0488 - std) < 0.12
+    q = (real[:, FRICTION] > 0.15) & (real[:, FRICTION] < 0.9)
+    slope = np.polyfit(np.log(real[q, FRICTION]), np.log(nom[q, FRICTION]), 1)[0]
+    assert 0.1 < slope < 0.32
+
+
+def test_part_b_mix_contains_both_kinds():
+    from envs.setup import PART_B_GUESSES
+    rng = np.random.default_rng(2)
+    err = np.array([np.log(n[MASS] / r[MASS]) for n, r, _, _ in
+                    (PART_B_GUESSES.sample_pair(rng) for _ in range(6000)) if 0.3 < r[MASS] < 1.0])
+    assert 0.25 < err.mean() < 0.65  # halfway between the two kinds' biases
