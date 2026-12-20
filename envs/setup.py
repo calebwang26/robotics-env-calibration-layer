@@ -10,7 +10,7 @@ editor & CMA-ES can't disagree about them.
             nominal. The best variant in eval/run_wide_friction.py
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -18,6 +18,42 @@ from envs.push_box import PARAM_HIGH, PARAM_LOW, PARAM_NAMES, sample_pushes, sam
 
 MASS = PARAM_NAMES.index("mass")
 FRICTION = PARAM_NAMES.index("friction")
+
+
+@dataclass(frozen=True)
+class PartBGuess:
+    """How wrong Part B's estimates are, as measured in RESULTS.md (Part B).
+
+    mass_bias, mass_std   ln(guess / true) is a bell curve with this center & spread
+    fric_at_1, fric_slope, fric_std
+        ln(guess) = fric_at_1 + fric_slope * ln(true) + noise. A slope of 1 would
+        follow the truth; the material table's is 0.22, so it answers roughly
+        the same thing whatever the true friction is.
+    The center-of-mass guess is always 0, the geometric center."""
+
+    mass_bias: float
+    mass_std: float
+    fric_at_1: float = -0.75  # line fitted to the 28 scored kinetic pairs of
+    fric_slope: float = 0.22  # B9 part 1 (IDPP & NeRF2Physics, "Every case")
+    fric_std: float = 0.53
+
+
+# The std is worked out from ALDE, the mean of |ln(guess / true)|, & the bias,
+# assuming a bell curve. The real errors have somewhat heavier tails.
+PART_B = {
+    # B15 tables 3 & 4: unfamiliar ABO products, ALDE 0.44 to 0.55, no clear bias.
+    "catalog": (PartBGuess(0.0, 0.63),),
+    # B15 part 2: Physics 101, photo + size. ALDE 1.23, 2.6x too heavy on average.
+    "everyday": (PartBGuess(0.95, 1.18),),
+    # Each object is one or the other, with equal chance.
+    "mixed": (PartBGuess(0.0, 0.63), PartBGuess(0.95, 1.18)),
+    # After B16 (revised friction table: the same 28 questions put to it) & B17
+    # part 2 (the estimator falls back to a wide prior for unfamiliar photos:
+    # Physics 101, photo + size, ALDE 1.37, 1.6x too light on average).
+    "catalog_b16": (PartBGuess(0.0, 0.63, -0.71, 0.36, 0.49),),
+    "everyday_b17": (PartBGuess(-0.49, 1.64, -0.71, 0.36, 0.49),),
+    "mixed_b17": (PartBGuess(0.0, 0.63, -0.71, 0.36, 0.49), PartBGuess(-0.49, 1.64, -0.71, 0.36, 0.49)),
+}
 
 
 @dataclass(frozen=True)
@@ -34,6 +70,9 @@ class Setup:
     friction_low/high, log_friction, friction_guess_std
                    the same three ideas for friction. Left at their defaults,
                    friction is drawn exactly as in the original setup.
+    part_b         a key of PART_B: take the nominal mass, friction & center of
+                   mass from Part B's measured errors. Replaces guess_std &
+                   friction_guess_std; needs log sampling & a widened friction.
     """
 
     mass_low: float = float(PARAM_LOW[MASS])
@@ -46,6 +85,12 @@ class Setup:
     friction_high: float = float(PARAM_HIGH[FRICTION])
     log_friction: bool = False
     friction_guess_std: float | None = None
+    part_b: str | None = None
+
+    def __post_init__(self):
+        if self.part_b is not None:
+            assert self.part_b in PART_B, f"part_b must be one of {list(PART_B)}"
+            assert self.log_sampling and not self.default_friction
 
     @property
     def low(self):
@@ -103,7 +148,18 @@ class Setup:
             return theta_nom, theta_real, start, actions
         theta_real[MASS] = (real or self).sample_mass(rng)
         independent, noise = self.sample_mass(rng), rng.normal()  # always draw both
-        if self.guess_std is None:
+        if self.part_b is not None:
+            # `independent` isn't needed as a mass here, so its position in the
+            # range picks the kind of object. Drawing a new number instead would
+            # shift every later draw, & setups could no longer be compared on
+            # identical test objects.
+            kinds = PART_B[self.part_b]
+            where = np.log(independent / self.mass_low) / np.log(self.mass_high / self.mass_low)
+            b = kinds[min(int(where * len(kinds)), len(kinds) - 1)]
+            guess = theta_real[MASS] * np.exp(b.mass_bias + b.mass_std * noise)
+            theta_nom[MASS] = np.clip(guess, self.mass_low, self.mass_high)
+            theta_nom[2:] = 0.0
+        elif self.guess_std is None:
             theta_nom[MASS] = independent
         else:
             guess = theta_real[MASS] * np.exp(self.guess_std * noise)
@@ -115,7 +171,11 @@ class Setup:
             src = real or self
             theta_real[FRICTION] = _log_uniform(rng, src.friction_low, src.friction_high)
             independent, noise = self.sample_friction(rng), rng.normal()
-            if self.friction_guess_std is None:
+            if self.part_b is not None:
+                guess = np.exp(b.fric_at_1 + b.fric_slope * np.log(theta_real[FRICTION])
+                               + b.fric_std * noise)
+                theta_nom[FRICTION] = np.clip(guess, self.friction_low, self.friction_high)
+            elif self.friction_guess_std is None:
                 theta_nom[FRICTION] = independent
             else:
                 guess = theta_real[FRICTION] * np.exp(self.friction_guess_std * noise)
@@ -151,4 +211,7 @@ WIDE = Setup(mass_low=0.05, mass_high=10.0, log_sampling=True, log_mass=True,
 WIDE_FRICTION = Setup(mass_low=0.05, mass_high=10.0, log_sampling=True, log_mass=True,
                       guess_std=0.5, scale_pushes=True, friction_low=0.1, friction_high=1.2,
                       log_friction=True, friction_guess_std=0.5)
-PRESETS = {"narrow": NARROW, "wide": WIDE, "wide_friction": WIDE_FRICTION}
+# Part B's errors as of B16 & B17 part 2. Change part_b when they are re-measured.
+PART_B_GUESSES = replace(WIDE_FRICTION, guess_std=None, friction_guess_std=None, part_b="mixed_b17")
+PRESETS = {"narrow": NARROW, "wide": WIDE, "wide_friction": WIDE_FRICTION,
+           "part_b": PART_B_GUESSES}
