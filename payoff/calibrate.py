@@ -48,6 +48,9 @@ NOISE_YAW = math.radians(1.0)  # std of its angle error
 YAW_WEIGHT = 0.05              # m per rad, as in Part A's loss
 STEP_LIMITS = (0.05, 0.3)      # smallest & largest first search step, as a share of the range
 STD_FLOOR = 1e-3               # MAP prior: a std of 0 ("known exactly") becomes this share of the range
+POLISH_SHARE = 0.6             # C8: share of the budget (after the start) left for the local refinement
+LM_DAMPING = (1e-3, 1e-2, 1e-1, 1.0)  # C8: the refinement's 4 candidate steps, bold to careful
+FD_STEP = 0.3                  # C8: slope probes step this share of CMA-ES's final spread
 
 
 @dataclass(frozen=True)
@@ -164,9 +167,11 @@ class CmaCalibrator:
     parameter sets may be simulated, each of them through every push.
     """
 
-    def __init__(self, sim, worlds, seed=0):
+    def __init__(self, sim, worlds, seed=0, polish=False, polish_share=POLISH_SHARE):
         self.sim, self.worlds, self.seed = sim, worlds, seed
+        self.polish, self.polish_share = polish, polish_share
         self.worlds_used = 0
+        self.best_loss = math.nan  # objective at the answer (set by the polished search only)
         com = [COM_MAX_FRACTION * side / 2 for side in sim.size[:2]]
         low = [math.log(FRICTION_RANGE[0]), math.log(MASS_RANGE[0]), -com[0], -com[1]]
         high = [math.log(FRICTION_RANGE[1]), math.log(MASS_RANGE[1]), com[0], com[1]]
@@ -190,28 +195,146 @@ class CmaCalibrator:
         the fit to the recording."""
         return lambda units, paths: path_loss(paths, pushes.seen)
 
+    def to_units(self, params):
+        """{"friction", "mass", "com_x", "com_y"} -> position in the search range
+        (not clipped, so the truth can be scored even if it lies outside)."""
+        v = [math.log(params["friction"]), math.log(params["mass"]), params["com_x"], params["com_y"]]
+        return (np.array(v) - self.low) / self.span
+
+    def score(self, units, loss, pushes):
+        """The objective for a batch of positions: one simulation per position."""
+        return loss(np.asarray(units), self.paths(units, pushes))
+
+    def cma(self, centre, step):
+        # seed + 1 because CMA-ES reads seed 0 as "pick one from the clock".
+        options = {"bounds": [0, 1], "CMA_stds": step, "seed": self.seed + 1, "verbose": -9}
+        if not self.polish:
+            options["maxfevals"] = self.worlds
+        return cma.CMAEvolutionStrategy(centre, 1.0, options)
+
+    def budget(self):
+        """Worlds the plain search spends for `worlds`: CMA-ES finishes the
+        generation that passes maxfevals, so whole generations of 8 (4 numbers)
+        up to just past it, e.g. 100 -> 104, 300 -> 304. The polished search
+        spends exactly this many."""
+        popsize = 4 + int(3 * math.log(len(NAMES)))  # CMA-ES's default
+        return popsize * (self.worlds // popsize + 1)
+
     method = "CMA-ES"
 
     def __call__(self, estimate, pushes):
         centre, step = self.start(estimate)
         loss = self.objective(estimate, pushes)
-        # seed + 1 because CMA-ES reads seed 0 as "pick one from the clock".
-        es = cma.CMAEvolutionStrategy(centre, 1.0, {
-            "bounds": [0, 1], "CMA_stds": step, "maxfevals": self.worlds,
-            "seed": self.seed + 1, "verbose": -9})
-        while not es.stop():
-            units = es.ask()
-            models = [self.sim.model_with(self.to_params(u)) for u in units]
-            es.tell(units, loss(np.asarray(units), box_paths(self.sim, models, pushes)).tolist())
-        self.worlds_used = es.result.evaluations
-        best = self.to_params(es.result.xbest)
+        if self.polish:
+            unit, spread = self.polished(centre, step, loss, self.residuals(estimate, pushes),
+                                         pushes)
+            how = (f"{self.method} + start & local refinement on {len(pushes.force_xy)} pushes; "
+                   "std is CMA-ES's final spread, not a tested uncertainty")
+        else:
+            es = self.cma(centre, step)
+            while not es.stop():
+                units = es.ask()
+                es.tell(units, self.score(units, loss, pushes).tolist())
+            self.worlds_used = es.result.evaluations
+            unit, spread = es.result.xbest, np.asarray(es.result.stds)
+            how = (f"{self.method} on {len(pushes.force_xy)} pushes; std is the search's final "
+                   "spread, not a tested uncertainty")
+        best = self.to_params(unit)
         # How widely the search still spread when it stopped. Not a tested uncertainty.
-        spread = np.asarray(es.result.stds) * self.span * [best["friction"], best["mass"], 1, 1]
-        note = (f"{self.method} on {len(pushes.force_xy)} pushes; std is the search's final "
-                "spread, not a tested uncertainty")
+        spread = spread * self.span * [best["friction"], best["mass"], 1, 1]
         return replace(estimate, params={**estimate.params, **{
-            n: ParamEstimate(best[n], float(s), UNITS[n], "calibration", note=note)
+            n: ParamEstimate(best[n], float(s), UNITS[n], "calibration", note=how)
             for n, s in zip(NAMES, spread)}})
+
+    def polished(self, centre, step, loss, resid, pushes):
+        """The C8 fix: (best position, final spread), spending exactly `budget()`
+        worlds, the same as the plain search.
+
+        1. Score the start (the estimate's means): 1 world.
+        2. CMA-ES as before, in whole generations, with (1 - polish_share) of
+           the rest.
+        3. Levenberg-Marquardt with what is left. Both objectives are sums of
+           squares (`residuals`), so a straight-line model of the residuals
+           gives a step. Each round is one batch of 8 worlds: 4 candidate steps
+           from the current slope estimate (damping LM_DAMPING, from bold to
+           careful), & 4 points one small step (FD_STEP of CMA-ES's final
+           spread) along each number from the best point, whose residuals give
+           the next round's slope. The first round's slope is fitted to
+           CMA-ES's last generation. The last round takes only as many points
+           as the budget has left, candidates first.
+        The answer is the best point scored anywhere, start included: a step
+        is kept only if it scores better on the real (capped) objective.
+        """
+        total, used = self.budget(), 0
+        seen = {"units": [], "loss": [], "resid": []}
+
+        def run(units):
+            nonlocal used
+            units = np.atleast_2d(np.asarray(units, dtype=float))
+            paths = self.paths(units, pushes)
+            seen["units"] += list(units)
+            seen["loss"] += list(loss(units, paths))
+            seen["resid"] += list(resid(units, paths))
+            used += len(units)
+            return np.asarray(seen["loss"][-len(units):])
+
+        run([centre])
+        es = self.cma(centre, step)
+        cma_worlds = es.popsize * int((total - 1) * (1 - self.polish_share) // es.popsize)
+        while used + es.popsize <= 1 + cma_worlds and not es.stop():
+            units = es.ask()
+            es.tell(units, run(units).tolist())
+        self.cma_worlds = used - 1
+        spread = np.asarray(es.result.stds)
+        h = np.maximum(FD_STEP * spread, 1e-5)
+
+        def best():
+            i = int(np.argmin(seen["loss"]))
+            return seen["units"][i], np.asarray(seen["resid"][i])
+
+        # First slope: a straight line through CMA-ES's last generation around the best.
+        u0, r0 = best()
+        last = slice(-min(es.popsize, used - 1), None)
+        du = np.asarray(seen["units"][last]) - u0
+        dr = np.asarray(seen["resid"][last]) - r0
+        slope = np.linalg.lstsq(du, dr, rcond=None)[0].T  # [residuals, 4]
+        while used < total:
+            u0, r0 = best()
+            jtj, jtr = slope.T @ slope, slope.T @ r0
+            moves = []
+            for damping in LM_DAMPING:
+                a = jtj + damping * np.diag(np.diag(jtj) + 1e-12)
+                moves.append(np.clip(u0 - np.linalg.lstsq(a, jtr, rcond=None)[0], 0, 1))
+            signed = np.where(u0 + h <= 1, h, -h)  # step inward at the range's edge
+            probes = u0 + np.diag(signed)
+            batch = np.concatenate([moves, probes])[:total - used]
+            run(batch)
+            if len(batch) == len(moves) + len(probes):
+                r_probe = np.asarray(seen["resid"][-len(probes):])
+                slope = ((r_probe - r0) / signed[:, None]).T
+        unit, _ = best()
+        self.worlds_used, self.best_loss = used, float(np.min(seen["loss"]))
+        return np.asarray(unit), spread
+
+    def paths(self, units, pushes):
+        """Simulate every push in a world built from each position."""
+        return box_paths(self.sim, [self.sim.model_with(self.to_params(u)) for u in units], pushes)
+
+    def residuals(self, estimate, pushes):
+        """resid(units, paths) -> [worlds, r] whose sum of squares is the
+        objective, up to its caps (for the refinement's step only)."""
+        frames = np.isfinite(pushes.seen[..., 0]).sum()
+        return lambda units, paths: path_residuals(
+            paths, pushes.seen, [1, 1, YAW_WEIGHT], LOST_DISTANCE) / np.sqrt(frames)
+
+
+def path_residuals(paths, seen, weight, cap):
+    """Per-frame x, y & yaw mismatch times `weight`, on seen frames only,
+    flattened per world; blown-up values count as `cap`, & each is cut at +-cap."""
+    diff = paths - seen
+    diff[..., 2] = wrap_angle(diff[..., 2])
+    diff = np.clip(np.nan_to_num(diff * weight, nan=cap, posinf=cap, neginf=-cap), -cap, cap)
+    return diff[:, np.isfinite(seen[..., 0])].reshape(len(paths), -1)
 
 
 class MapCalibrator(CmaCalibrator):
@@ -255,3 +378,16 @@ class MapCalibrator(CmaCalibrator):
     def objective(self, estimate, pushes):
         prior = self.prior(estimate)
         return lambda units, paths: path_nll(paths, pushes.seen) + self.prior_nll(units, prior)
+
+    def residuals(self, estimate, pushes):
+        """Camera-noise z-scores of every seen frame & prior z-scores, each over
+        sqrt(2), so the sum of squares is the negative log posterior (up to caps)."""
+        mean, std = self.prior(estimate)
+        known = np.isfinite(std)
+        weight = 1 / np.array([NOISE_XY, NOISE_XY, NOISE_YAW])
+
+        def resid(units, paths):
+            data = path_residuals(paths, pushes.seen, weight, LOST_DISTANCE / NOISE_XY)
+            z = ((self.low + np.atleast_2d(units) * self.span - mean) / std)[:, known]
+            return np.concatenate([data, z], axis=1) / np.sqrt(2)
+        return resid

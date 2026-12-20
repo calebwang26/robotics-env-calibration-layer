@@ -90,14 +90,17 @@ class Row:
     """One condition: what the planner starts from ("truth", "defaults" or
     "part_b"), the calibration budget (test pushes, simulated worlds), if any,
     & the calibrator: "fit" (C6's plain fit) or "map" (C7's prior-weighted).
+    polish=True switches on C8's fix (start scored, local refinement, same
+    budget; see `CmaCalibrator.polished`).
     editor: a checkpoint of Part A's editor (payoff/editor.py) to calibrate with
-    instead; then `method` & `worlds` are not used."""
+    instead; then `method`, `worlds` & `polish` are not used."""
 
     name: str
     start: str
     pushes: int = 0
     worlds: int = 0
     method: str = "fit"
+    polish: bool = False
     editor: str = ""
 
 
@@ -201,11 +204,13 @@ def starting_estimate(start, true, obj):
 
 def make_calibrator(sim, row, seed):
     """The one place that picks the calibration method: CMA-ES's plain or
-    prior-weighted fit, or Part A's trained editor when the row names one."""
+    prior-weighted fit (with C8's fix if the row asks), or Part A's trained
+    editor when the row names one."""
     if row.editor:
         from payoff.editor import EditorCalibrator
         return EditorCalibrator(sim, _load_editor(row.editor))
-    return {"fit": CmaCalibrator, "map": MapCalibrator}[row.method](sim, row.worlds, seed)
+    return {"fit": CmaCalibrator, "map": MapCalibrator}[row.method](sim, row.worlds, seed,
+                                                                    polish=row.polish)
 
 
 _EDITORS = {}
@@ -226,6 +231,16 @@ def planner_config(size, base=PlannerConfig()):
     return replace(base, offset=tuple(scale * v for v in base.offset))
 
 
+def recorded_pushes(sim, real, estimate, seed, n):
+    """The n test pushes of episode `seed`, sized from `estimate`, done in the
+    real world & recorded. One random stream per push, so that push 1 & 2 do
+    not depend on the budget."""
+    chosen = [plan_pushes(sim, estimate, 1, np.random.default_rng([seed, 3, k])) for k in range(n)]
+    pushes = replace(chosen[0], pusher_xy=np.concatenate([p.pusher_xy for p in chosen]),
+                     force_xy=np.concatenate([p.force_xy for p in chosen]))
+    return observe(sim, real, pushes, np.random.default_rng([seed, 4]))
+
+
 def run_episode(sim, seed, obj, rows=ROWS, config=PlannerConfig()):
     """Every condition on one draw of one object. Returns a plain dict.
 
@@ -241,13 +256,7 @@ def run_episode(sim, seed, obj, rows=ROWS, config=PlannerConfig()):
     for row in rows:
         estimate, worlds_used = starting_estimate(row.start, true, obj), 0
         if row.pushes:
-            # One stream per push, so that push 1 & 2 do not depend on the budget.
-            chosen = [plan_pushes(sim, estimate, 1, np.random.default_rng([seed, 3, k]))
-                      for k in range(row.pushes)]
-            pushes = replace(chosen[0],
-                             pusher_xy=np.concatenate([p.pusher_xy for p in chosen]),
-                             force_xy=np.concatenate([p.force_xy for p in chosen]))
-            pushes = observe(sim, real, pushes, np.random.default_rng([seed, 4]))
+            pushes = recorded_pushes(sim, real, estimate, seed, row.pushes)
             calibrate = make_calibrator(sim, row, seed)
             estimate = calibrate(estimate, pushes)
             worlds_used = getattr(calibrate, "worlds_used", 0)
