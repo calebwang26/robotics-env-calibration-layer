@@ -52,6 +52,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B14 | Harden the search chain. Part 1 done: photo check before "exact", second reading, maker's page first, variant fields. Part 2 (20 new held-out products, 6 unbranded) running | in progress | coding agent 4 | [#15](https://github.com/calebwang26/robotics-env-calibration-layer/pull/15) |
 | B15 | Estimator, second version: family split, calibrated uncertainty (68% band now holds 73 to 74% on unfamiliar ABO products), saved head & `predict()` for one object. Honest ABO error unchanged (ALDE about 0.44). Outside ABO it fails: worse than a constant guess on Physics 101 & VisPhysQuant. Material-from-photo head: 63.5% top-1, not wired in | done | coding agent 1 | [#17](https://github.com/calebwang26/robotics-env-calibration-layer/pull/17), [#18](https://github.com/calebwang26/robotics-env-calibration-layer/pull/18) |
 | B17 | Estimator transfer: diagnose & fix the failure on small everyday objects outside ABO (scale mismatch, uncropped scenes), judged by cross-validation on the measured sets | in progress | coding agent 1 | |
+| B18 | Source open training datasets for mass that span grams to tens of kilograms (research only; reports before any large download or training) | in progress | research agent | |
 | B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; judged with a leave-one-dataset-out view so it isn't tuned to the answers | in progress | coding agent 2 | |
 
 ## Part C: joining the two & showing the payoff
@@ -59,8 +60,8 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
 | C1 | Shared estimate format. Now version 2: optional note per value & a `similar_material` source; version 1 files still load | done | coding agents | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3), [#10](https://github.com/calebwang26/robotics-env-calibration-layer/pull/10) |
-| C2 | Scene builder: object estimates to a MuJoCo scene, with sampling from each estimate's uncertainty | in progress | coding agent 6 | |
-| C3 | Payoff experiment | todo | unassigned | |
+| C2 | Scene builder: object estimates to a MuJoCo scene (boxes on a table), built from means, from draws of each estimate's uncertainty, or from injected values; in-place re-parameterising | done (first version) | coding agent 6 | [#19](https://github.com/calebwang26/robotics-env-calibration-layer/pull/19), [#20](https://github.com/calebwang26/robotics-env-calibration-layer/pull/20) |
+| C3 | Payoff experiment. First slice: plan pushes in a scene built from estimates of varying quality, execute in a scene with the true values, & measure how much estimate quality & honest uncertainty help (no policy training yet) | in progress | coding agent 6 | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
 
@@ -117,6 +118,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Estimator outside ABO (B15): photo-only predictions are about 12x too heavy on Physics 101 & 5x on VisPhysQuant; with size, 2.6x too heavy. Likely causes, untested: ABO objects weigh kilograms & these weigh grams; the object is a small part of an uncropped scene. The saved heads are trained on the standard set, so never re-score them on ABO-500 as clean. 780 placeholder-photo listings are still in the training data. The search chain does not yet call `physest.estimator.predict.predict` as its fallback.
 
+- Scene builder: boxes only; no overlap check when placing objects; no floor under the table; a missing com_x/com_y raises instead of defaulting; with both center-of-mass offsets the small turn after a push sometimes has the opposite sign (unexplained); tipping thresholds not verified; pushes are a force at the box center, so C3 needs its own pusher or robot.
+
 ## Waiting on the owner
 
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
@@ -127,6 +130,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 | Date | Decision | Covers |
 |---|---|---|
+| 2026-12-19 | Find & train on more open datasets covering a wider range of size & weight, high quality & accurate ("go find and source more open source datasets that you can train on") | B17, B18 |
 | 2026-12-19 | Repo is public; private planning notes (`HANDOFF.md`, `CLAUDE.md`) stay out of it | first push of `main` & the Phase 1 scaffold PR |
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |

@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "id": "example_book",
+  "label": "hardcover book (made-up example values)",
+  "dimensions_m": [0.24, 0.16, 0.04],
+  "params": {
+    "mass": {"mean": 0.6, "std": 0.08, "units": "kg", "source": "near_match", "reference": "https://example.com/products/similar-book", "note": "example: as if from a similar product, so it is wider"},
+    "friction": {"mean": 0.4, "std": 0.1, "units": "dimensionless", "source": "material_table", "reference": "https://example.com/friction-table", "note": null},
+    "com_x": {"mean": 0.0, "std": 0.01, "units": "m", "source": "default", "reference": null, "note": null},
+    "com_y": {"mean": 0.0, "std": 0.005, "units": "m", "source": "default", "reference": null, "note": null}
+  }
+}
