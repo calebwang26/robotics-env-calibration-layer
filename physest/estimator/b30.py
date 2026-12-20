@@ -74,6 +74,10 @@ def run(limit=None, workers=8, client=None, cache_dir=b29.CACHE_DIR, objs=None, 
         objs = objs[:limit]
     est_fn = est_fn or b29.estimator_answer
     before = len(ledger.read(cache_dir))
+    # crash fix: the first run lost 5 estimator answers to a race between threads doing the same lazy
+    # import (ImportError on AutoImageProcessor); import once up front. Vision answers come from the cache.
+    from physest.estimator import predict  # noqa: F401
+    from transformers import AutoImageProcessor, AutoModel  # noqa: F401  (the first fix was not enough)
 
     def one(o):
         rec = {"set": o["set"], "id": o["id"], "true": o["mass"]}
@@ -120,10 +124,10 @@ def score(path=RESULTS):
     # filled by the other's answer only inside C1 & C2, so for the single methods drop missing ones
     both = [r for r in good if valid(r.get("estimator")) and r.get("direct") and all(x > 0 for x in r["direct"])]
     lines = [f"{len(good)} of {len(recs)} objects have an answer; single-answer cases: {notes}; "
-             f"{len(both)} have both. Rows below use the {len(good)} objects (estimator/direct rows only where they answered).", "",
+             f"{len(both)} have both. All four methods below are scored on the same {len(both)} objects with both answers.", "",
              "| set | method | n | median e | mean e | within 1.5x | within 2x | truth in range |",
              "|---|---|---|---|---|---|---|---|"]
-    for name, sub in [(s, [r for r in good if r["set"] == s]) for s in b29.SETS] + [("pooled", good)]:
+    for name, sub in [(s, [r for r in both if r["set"] == s]) for s in b29.SETS] + [("pooled", both)]:
         for m in METHODS:
             s2 = [r for r in sub if r.get(m)]
             if s2:
