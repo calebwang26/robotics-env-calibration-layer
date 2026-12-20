@@ -39,6 +39,34 @@ info["objects"]["mug"]["qpos_adr"] # where the mug's position starts in data.qpo
 
 `choose_params(scene, mode, rng, overrides)` returns just the numbers, without building anything.
 
+## Trying it
+
+```
+uv run python -m scenes.demo
+```
+
+builds the 3-object example scene in `scenes/examples/` (a mug, a book & a parcel, with made-up estimates), prints each object's estimate, pushes every object with the same force & prints how far each moved & turned: first with every parameter at its mean, then for five random draws. No viewer window opens. `--seed`, `--samples`, `--force`, `--push-seconds` & `--scene some.json` change the run.
+
+## Re-randomising between episodes
+
+`update_scene` gives a model that is already built new numbers, in place:
+
+```python
+rng = np.random.default_rng(0)
+model, info = build_scene(scene, mode="sample", rng=rng)
+data = mujoco.MjData(model)
+for episode in range(1000):
+    info = update_scene(model, data, scene, mode="sample", rng=rng)
+    mujoco.mj_resetData(model, data)
+    ...  # run the episode
+```
+
+It takes the same `mode`, `rng` & `overrides` as `build_scene`, returns the same `info`, & leaves the model bit-for-bit equal to a fresh build with the same arguments (tested). It skips writing & compiling XML, & it keeps the same `model` & `data` objects alive, so anything holding on to them stays valid. Measured on an M1 Pro: 0.05 ms against 0.6 ms for a rebuild with 1 object, 0.4 ms against 1.1 ms with 10. Both are small next to an episode of simulation, so use whichever reads better.
+
+Only the numbers can change this way, never the layout: `update_scene` refuses a description whose objects or sizes differ from the model's. It keeps the positions, velocities & time in `data`, so it is safe in the middle of a simulation; call `mj_resetData` yourself to start a fresh episode.
+
+`apply_params(model, data, params)` is the lower-level call underneath both: it writes a `{object id: {friction, mass, com_x, com_y}}` dict into the model & refuses invalid values without changing anything.
+
 ## Scene files
 
 `save_scene(scene, "scene.json")` writes one self-contained file with every estimate embedded. `save_scene(scene, "scene.json", estimate_dir="estimates")` writes each estimate as its own file in the shared estimate format & references it. `load_scene` reads both. A hand-written file can point at files Part B produced:
@@ -74,4 +102,4 @@ A box whose center of mass sits near an edge, or whose friction is high, can tip
 uv run python -m pytest tests/test_scenes.py
 ```
 
-They check that the built mass, inertia, center of mass & contact friction are the requested ones, that the model equals one compiled with the numbers written straight into the XML, that a pushed box slides the textbook distance, that heavier boxes slide less, higher friction stops them sooner & an off-center mass makes them turn, that sampling is repeatable & has the estimates' spread, & that scenes of 1, 3 & 10 boxes stay stable.
+They check that the built mass, inertia, center of mass & contact friction are the requested ones, that the model equals one compiled with the numbers written straight into the XML, that a pushed box slides the textbook distance, that heavier boxes slide less, higher friction stops them sooner & an off-center mass makes them turn, that sampling is repeatable & has the estimates' spread, that scenes of 1, 3 & 10 boxes stay stable, that `update_scene` equals a rebuild, & that the demo runs.

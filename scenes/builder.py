@@ -12,6 +12,10 @@ Three steps, each its own function:
 changes between builds, so the same scene can be built with true, estimated
 or default numbers & differ in nothing else.
 
+`update_scene` runs the first & third on a model that already exists. It is
+the fast way to re-randomise between training episodes: no XML, no compiling,
+& the result is the same model a fresh `build_scene` would give.
+
 Physics choices. Mass, inertia & center of mass are handled exactly as in
 `envs/push_box.py`, so numbers calibrated there (Part A) mean the same here:
 
@@ -206,19 +210,12 @@ def scene_xml(scene):
     return ET.tostring(root, encoding="unicode")
 
 
-def apply_params(model, data, params):
-    """Write physics numbers into a compiled scene model.
-
-    params is {object id: {"friction":, "mass":, "com_x":, "com_y":}}, as
-    returned by `choose_params`. Objects not named are left alone. Values
-    outside the valid ranges raise SceneError (nothing is clipped here).
-
-    `data` is used as scratch space: mj_setConst puts it in the model's
-    starting pose. Reset it before simulating.
-    """
+def _check_params(model, params):
+    """Refuse params that name unknown objects, miss a value or are out of range."""
     for object_id, values in params.items():
         try:
-            body, geom = model.body(object_id).id, model.geom(object_id).id
+            geom = model.geom(object_id).id
+            model.body(object_id)
         except KeyError:
             raise SceneError(f"the model has no object {object_id!r}") from None
         missing = [n for n in PARAM_NAMES if n not in values]
@@ -226,22 +223,45 @@ def apply_params(model, data, params):
             raise SceneError(f"object {object_id!r}: missing {', '.join(missing)}")
         size_m = 2 * model.geom_size[geom]  # geom_size holds half-lengths
         for name, (low, high) in param_limits(size_m).items():
-            if not low <= values[name] <= high:
+            if not low <= values[name] <= high:  # also catches NaN
                 raise SceneError(
                     f"object {object_id!r}: {name} = {values[name]} is outside "
                     f"the valid range [{low}, {high}]")
+
+
+def apply_params(model, data, params):
+    """Write physics numbers into a compiled scene model.
+
+    params is {object id: {"friction":, "mass":, "com_x":, "com_y":}}, as
+    returned by `choose_params`. Objects not named are left alone. Values
+    outside the valid ranges raise SceneError (nothing is clipped here).
+
+    Safe to call on a running simulation: positions, velocities & time in
+    `data` are kept, & the quantities MuJoCo derives from them are refreshed
+    for the new numbers. Nothing is changed if any value is refused.
+    """
+    _check_params(model, params)
+    for object_id, values in params.items():
+        body, geom = model.body(object_id).id, model.geom(object_id).id
+        size_m = 2 * model.geom_size[geom]  # geom_size holds half-lengths
         model.body_mass[body] = values["mass"]
         model.body_inertia[body] = box_inertia(values["mass"], size_m)
         model.body_ipos[body] = [values["com_x"], values["com_y"], 0.0]
         # Entry 0 is sliding friction; 1 & 2 (spinning, rolling) stay default.
         model.geom_friction[geom, 0] = values["friction"]
-    # Recompute the constants MuJoCo derives from mass & inertia.
+    # Recompute the constants MuJoCo derives from mass & inertia. mj_setConst
+    # works them out in the model's starting pose & leaves `data` there, so
+    # the positions are saved first & put back after.
+    qpos = data.qpos.copy()
     mujoco.mj_setConst(model, data)
+    data.qpos[:] = qpos
     # Two summary numbers are only set by the compiler, so redo them by hand.
     # meaninertia scales the contact solver's stopping tolerance; meanmass is
     # used for drawing only.
     model.stat.meaninertia = model.dof_M0.mean()
     model.stat.meanmass = model.body_mass[1:].mean()
+    # Refresh everything in `data` that depends on the restored positions.
+    mujoco.mj_forward(model, data)
 
 
 def build_scene(scene, mode="mean", rng=None, overrides=None):
@@ -265,6 +285,50 @@ def build_scene(scene, mode="mean", rng=None, overrides=None):
     params, clipped = choose_params(scene, mode=mode, rng=rng, overrides=overrides)
     model = mujoco.MjModel.from_xml_string(scene_xml(scene))
     apply_params(model, mujoco.MjData(model), params)
+    return model, _info(model, scene, mode, params, clipped)
+
+
+def update_scene(model, data, scene, mode="mean", rng=None, overrides=None):
+    """Give an already built model new physics numbers, in place. Returns info.
+
+    Same arguments & same `info` as `build_scene`, & the model ends up exactly
+    as if `build_scene` had been called with them. It skips writing &
+    compiling XML, which is most of the cost of a build, so use it to
+    randomise between episodes:
+
+        rng = np.random.default_rng(0)
+        model, info = build_scene(scene, mode="sample", rng=rng)
+        data = mujoco.MjData(model)
+        for episode in range(1000):
+            info = update_scene(model, data, scene, mode="sample", rng=rng)
+            mujoco.mj_resetData(model, data)
+            ...run the episode...
+
+    `scene` must be the description the model was built from: only the numbers
+    change, never the layout. The state in `data` is kept (see `apply_params`),
+    so call mj_resetData yourself when you want a fresh episode.
+    """
+    _check_same_layout(model, scene)
+    params, clipped = choose_params(scene, mode=mode, rng=rng, overrides=overrides)
+    apply_params(model, data, params)
+    return _info(model, scene, mode, params, clipped)
+
+
+def _check_same_layout(model, scene):
+    """Refuse a model that was not built from this scene description."""
+    for obj in scene.objects:
+        try:
+            geom = model.geom(obj.id).id
+        except KeyError:
+            raise SceneError(f"the model has no object {obj.id!r}; update_scene "
+                             f"cannot change the layout") from None
+        if not np.allclose(2 * model.geom_size[geom], obj.size_m, rtol=1e-12, atol=0):
+            raise SceneError(f"object {obj.id!r} has a different size in the model; "
+                             f"update_scene cannot change the layout")
+
+
+def _info(model, scene, mode, params, clipped):
+    """The info dict `build_scene` & `update_scene` return."""
     objects = {}
     for obj in scene.objects:
         joint = model.joint(obj.id).id
@@ -274,4 +338,4 @@ def build_scene(scene, mode="mean", rng=None, overrides=None):
             "qpos_adr": int(model.jnt_qposadr[joint]),
             "dof_adr": int(model.jnt_dofadr[joint]),
         }
-    return model, {"mode": mode, "params": params, "clipped": clipped, "objects": objects}
+    return {"mode": mode, "params": params, "clipped": clipped, "objects": objects}

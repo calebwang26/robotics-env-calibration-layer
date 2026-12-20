@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "table": {"size_m": [1.2, 0.8]},
+  "objects": [
+    {"id": "mug", "pos_m": [-0.4, -0.25], "yaw_rad": 0.0, "estimate_file": "mug.json"},
+    {"id": "book", "pos_m": [-0.4, 0.0], "yaw_rad": 0.0, "estimate_file": "book.json"},
+    {"id": "parcel", "pos_m": [-0.4, 0.25], "yaw_rad": 0.0, "estimate_file": "parcel.json"}
+  ]
+}

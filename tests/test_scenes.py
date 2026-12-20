@@ -4,6 +4,7 @@ Run with: uv run python -m pytest tests/test_scenes.py
 """
 
 import json
+from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -11,10 +12,11 @@ import pytest
 
 from envs import push_box
 from estimates import ObjectEstimate, ParamEstimate, save
+from scenes import demo
 from scenes import (SceneDescription, SceneError, SceneObject, TableSpec, load_scene, save_scene,
                     scene_from_dict, scene_to_dict)
 from scenes.builder import (COM_MAX_FRACTION, MIN_FRICTION, MIN_MASS, apply_params, box_inertia,
-                            build_scene, choose_params, scene_xml)
+                            build_scene, choose_params, scene_xml, update_scene)
 from scenes.rollout import object_pose, push, step_for
 
 G = 9.81
@@ -536,3 +538,165 @@ def test_extreme_but_valid_parameters_do_not_blow_up():
     assert np.all(np.isfinite(data.qpos))
     for obj in scene.objects:
         assert object_pose(model, data, obj.id)[2] == pytest.approx(obj.size_m[2] / 2, abs=1e-3)
+
+
+# --- re-parameterising a built model in place ------------------------------
+
+def model_numbers(model):
+    """Every numeric array in a model, plus its summary statistics, by name."""
+    out = {}
+    for name in dir(model):
+        if name.startswith("_"):
+            continue
+        try:
+            value = getattr(model, name)
+        except Exception:  # a few attributes cannot be read on every model
+            continue
+        if isinstance(value, np.ndarray) and value.dtype.kind in "fiub":
+            out[name] = value.copy()
+    for name in ("meaninertia", "meanmass", "meansize", "extent", "center"):
+        out[f"stat.{name}"] = np.array(getattr(model.stat, name))
+    return out
+
+
+def assert_same_model(a, b):
+    """Bit for bit: the two models hold exactly the same numbers."""
+    na, nb = model_numbers(a), model_numbers(b)
+    assert na.keys() == nb.keys() and len(na) > 100
+    for name in na:
+        assert np.array_equal(na[name], nb[name]), name
+
+
+def shove_and_record(model, object_id="obj_1"):
+    """A short rollout from a fresh state. Returns every position along the way."""
+    data = mujoco.MjData(model)
+    track = []
+    push(model, data, object_id, (3.0, 1.0), 0.2)
+    for _ in range(100):
+        mujoco.mj_step(model, data)
+        track.append(data.qpos.copy())
+    return np.array(track)
+
+
+@pytest.mark.parametrize("n", [1, 3, 10])
+def test_update_in_place_equals_rebuilding(n):
+    scene = grid_scene(n)
+    model, _ = build_scene(scene)  # start from the means
+    data = mujoco.MjData(model)
+    for seed in range(3):
+        info = update_scene(model, data, scene, mode="sample", rng=seed)
+        fresh, fresh_info = build_scene(scene, mode="sample", rng=seed)
+        assert info == fresh_info
+        assert_same_model(model, fresh)
+        assert np.array_equal(shove_and_record(model, "obj_0"), shove_and_record(fresh, "obj_0"))
+
+
+def test_update_in_place_equals_rebuilding_with_overrides_and_back_to_mean():
+    scene = grid_scene(3)
+    true = {"obj_1": {"friction": 0.9, "mass": 2.5, "com_x": 0.02, "com_y": -0.01},
+            "obj_2": {"mass": 0.05}}
+    model, _ = build_scene(scene, mode="sample", rng=11)
+    data = mujoco.MjData(model)
+    assert update_scene(model, data, scene, overrides=true) == build_scene(scene, overrides=true)[1]
+    assert_same_model(model, build_scene(scene, overrides=true)[0])
+    # A center of mass moved away from the middle & back to exactly the middle.
+    update_scene(model, data, scene)
+    assert_same_model(model, build_scene(scene)[0])
+
+
+def test_many_updates_in_a_row_do_not_drift():
+    scene = grid_scene(3)
+    model, _ = build_scene(scene)
+    data = mujoco.MjData(model)
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        info = update_scene(model, data, scene, mode="sample", rng=rng)
+    fresh, _ = build_scene(scene, overrides=info["params"])
+    assert_same_model(model, fresh)
+    assert np.array_equal(shove_and_record(model), shove_and_record(fresh))
+
+
+def test_update_keeps_a_running_simulation_where_it_was():
+    scene = one_box(mass=0.5)
+    model, _ = build_scene(scene)
+    data = settle(model)
+    push(model, data, "box", (4.0, 1.0), 0.1)  # leave it moving
+    qpos, qvel, time = data.qpos.copy(), data.qvel.copy(), data.time
+    assert np.abs(qvel).max() > 0.1
+    update_scene(model, data, scene, overrides={"box": {"mass": 2.0, "friction": 0.9}})
+    assert np.array_equal(data.qpos, qpos) and np.array_equal(data.qvel, qvel)
+    assert data.time == time
+    # The derived quantities already belong to the new numbers & the kept pose.
+    assert data.xpos[1] == pytest.approx(qpos[:3])
+    # & the new mass is the one the simulation now uses.
+    step_for(model, data, 1.0)
+    assert sum(f for _, f in table_contacts(model, data, "box")) == pytest.approx(2.0 * G, rel=1e-3)
+
+
+def test_update_changes_how_the_box_moves():
+    # The same model, re-parameterised, behaves like a different object.
+    scene = one_box()
+    model, _ = build_scene(scene)
+    data = mujoco.MjData(model)
+    distances = []
+    for mass in (0.3, 0.6):
+        update_scene(model, data, scene, overrides={"box": {"mass": mass, "friction": 0.4}})
+        mujoco.mj_resetData(model, data)
+        step_for(model, data, 0.2)
+        push(model, data, "box", (3.0, 0.0), 0.1)
+        step_for(model, data, 2.0)
+        distances.append(object_pose(model, data, "box")[0])
+    assert distances[0] == pytest.approx(slide(mass=0.3)[0], rel=1e-9)
+    assert distances[1] < 0.5 * distances[0]
+
+
+def test_update_refuses_a_different_layout_and_bad_values():
+    scene = grid_scene(3)
+    model, info = build_scene(scene)
+    data = mujoco.MjData(model)
+    before = model_numbers(model)
+    with pytest.raises(SceneError, match="cannot change the layout"):
+        update_scene(model, data, grid_scene(4))
+    bigger = SceneDescription(objects=[
+        SceneObject(o.id, o.estimate, o.pos_m, o.yaw_rad, size_m=(0.2, 0.2, 0.2))
+        for o in scene.objects])
+    with pytest.raises(SceneError, match="different size"):
+        update_scene(model, data, bigger)
+    with pytest.raises(SceneError, match="outside the valid range"):
+        update_scene(model, data, scene, overrides={"obj_2": {"mass": -1.0}})
+    # A refused set of numbers leaves the model untouched, even when the bad
+    # value comes after good ones.
+    bad = {"obj_0": {**info["params"]["obj_0"], "mass": 3.0},
+           "obj_2": {**info["params"]["obj_2"], "friction": 0.0}}
+    with pytest.raises(SceneError, match="outside the valid range"):
+        apply_params(model, data, bad)
+    after = model_numbers(model)
+    assert all(np.array_equal(before[k], after[k]) for k in before)
+
+
+# --- example files & the demo ----------------------------------------------
+
+EXAMPLES = Path(demo.EXAMPLE_SCENE).parent
+
+
+def test_example_scene_loads_and_builds():
+    scene = load_scene(demo.EXAMPLE_SCENE)
+    assert scene.ids == ["mug", "book", "parcel"]
+    # Its estimates are separate files in the shared estimate format.
+    assert sorted(p.name for p in EXAMPLES.glob("*.json")) == [
+        "book.json", "demo_scene.json", "mug.json", "parcel.json"]
+    model, info = build_scene(scene)
+    assert info["clipped"] == []
+    assert model.body_mass[model.body("mug").id] == scene.object("mug").estimate.params["mass"].mean
+
+
+def test_demo_runs_and_reports_every_object(capsys):
+    demo.main(["--samples", "2", "--seed", "3"])
+    out = capsys.readouterr().out
+    for word in ("mug", "book", "parcel", "Built with the means", "Random draw 2 of 2",
+                 "Spread over the draws"):
+        assert word in out
+    assert "nan" not in out.lower()
+    # Same seed, same printout.
+    demo.main(["--samples", "2", "--seed", "3"])
+    assert capsys.readouterr().out == out
