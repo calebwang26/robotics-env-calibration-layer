@@ -32,9 +32,10 @@ It prints Markdown tables & saves the raw per-episode numbers to `data/payoff/re
 | `planner.py` | The planner (cross-entropy method: try many push sequences in simulation, keep the best, repeat) & the open-loop & closed-loop ways of executing a plan. |
 | `experiment.py` | The prior over true boxes, the conditions (what the planner is told), & the episode loop. |
 | `metrics.py` | Mean, median, success rate & paired differences, each with a bootstrap confidence interval. |
-| `calibrate.py` | Calibration by pushing: test pushes, a noisy camera & CMA-ES, by plain fit (C6) or by maximum a posteriori (C7). |
+| `calibrate.py` | Calibration by pushing: test pushes, a noisy camera & CMA-ES, by plain fit (C6) or by maximum a posteriori (C7), each with an optional search fix (C8). |
 | `real_objects.py` | Part B's real estimates + calibration on 18 real objects' mass & size (C6). |
 | `prior_vs_fit.py` | C6's design rerun on new draws: MAP calibration against plain fitting (C7). |
+| `search_fix.py` | Both calibrators with & without the search fix, same budget (C8), & the cheap check on C7's episodes. |
 | `run.py` | The command-line entry point; prints the tables. |
 
 ## Choices that shape the result
@@ -86,6 +87,21 @@ Pick it per row with `Row(..., method="map")`; `"fit"` (the default) is C6's. `p
 
 ```
 uv run python -m payoff.prior_vs_fit      # 540 episodes x 8 rows, 22 minutes on 7 cores
+```
+
+## A better search on the same budget (tracker item C8)
+
+C7 found that with 2 test pushes CMA-ES stops far from its own best answer (the true numbers scored better on its objective in 32 of 32 episodes checked), & it never scores its own starting point. `Row(..., polish=True)` switches on a fix for either calibrator (`CmaCalibrator.polished` in `calibrate.py`); off is the default & gives exactly the old search:
+
+1. **Score the start** (the estimate's means) first, & return the best point scored anywhere, start included. The answer can never score worse than the start.
+2. **CMA-ES as before**, with 40% of the rest of the budget, in whole generations of 8.
+3. **Levenberg-Marquardt** with what is left. Both objectives are sums of squares, so a straight-line model of each frame's mismatch gives a step. Each round is one batch of 8 simulated worlds: 4 candidate steps with damping from bold to careful, & 4 small probes (0.3 of CMA-ES's final spread) along each number from the best point, which give the next round's slope. The first slope is fitted to CMA-ES's last generation.
+
+**Same budget:** the fix spends exactly the worlds the plain search does (`budget()`): 104 = 1 start + 40 CMA-ES + 63 refinement with 2 pushes, 304 = 1 + 120 + 183 with 5. The split & the method were chosen on C7's 32 diagnostic episodes only; the rules & that check are in `search_fix.py`'s docstring, the result in `RESULTS.md`, section C8.
+
+```
+uv run python -m payoff.search_fix --check   # C7's 32 episodes, under a minute
+uv run python -m payoff.search_fix           # 270 episodes x 19 rows, about 25 minutes on 7 cores
 ```
 
 ## Not in this slice
