@@ -681,6 +681,19 @@ def test_html_to_text_keeps_table_cells_on_their_own_lines():
         Candidate(url="u", page_text=text)).item_weight.value == pytest.approx(1.9 * LB)
 
 
+def test_http_get_survives_a_malformed_address(monkeypatch):
+    # A raw space & an accented letter in the address: encoded, not a crash.
+    seen = []
+
+    def urlopen(request, timeout):
+        seen.append(request.full_url)
+        raise fetch.http.client.InvalidURL("still refused")
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", urlopen)
+    with pytest.raises(fetch.FetchError, match="InvalidURL"):
+        fetch.http_get("https://shop.example/search?q=Alesto Am\u00eandoas&x=%20y")
+    assert seen == ["https://shop.example/search?q=Alesto%20Am%C3%AAndoas&x=%20y"]
+
+
 def test_http_get_rejects_non_http_urls():
     with pytest.raises(fetch.FetchError, match="not an http"):
         fetch.http_get("file:///etc/hosts")
