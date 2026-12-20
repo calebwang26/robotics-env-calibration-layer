@@ -1,0 +1,183 @@
+node,material,kind,reason
+18/10 Steel,stainless_steel,exact,18/10 is a grade of stainless steel
+18/8 Steel,stainless_steel,exact,18/8 is a grade of stainless steel (type 304)
+ABS,abs,exact,same material
+Acrylic,acrylic,exact,"same word; caution: sellers also write 'acrylic' for acrylic FIBRE (yarn, blankets)"
+Adhesive,,none,our table has no entry for this material
+Alloy,,none,unspecified alloy
+Aluminum,aluminum,exact,same material
+Aluminum Alloy,aluminum,exact,an alias of our aluminum entry
+Aluminum Oxide,,none,our table has no entry for this material
+Amber,,none,our table has no entry for this material
+Amethyst,,none,our table has no entry for this material
+Basswood,wood,family,no 'basswood' entry in our table; counted under the generic wood entry
+Beechwood,beech,exact,same material (alias beechwood)
+Birch,wood,family,no 'birch' entry in our table; counted under the generic wood entry
+Blend,fabric,family,no 'blend' entry in our table; counted under the generic fabric entry
+Bone China,ceramic,exact,a kind of china
+Brass,brass,exact,same material
+Bronze,,none,our table has no entry for this material
+Canvas,fabric,family,no 'canvas' entry in our table; counted under the generic fabric entry
+Carbide,,none,our table has no entry for this material
+Carbon Fiber,,none,our table has no entry for this material
+Carbon Steel,steel,exact,our steel entry is carbon steel
+Cardboard,cardboard,exact,same word; whether solid or corrugated is not stated
+Cardstock,cardboard,exact,"heavy paper / paperboard, an alias of our cardboard entry"
+Cast Aluminum,aluminum,exact,cast aluminium alloy; density within our entry's range
+Cast Iron,cast_iron,exact,same material
+Cedar,wood,family,no 'cedar' entry in our table; counted under the generic wood entry
+Ceramic,ceramic,exact,same material
+Chenille,fabric,family,no 'chenille' entry in our table; counted under the generic fabric entry
+Cherry,wood,family,no 'cherry' entry in our table; counted under the generic wood entry
+China,ceramic,exact,an alias of our ceramic entry
+Chrome,,none,our table has no entry for this material
+Citrine,,none,our table has no entry for this material
+Clay,,none,"fired or unfired, polymer or mineral; not stated"
+Cobalt,,none,our table has no entry for this material
+Copper,copper,exact,same material
+Cork,cork,exact,same material
+Cotton,cotton,exact,same material
+Crystal,,none,"lead glass, quartz or a gemstone; not one material"
+Cubic-Zirconia,,none,our table has no entry for this material
+Denim,fabric,family,no 'denim' entry in our table; counted under the generic fabric entry
+Diamond,,none,our table has no entry for this material
+Diecast,,none,our table has no entry for this material
+Earthenware,ceramic,exact,"fired ceramic body, somewhat lighter than our entry's typical value"
+Elastane,fabric,family,no 'elastane' entry in our table; counted under the generic fabric entry
+Elastic,,none,our table has no entry for this material
+Elastomer,,none,our table has no entry for this material
+Electronics,,none,our table has no entry for this material
+Enamel,,none,"a coating, not the body of the object"
+Engineered Wood,,none,"could be particleboard, MDF or plywood; the listing does not say which"
+EVA,,none,our table has no entry for this material
+Fabric,fabric,exact,generic fabric node; our generic fabric entry
+Faux Leather,artificial_leather,exact,an alias of our artificial leather entry
+Faux Suede,fabric,family,no 'faux suede' entry in our table; counted under the generic fabric entry
+Faux-Fur,fabric,family,no 'faux-fur' entry in our table; counted under the generic fabric entry
+Felt,fabric,family,no 'felt' entry in our table; counted under the generic fabric entry
+Fiberglass,,none,our table has no entry for this material
+Flannel,fabric,family,no 'flannel' entry in our table; counted under the generic fabric entry
+Fleece,fabric,family,no 'fleece' entry in our table; counted under the generic fabric entry
+Foam,polyurethane_foam,exact,'foam' is an alias of our polyurethane foam entry; the kind of foam is not stated
+Food,,none,our table has no entry for this material
+Galvanized Steel,steel,family,no 'galvanized steel' entry in our table; counted under the generic steel entry
+Garnet,,none,our table has no entry for this material
+Gem,,none,parent node of gemstones; no entry
+Genuine Leather,leather,exact,an alias of our leather entry
+Glass,glass,exact,"generic glass node; our glass entry is soda-lime glass, the usual household glass"
+Gold,,none,our table has no entry for this material
+Graphite,,none,our table has no entry for this material
+Hard-Anodized Aluminum,aluminum,exact,aluminium with an anodised skin; bulk is aluminium
+Hardwood,wood,family,no 'hardwood' entry in our table; counted under the generic wood entry
+High Speed Steel,steel,family,no 'high speed steel' entry in our table; counted under the generic steel entry
+Ink,,none,our table has no entry for this material
+Iron,,none,our table has cast iron only; 'iron' in listings is usually steel or wrought iron
+Jute,fabric,family,no 'jute' entry in our table; counted under the generic fabric entry
+Lace,fabric,family,no 'lace' entry in our table; counted under the generic fabric entry
+Laminate,laminate,exact,"same word; on Amazon 'laminate' usually means a laminated board surface, as in our entry"
+Latex,,none,thin rubber film or latex foam; not stated which
+Leather,,none,"parent of both genuine & faux leather in the taxonomy, so it does not say which"
+Linen,linen,exact,same material
+Liquid,,none,our table has no entry for this material
+Mahogany,wood,family,no 'mahogany' entry in our table; counted under the generic wood entry
+Manufactured Wood,,none,"could be particleboard, MDF or plywood; the listing does not say which"
+Maple,maple,exact,same material
+Marble,marble,exact,same material
+MDF,mdf,exact,same material
+Melamine,,none,our table has no entry for this material
+Memory Foam,polyurethane_foam,exact,memory foam is a (denser) polyurethane foam
+Metal,,none,"generic metal; our table has no generic metal entry (density runs from 2,700 to 19,000 kg/m3)"
+Microfiber,fabric,family,no 'microfiber' entry in our table; counted under the generic fabric entry
+Microsuede,fabric,family,no 'microsuede' entry in our table; counted under the generic fabric entry
+Natural Fabric,fabric,family,no 'natural fabric' entry in our table; counted under the generic fabric entry
+Neoprene,,none,our table has no entry for this material
+Nickel,,none,our table has no entry for this material
+Nitrile,,none,our table has no entry for this material
+Nubuck,leather,exact,sanded top-grain leather
+Nylon,fabric,family,no 'nylon' entry in our table; counted under the generic fabric entry
+Nylon Plastic,nylon,exact,our nylon entry is the solid plastic (polyamide)
+Oak,oak,exact,same material
+Onyx,,none,our table has no entry for this material
+Opal,,none,our table has no entry for this material
+Other Aluminum,aluminum,exact,the taxonomy's 'other aluminum' leaf
+Other Blend,fabric,family,no 'other blend' entry in our table; counted under the generic fabric entry
+Other Ceramic,ceramic,exact,the taxonomy's 'other ceramic' leaf
+Other Gem,,none,no gemstone entries
+Other Hardwood,wood,family,no 'other hardwood' entry in our table; counted under the generic wood entry
+Other Iron,,none,unspecified iron
+Other Leather,leather,exact,the taxonomy's 'other leather' leaf
+Other Material,,none,the taxonomy's catch-all parent
+Other Metal,,none,unspecified metal
+Other Paper,paper,exact,the taxonomy's 'other paper' leaf
+Other Softwood,wood,family,no 'other softwood' entry in our table; counted under the generic wood entry
+Other SS,stainless_steel,exact,the taxonomy's 'other stainless steel' leaf
+Other Steel,steel,family,no 'other steel' entry in our table; counted under the generic steel entry
+Other TP,,none,unspecified thermoplastic
+Other TSP,,none,unspecified thermoset
+Other Wood,wood,family,no 'other wood' entry in our table; counted under the generic wood entry
+Oxford,fabric,family,no 'oxford' entry in our table; counted under the generic fabric entry
+Paint,,none,our table has no entry for this material
+Paper,paper,exact,same material
+Paper Material,,none,parent node of paper & cardboard
+Patent-Leather,leather,exact,coated leather
+Pearl,,none,our table has no entry for this material
+Peridot,,none,our table has no entry for this material
+PET,pet,exact,same material
+Pewter,,none,our table has no entry for this material
+Pine,pine,exact,same material
+PLA,,none,our table has no entry for this material
+Plastic,,none,generic plastic; our table has no generic plastic entry
+Plush,fabric,family,no 'plush' entry in our table; counted under the generic fabric entry
+Plywood,plywood,exact,same material
+Polycarbonate,polycarbonate,exact,same material
+Polyester,fabric,family,no 'polyester' entry in our table; counted under the generic fabric entry
+Polyethylene,polyethylene,exact,same material
+Polypropylene,polypropylene,exact,same material
+Polyresin,,none,our table has no entry for this material
+Polyurethane,polyurethane,exact,same word; caution: sellers write 'polyurethane' for PU leather & PU foam too
+Porcelain,ceramic,exact,an alias of our ceramic entry
+PVC,pvc,exact,same material
+Rattan,,none,our table has no entry for this material
+Rayon,fabric,family,no 'rayon' entry in our table; counted under the generic fabric entry
+Redwood,wood,family,no 'redwood' entry in our table; counted under the generic wood entry
+Regular Glass,glass,exact,ordinary (soda-lime) glass
+Resin,,none,our table has no entry for this material
+Rosewood,wood,family,no 'rosewood' entry in our table; counted under the generic wood entry
+Rubber,rubber,exact,"same word; our entry is natural rubber, sellers mean any rubber"
+Rubberwood,wood,family,no 'rubberwood' entry in our table; counted under the generic wood entry
+Ruby,,none,our table has no entry for this material
+Sapphire,,none,our table has no entry for this material
+Satin,fabric,family,no 'satin' entry in our table; counted under the generic fabric entry
+Sheepskin,leather,exact,"leather, often with the wool on"
+Silicone,silicone,exact,same material
+Silk,silk,exact,same material
+Silver,,none,our table has no entry for this material
+Softwood,wood,family,no 'softwood' entry in our table; counted under the generic wood entry
+Stainless Steel,stainless_steel,exact,same material
+Steel,steel,exact,generic steel node; our steel entry is carbon/mild steel
+Sterling Silver,,none,our table has no entry for this material
+Stone,stone,exact,same material
+Stoneware,ceramic,exact,fired ceramic body
+Suede,leather,exact,split leather
+Synthetic Fabric,fabric,family,no 'synthetic fabric' entry in our table; counted under the generic fabric entry
+Teak,wood,family,no 'teak' entry in our table; counted under the generic wood entry
+Tempered Glass,glass,exact,tempered soda-lime glass; same density
+Thermoplastic,,none,"a family of plastics, not one material"
+Thermosetting Plastic,,none,"a family of plastics, not one material"
+Tin,,none,our table has no entry for this material
+Titanium,,none,our table has no entry for this material
+Topaz,,none,our table has no entry for this material
+TPU,,none,our table has no entry for this material
+Tritan,,none,our table has no entry for this material
+Tungsten,,none,our table has no entry for this material
+Urethane,polyurethane,exact,an alias of our polyurethane entry
+Velvet,velvet,exact,same material
+Vitreous China,ceramic,exact,a kind of china (sanitary ware)
+Walnut,walnut,exact,same material
+Wax,,none,our table has no entry for this material
+Wicker,,none,our table has no entry for this material
+Wood,wood,exact,the taxonomy's generic wood node; our generic wood entry
+Wool,fabric,family,no 'wool' entry in our table; counted under the generic fabric entry
+Wrought Iron,,none,no wrought iron entry (in listings it is usually mild steel tube)
+Zinc,,none,our table has no entry for this material
+Zinc Alloy,,none,our table has no entry for this material

@@ -25,13 +25,17 @@ run code when loaded.
     for record in emma.iter_records("data/emma/EMMa_v1.1.fdd"):
         if not record.mass_filled:
             record.mass_kg, record.seller_materials()
+
+For TRAINING use `iter_training_records`, not `iter_records`: it keeps to
+EMMa's Train split & leaves out the ABO-500 benchmark objects, six of whose
+test objects are in EMMa's Train split.
 """
 
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from physest.datasets import fdd
+from physest.datasets import abo, fdd
 
 LB_TO_KG = 0.45359237
 INCH_TO_M = 0.0254
@@ -301,6 +305,33 @@ def load_splits(path):
     All, Train, Val, Test, Held Out, Calibration."""
     with fdd.FddFile(path) as f:
         return {name: f[name] for name in f.keys()}
+
+
+def iter_training_records(emma_path, splits_path, listed_mass_only=True):
+    """The ONLY way EMMa records should reach a training set of ours.
+
+    Yields records that are all of:
+      * in EMMa's own Train split (its Val, Test & Calibration stay unseen);
+      * NOT one of the 500 ABO-500 benchmark objects. 13 of them are in EMMa
+        (checked by ASIN on the full index, 2026-12-20), & the 6 that are
+        ABO-500 TEST objects all sit in EMMa's Train split. Training on them
+        would leak the benchmark we report against, so all 500 are skipped;
+      * (listed_mass_only) carrying a mass a seller listed, not one the
+        authors' model filled in.
+
+    Not handled here, because ASINs cannot detect it: the same product under
+    a different ASIN (ABO & EMMa are both Amazon catalogues), & overlap with
+    image2mass, whose records carry no ASIN or title. Those need look-alike
+    checks on image embeddings.
+    """
+    train = set(load_splits(splits_path)["Train"])
+    benchmark = set(abo.load_abo500())
+    for record in iter_records(emma_path):
+        if record.asin not in train or record.asin in benchmark:
+            continue
+        if listed_mass_only and (record.mass_lb is None or record.mass_filled):
+            continue
+        yield record
 
 
 # ---- small helpers for the counts in docs/emma.md ---------------------------------

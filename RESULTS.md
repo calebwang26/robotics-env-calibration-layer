@@ -1829,6 +1829,127 @@ Read plainly:
 
 Reproduce: `uv run python -m physest.datasets.nerf2physics --fetch` then `uv run python -m eval.answer_keys.hardness` (prints every point).
 
+### B21: what EMMa is worth to us, from its metadata (partial download, 2026-12-20)
+
+EMMa (Standley et al., ICLR 2023) is 2.88 million Amazon listings with photos, mass, price, category & a 182-node material taxonomy. Terms, file format & record layout are in `docs/emma.md`. This section is the counts & a recommendation. Code: `eval/emma/stats.py`; mapping of the taxonomy onto our material table: `eval/emma/material_map.csv`.
+
+**Read this first: these are not counts of the whole dataset.** The 6.7 GB metadata file comes from a Stanford server that delivered 100 to 500 KB/s for half an hour & then 1 to 5 KB/s. 122 MB arrived. Because every record's position is in the index at the end of the file (which did arrive), the pieces that arrived can be read exactly, but they are three small, different places in the file:
+
+| sample | records | what it is |
+|---|---|---|
+| **front** | 14,941 (0.5%) | the first 32 MB. **Not representative** (see below); shown only to make that point |
+| **end** | 7,348 (0.3%) | the 16 MB just before the index |
+| **random** | 1,110 (0.04%) | ten 256 KB pieces at random places in the file. The only fair sample, & far too small: 10 clusters |
+
+The file is ordered by something (not by ASIN; probably by data source): the first 200,000 records are all from the Train split, & the front differs from the rest on almost every count. The random pieces & the end agree with each other & with the paper's own figures (paper: 77% with weight; random: 78%), so "end" & "random" are the best available estimate & "front" is a special block. Every percentage below should be read as roughly ±5 points; counts for individual materials are much less certain than that. To be rerun on the full file (`uv run python -m eval.emma.stats ...`, about 10 minutes).
+
+Exact results (from the complete index & splits file, no sampling) are marked **exact**.
+
+#### 1. Counts
+
+All 2,883,694 listings (**exact**) have a `mass` number, 182 material numbers & at least one image hash. That is misleading: many of those values were filled in by the authors' model, & the file marks which. Counting only values that came from a listing:
+
+| share of listings with | front | end | random | rough total (of 2.88 M) |
+|---|---|---|---|---|
+| a seller-listed mass | 99.8% | 67.9% | 77.6% | about 2.0 to 2.2 M |
+| mass filled in by the authors' model | 0.2% | 32.1% | 22.4% | about 0.65 to 0.9 M |
+| item dimensions | 29.2% | 69.0% | 64.2% | about 1.9 M |
+| package dimensions | 12.5% | 84.8% | 73.2% | |
+| listed mass + item dimensions | 29.1% | 62.0% | 59.4% | **about 1.7 M** |
+| a material label from the seller's text | 8.5% | 37.1% | 36.9% | about 1.1 M (paper: 30%) |
+| listed mass + item dimensions + seller material | 6.5% | 24.2% | 24.1% | about 0.7 M |
+| at least one image | 100% | 100% | 100% | 2.88 M; 2.3 to 2.8 images per listing (paper: 2.56; 7,389,213 images) |
+
+**EMMa does have dimensions**: `dimensions` (the item, three numbers in inches) & `package_dimensions` (the box). About 60% of listings have a listed mass & an item size, which is what our estimator needs: roughly 1.7 million, against 31,493 cleaned ABO rows.
+
+#### 2. Mass
+
+- **Units & origin.** Pounds. The paper: "Weight (Mass): 77% of our final dataset contains the product's weight"; its example listing reads "Weight 2.16 lbs". It is the listing's item-weight field, the same field ABO uses: on the 3 listings shared with ABO that had arrived, EMMa's mass equals ABO's `item_weight` to the gram. The paper also describes a package weight ("85% of our final dataset contains the package weight ... Sometimes the Package Weight listed is less than the listed Weight, which indicates an issue with one or both labels"), but **the released file has no package-weight field**.
+- **Cleaning.** The paper describes filtering listings (duplicates, missing fields) but no cleaning of the weight values themselves beyond that, & then filling the missing ones with a model. Nothing was weighed.
+- **Listed mass per band:**
+
+| band | front | end | random |
+|---|---|---|---|
+| under 10 g | 4.6% | 4.1% | 4.8% |
+| 10 to 100 g | 16.7% | 21.7% | 20.2% |
+| 100 g to 1 kg | 52.8% | 51.3% | 45.9% |
+| 1 to 10 kg | 17.1% | 18.1% | 22.5% |
+| over 10 kg | 8.8% | 4.7% | 6.6% |
+
+  Median listed mass 0.31 to 0.45 kg. About a quarter of listed masses are under 100 g: of the order of 500,000 light objects, the range where our estimator is weakest (B17). Over 90% of those at the end of the file also have an item size.
+- **Obvious junk.**
+  - **"1.0 lb" is a placeholder for many listings.** It is the most common listed mass everywhere: 13.7% of listed masses at the front, 5.4% at the end, 4.4% in the random pieces, two to five times its neighbours (2.0 lb: 2 to 3%). "0.02 lb" (9 g) is second, about 3%. There is no way to tell a true 1 lb item from a placeholder.
+  - Model-filled masses (22 to 32% outside the front) must not be used as truth; one of them reads 22,018,166,784 lb.
+  - Sizes: 2.4 to 2.7% of item sizes have three equal numbers (many are 1 x 1 x 1); 0.5 to 0.8% contain a zero.
+  - 3 to 5% of mass/size pairs give an effective density under 5 or over 11,500 kg/m3 (lighter than packing foam or denser than lead): wrong units, a pack, or a size for something else.
+  - 4.5 to 5.5% of listings are multi-packs (`quantity` over 1) outside the front; whether the mass is per item or per pack is not stated.
+
+#### 3. Materials
+
+- **How the labels were made** (paper, section 3.2): "The raw data for materials is simply a list of seller-entered strings. Sellers can put anything into the materials entry, and so it had to be heavily cleaned and processed. We developed a taxonomy of 182 material types ... We used heuristics to match seller-entered materials strings to nodes in the hierarchy when possible in order to create the final materials labels." Then "11% percent of the entries in the calibration set were manually labeled, focusing on the most difficult instances" (about 2,600 listings), & "we applied the smart-labeling process (Section 5) to 19 of the material nodes ... to refine the the labels for every object in the dataset". So: **seller text matched by string heuristics, not hand-curated & not read off the photo**; plus a classifier's output for 19 nodes (among them Metal, Plastic, Wood, Fabric, Leather); plus model-filled values for everything else. Only the first kind is counted as a label below. Nobody measured how often the seller's word matches what the photo shows; we can't either without the images.
+- **The taxonomy.** 182 nodes in a tree (Metal > Alloy > Steel > Stainless Steel > 18/8 Steel; Plastic > Thermoplastic > ABS; ...), listed in `physest/datasets/emma.py`. A listing is labelled with a node & all its ancestors; the paper counts 4.9 labels per object on average. 16 nodes had no seller label in either end sample (mostly "Other ..." leaves).
+- **Multi-material share.** Taking the most specific labels only (dropping ancestors), of the listings with seller materials: 28% name one material, 31% two, 24% three, 17% four or more (end sample; front & random within 4 points). **72% of labelled listings are multi-material**, & the label does not say which material is most of the object or which is visible.
+- **Label counts per node** (end sample, listings with seller materials, out of 7,348 listings): Metal 1,450; Plastic 1,267; Fabric 918; Synthetic Fabric 694; Thermoplastic 645; Alloy 596; Nylon 592; Steel 405; Leather 376; Electronics 287; Stainless Steel 266; Polyester 257; Wood 222; Rubber 194; Glass 192; Genuine Leather 191; Cotton 165; Aluminum 157; Faux Leather 112; Silicone 98; Polyurethane 98; Ceramic 93; PVC 92. Multiply by about 390 for a dataset-wide guess. The full per-node table is in the JSON the script writes (kept out of the repo).
+- **Mapping onto our material table** (`eval/emma/material_map.csv`, one hand-written row & reason per node): 67 nodes are one of our materials ("exact"), 41 are more specific than anything we have & are counted under our generic entry (Teak under wood, Polyester under fabric: "family"), 74 have no honest mapping (generic Metal & Plastic, gems, Electronics, Food ...).
+  - **41 of our 55 materials have at least one EMMa node.** The 14 with none: bamboo, particleboard, hardboard, borosilicate glass, granite, polystyrene, foam rubber, expanded polystyrene, corrugated cardboard, carpet, terry cloth, concrete, brick, painted metal.
+  - **How many get at least 1,000 labelled examples?** Estimated from the end sample (1 listing there stands for about 390), counting a listing when the material is among its most specific labels:
+    - **30 materials clearly yes** (10 or more in the sample, so several thousand in the dataset): fabric, stainless steel, rubber, leather, wood, cotton, aluminum, steel, glass, artificial leather, polyurethane, silicone, PVC, ceramic, brass, paper, polycarbonate, stone, ABS, acrylic, copper, nylon, polyurethane foam, polypropylene, silk, velvet, cardboard, linen, cast iron, oak;
+    - **10 uncertain** (2 to 9 in the sample, i.e. somewhere between a few hundred & a few thousand): MDF, polyethylene, walnut, pine, maple, marble, cork, laminate, plywood, beech;
+    - **PET: probably not** (1 in the sample, 0 elsewhere).
+  - Stricter, counting only listings whose **single** material is ours (the clean examples for a one-label head): about 6% of all listings, of the order of 170,000; **15 materials clearly reach 1,000** (stainless steel, cotton, wood, steel, ceramic, fabric, aluminum, silicone, glass, PVC, brass, paper, acrylic, polycarbonate, rubber) & 7 more are borderline (copper, nylon, ABS, cast iron, silk, leather, polyethylene).
+  - For comparison, ABO gave 4,150 single-material listings in total & 24 materials with 30 or more examples. EMMa is roughly 40 times that on the strict count.
+  - Cautions written into the mapping: "Acrylic" also means acrylic yarn, "Polyurethane" also PU leather & foam, "Rubber" any rubber, "Leather" (the parent node) includes faux leather & is left unmapped, "Foam" is counted as polyurethane foam because that is what our alias does.
+
+#### 4. Overlap (exact, by ASIN, from the full index)
+
+| with | shared |
+|---|---|
+| ABO, all 145,615 listings | 699 |
+| our cleaned ABO table (31,493 rows) | 463: 412 in EMMa's Train split, 22 Test, 21 Val, 8 Calibration |
+| ABO-500 (500 benchmark objects) | **13**: 5 of its train, 2 of its val, **6 of its test objects; all 6 are in EMMa's Train split** |
+| image2mass | not checkable: its records carry no ASIN or title (B20). The paper says EMMa was built partly from "the raw image2mass dataset, which has about 3 million listings" & that "listings from the image2mass Amazon test set were excluded from the training set", so heavy overlap should be assumed until an image look-alike check says otherwise (B20 part 2) |
+
+EMMa & ABO are almost disjoint by ASIN (0.5% of ABO), so EMMa is new data, not ABO again. The same product under another ASIN is not detected by this. `emma.iter_training_records` skips all 500 ABO-500 ids & everything outside EMMa's Train split; use it, not `iter_records`, for any training set.
+
+#### 5. Effective density: the same boxed-goods picture as ABO
+
+Listed mass divided by the item's bounding box, single items only:
+
+| | n | 25th | median | 75th | share under 100 kg/m3 |
+|---|---|---|---|---|---|
+| EMMa front | 4,296 | 53 | 119 | 300 | 43% |
+| EMMa end | 4,236 | 75 | 183 | 511 | 32% |
+| EMMa random | 630 | 76 | 199 | 470 | 33% |
+| EMMa, package box instead (end) | 4,461 | 63 | 131 | 283 | |
+| ABO (reported earlier in this file) | | | 142 | | |
+| Physics 101, weighed objects (reported earlier in this file) | | | 651 | | |
+
+**Yes, it shares the problem.** A median of 120 to 200 kg/m3 is ABO's regime (142), not that of bare weighed objects (651). The cause is the same: a seller's weight divided by a bounding box that is mostly air (or by a box). EMMa is somewhat denser than ABO because it is not mostly furniture, but a third of its items still come out lighter than cork. Training on EMMa will reinforce what ABO taught, not correct it; it can add small objects & material variety, not the missing "bare object" behaviour.
+
+#### 6. Recommendation
+
+**The binding limit is the server, not the laptop's disk.** All images are one 185 GB file on the same server. At its good rate (about 200 KB/s) that is 11 days; at tonight's rate it is not possible; a cloud machine got no more (about 70 KB/s). So "fetch all 185 GB to rented compute" is not a realistic plan. What is feasible is fetching chosen images one by one with byte-range requests, the way the metadata index was fetched: first the image file's index (the last few hundred MB of the file; size unknown until tried), then about 25 KB per image (185 GB / 7,389,213 images).
+
+(a) **Material-recognition head: worth doing, small.** Take listings from EMMa's Train split whose single most specific seller label maps to one of our materials, cap each material at 2,000 listings, main image only. With about 22 materials reaching the cap or close: **at most about 45,000 images, about 1.1 GB**. At 200 KB/s that is about 1.5 hours of download plus 45,000 small requests (to be spread out politely); embedding takes about 12 minutes on the laptop at the 65 images/s measured in B7. That is 10 times ABO's 3,990 labelled examples, with 15 to 22 materials at 1,000 or more instead of 24 materials at 30 or more. Expect noisy labels (seller text) & a head that is still a "listing photo" head.
+
+(b) **Mass: a targeted subset only, & with modest expectations.** Take listed-mass listings with an item size, quantity 1, mass not exactly 1.0 lb, density between 5 & 11,500 kg/m3, sampled evenly across the five mass bands: 10,000 per band = **50,000 images, about 1.25 GB**, same download time as (a), 13 minutes to embed. The point would be the light bands (under 100 g), where ABO is thin. It will not fix the bare-object failure (section 5), so it should be scored on Physics 101 & the other weighed sets before any more is fetched. The two subsets overlap & can share one fetch.
+
+**Can the provided features replace the images? No, not for a head we can use.**
+- `MTL_img_features` (4.9 GB) & `object_embedding_2048` (12.3 GB) are outputs of the authors' own network. Its weights are not released (the downloads page says "Model weights to come soon"), so the same features cannot be computed for a new photo of ours. A head trained on them could never be run on our objects.
+- They were trained multi-task on mass, materials & the rest, so a head on top of them partly reads back the labels: any accuracy measured that way is flattering.
+- They are still 4.9 to 12.3 GB from the same server (7 to 17 hours at its good rate).
+- The one honest use: a ceiling check ("how well can material be predicted from the best listing-photo features?") before spending effort on images. Not recommended ahead of subset (a), which costs less to download.
+
+What already arrived is useful without any images: titles, descriptions, listed mass, size & materials for every listing in the file are a text-to-mass & text-to-material resource (once the file completes).
+
+#### Limits
+
+- **Small, unevenly placed samples**, as stated at the top. The per-material counts in particular are from 7,348 listings scaled by 390; "clearly yes" means 10 or more in the sample.
+- The meaning of the "filled in" marks was inferred from the data, not documented: mass & price flags from the values' appearance, the material mask from its match with the paper's list of 19 smart-labelled nodes. The order of the 182 material numbers (alphabetical) was inferred the same way. If either inference is wrong, the material counts are wrong.
+- Label precision (does the seller's word match the object?) is not measured.
+- "Seller-listed mass" is still a seller's number; the 1.0 lb spike shows how much of it is habit.
+- Terms: non-commercial research & education only. Nothing from EMMa is in this repository.
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
