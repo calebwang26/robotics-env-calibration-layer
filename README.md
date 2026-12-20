@@ -45,7 +45,7 @@ Each such example is a **paired trajectory**. The editor trains on tens of thous
 
 ### Components
 
-Code: `envs/`, `datagen/`, `editor/`, `refine/`, `baselines/`, `eval/`. A GPU is needed from A5 onward. Size: S is about a day, M several days, L a week or more.
+Code: `envs/`, `datagen/`, `editor/`, `baselines/`, `eval/`, & later `refine/`. A GPU matters for the large runs (A5, A7, A10); the rest can be built on a laptop. Size: S is about a day, M several days, L a week or more.
 
 | # | Component | What it is | Needs | Size |
 |---|---|---|---|---|
@@ -82,7 +82,7 @@ Code: `envs/`, `datagen/`, `editor/`, `refine/`, `baselines/`, `eval/`. A GPU is
 
 ### Components
 
-Code: `physest/`. Mostly runs on a laptop; needs an API key (in a git-ignored `.env` file) & a kitchen scale.
+Code: `physest/` (not created yet). Mostly runs on a laptop; needs an API key (in a git-ignored `.env` file) & a kitchen scale.
 
 | # | Component | What it is | Needs | Size |
 |---|---|---|---|---|

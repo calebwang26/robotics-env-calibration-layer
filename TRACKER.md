@@ -2,7 +2,7 @@
 
 The only list of work for this repo. If it isn't here, it isn't planned. Kept up to date by the coordinating ("master") agent: updated when a PR opens, merges or is sent back.
 
-Status values: `todo`, `in progress`, `in review`, `done`, `blocked`.
+Status values: `todo`, `in progress`, `in review`, `done`, `blocked`, `not planned` (in the long-term vision, no work scheduled).
 
 ## People & areas
 
@@ -51,7 +51,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| C1 | Shared estimate format (do first) | todo | both (needs agreement) | |
+| C1 | Shared estimate format (do first) | in progress | coding agent drafts; both must agree | |
 | C2 | Scene builder | todo | unassigned | |
 | C3 | Payoff experiment | todo | unassigned | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
@@ -62,6 +62,18 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
 | S1 | CUDA build of PyTorch on Windows | done | Titanicspike | [#2](https://github.com/calebwang26/robotics-env-calibration-layer/pull/2) |
+
+## Follow-ups noticed in review (Part A, for Titanicspike)
+
+Reported by the coding agent while reading the code; not yet verified by the master agent. None blocks anything.
+
+- Data generator draws the nominal & real parameters independently, so the nominal guess carries no information about the real value. In the real pipeline Part B supplies a prior; worth deciding whether training data should reflect that.
+- The pusher start position isn't saved in the dataset; eval rebuilds it from float32 observations, which puts a small floor (reported mean 0.005 cm) under every trajectory-error number.
+- `editor/train.py`: printed `train_nll` is the last batch only; checkpoints store bare weights with no model config or parameter ranges; no `--seed` flag.
+- `datagen/generate.py` has no `--split` or `--workers` flags.
+- Scene simplifications to state in `RESULTS.md`: inertia stays that of a uniform box when the center of mass shifts; observations are noise-free.
+- A7 may not be needed yet: CPU generation is estimated at a few minutes for 100k pairs on this scene.
+- A8 needs a model change first: the editor is fixed at 3 pushes.
 
 ## Waiting on the owner
 
