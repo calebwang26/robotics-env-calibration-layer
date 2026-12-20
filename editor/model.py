@@ -8,26 +8,22 @@ Output: a Gaussian over delta = theta_real - theta_nom, i.e. a mean & a
         sure it is, which later layers use.
 """
 
+from dataclasses import asdict
+
 import numpy as np
 import torch
 import torch.nn as nn
 
-from envs.push_box import ACT_DIM, N_PUSH, OBS_DIM, PARAM_HIGH, PARAM_LOW, T
+from envs.push_box import ACT_DIM, N_PUSH, OBS_DIM, PARAM_NAMES, T
+from envs.setup import MASS, NARROW, Setup
 
-N_PARAM = len(PARAM_LOW)
-_RANGE = torch.tensor(PARAM_HIGH - PARAM_LOW, dtype=torch.float32)
-_MID = torch.tensor((PARAM_HIGH + PARAM_LOW) / 2, dtype=torch.float32)
-
-
-def normalize_delta(theta_nom, theta_real):
-    """Scale delta by each parameter's range so all 4 targets live in [-1, 1].
-    Without this, mass (range 1.8) would dominate the loss over CoM (range 0.06)."""
-    return (theta_real - theta_nom) / _RANGE.to(theta_nom.device)
+N_PARAM = len(PARAM_NAMES)
 
 
 class Editor(nn.Module):
-    def __init__(self, d_model=128, n_layers=4, n_heads=4):
+    def __init__(self, setup=NARROW, d_model=128, n_layers=4, n_heads=4):
         super().__init__()
+        self.setup = setup  # parameter ranges & scaling this editor is trained for
         self.step_in = nn.Linear(3 * OBS_DIM + ACT_DIM, d_model)
         self.theta_in = nn.Linear(N_PARAM, d_model)
         # Transformers have no built-in sense of order, so we add learned
@@ -39,6 +35,17 @@ class Editor(nn.Module):
         self.encoder = nn.TransformerEncoder(layer, n_layers)
         self.norm = nn.LayerNorm(d_model)
         self.head = nn.Linear(d_model, 2 * N_PARAM)  # mean & log-variance
+
+    def normalize_delta(self, theta_nom, theta_real):
+        """The training target: delta in units of each parameter's range, so all 4
+        live in [-1, 1]. Without this, mass (range 1.8) would dominate the loss
+        over CoM (range 0.06)."""
+        return self._unit(theta_real) - self._unit(theta_nom)
+
+    def _unit(self, theta):
+        """Setup.to_unit, for torch tensors."""
+        u = self.setup.to_unit(theta.cpu().numpy())
+        return torch.as_tensor(u, dtype=torch.float32, device=theta.device)
 
     def forward(self, obs_nom, obs_real, actions, theta_nom):
         """obs_* [B, P, T, 6], actions [B, P, T, 2], theta_nom [B, 4].
@@ -52,7 +59,7 @@ class Editor(nn.Module):
         x = x + self.time_emb(torch.arange(Tn, device=dev))[None, None]
         x = x + self.push_emb(torch.arange(P, device=dev))[None, :, None]
         x = x.reshape(B, P * Tn, -1)
-        theta_tok = self.theta_in((theta_nom - _MID.to(dev)) / _RANGE.to(dev) * 2)
+        theta_tok = self.theta_in(2 * self._unit(theta_nom) - 1)
         x = torch.cat([theta_tok[:, None], x], dim=1)
         # The theta token attends to every step; we read the answer from it.
         summary = self.norm(self.encoder(x)[:, 0])
@@ -60,19 +67,41 @@ class Editor(nn.Module):
         return mean, logvar.clamp(-12, 4)
 
     @torch.no_grad()
-    def predict_theta(self, ds, device="cpu", batch=512):
-        """ds: dict of numpy arrays. Returns predicted theta_real & its std,
-        both in physical units. Not clipped to the parameter ranges."""
+    def predict_unit(self, ds, device="cpu", batch=512):
+        """ds: dict of numpy arrays. Returns predicted theta_real & its std in
+        Setup.to_unit coordinates. Not clipped to the parameter ranges."""
         self.eval().to(device)
         means, stds = [], []
         for i in range(0, len(ds["theta_nom"]), batch):
             b = {k: torch.as_tensor(ds[k][i:i + batch], dtype=torch.float32, device=device)
                  for k in ["obs_nom", "obs_real", "actions", "theta_nom"]}
             mean, logvar = self(b["obs_nom"], b["obs_real"], b["actions"], b["theta_nom"])
-            r = _RANGE.to(device)
-            means.append((b["theta_nom"] + mean * r).cpu().numpy())
-            stds.append(((0.5 * logvar).exp() * r).cpu().numpy())
+            means.append((self._unit(b["theta_nom"]) + mean).cpu().numpy())
+            stds.append((0.5 * logvar).exp().cpu().numpy())
         return np.concatenate(means), np.concatenate(stds)
+
+    def predict_theta(self, ds, device="cpu", batch=512):
+        """Same, in physical units."""
+        unit, unit_std = self.predict_unit(ds, device, batch)
+        theta = self.setup.from_unit(unit)
+        std = unit_std * (self.setup.high - self.setup.low)
+        if self.setup.log_mass:
+            # A std of 0.1 in log(mass) means about 10% of the mass.
+            std[:, MASS] = (unit_std[:, MASS] * theta[:, MASS]
+                            * np.log(self.setup.mass_high / self.setup.mass_low))
+        return theta, std
+
+
+def save_editor(model, path):
+    """The setup is stored with the weights: without it they mean nothing."""
+    torch.save({"setup": asdict(model.setup), "weights": model.state_dict()}, path)
+
+
+def load_editor(path):
+    ckpt = torch.load(path, map_location="cpu")
+    model = Editor(Setup(**ckpt["setup"]))
+    model.load_state_dict(ckpt["weights"])
+    return model
 
 
 def gaussian_nll(mean, logvar, target):

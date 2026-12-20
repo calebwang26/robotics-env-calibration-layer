@@ -10,7 +10,8 @@ editor is meant to beat on speed).
 import cma
 import numpy as np
 
-from envs.push_box import PARAM_HIGH, PARAM_LOW, rollout
+from envs.push_box import rollout
+from envs.setup import NARROW
 
 
 # Positions are in meters but sin/cos of yaw are order 1, so unweighted they
@@ -23,12 +24,11 @@ def traj_loss(obs_a, obs_b):
     return float(np.mean(((obs_a - obs_b) * _WEIGHTS) ** 2))
 
 
-def cmaes_sysid(model, data, start, actions, obs_real, budget=300, seed=0):
+def cmaes_sysid(model, data, start, actions, obs_real, budget=300, seed=0,
+                setup=NARROW):
     """Search for theta whose rollout matches obs_real. Returns (theta, n_sim_calls)."""
-    span = PARAM_HIGH - PARAM_LOW
-
     def loss(u):  # u lives in [0, 1]^4, one unit per parameter range
-        return traj_loss(rollout(model, data, PARAM_LOW + u * span, start, actions), obs_real)
+        return traj_loss(rollout(model, data, setup.from_unit(u), start, actions), obs_real)
 
     es = cma.CMAEvolutionStrategy(
         [0.5] * 4, 0.3,
@@ -36,4 +36,4 @@ def cmaes_sysid(model, data, start, actions, obs_real, budget=300, seed=0):
     while not es.stop():
         candidates = es.ask()
         es.tell(candidates, [loss(np.array(c)) for c in candidates])
-    return PARAM_LOW + np.array(es.result.xbest) * span, es.result.evaluations
+    return setup.from_unit(es.result.xbest), es.result.evaluations
