@@ -368,3 +368,169 @@ The default's std (0.224 kinetic) is honest on this data: 73% & 100%.
 3. Stop tying the std multiplier to grade alone, or show on more data that it helps.
 4. Look at whether the default's centre is too high for light household objects. Handbook values come from heavy, clean, hard-on-hard tests; IDPP & SMDRA both sit below them (default bias +0.17 & +0.21). NeRF2Physics, felt on mostly rough surfaces, sits above (−0.12), so this is not settled.
 5. Add entries for carpet, brick, concrete, felt & painted metal. 10 of the 42 measured values could not be scored; 7 of those only because the table has no entry for the material (carpet twice, brick, concrete, grass, sand, painted metal). The other 3 are things whose material the source does not state.
+
+### B16: fixing the friction table without fitting it to the answers (2026-12-19)
+
+**The uncertainties are now honest. The best guesses are better on IDPP & not better anywhere else.** After the changes the measured value falls inside the table's ±1 std in 25 of 37 scored cases (68%) & inside ±2 std in 36 of 37 (97%); before it was 6 of 32 (19%) & 22 of 32 (69%). On IDPP the table now beats the wide default on error (0.143 against 0.173). On the two datasets that played no part in choosing the rules it does not: on the 6 cases scored both before & after, its error is unchanged at 0.253 against the default's 0.196, & on all 11 it now answers there it is 0.263 against 0.211.
+
+So the table is now a fair statement of what handbooks know, including how little that is. It is not yet a better guesser than "0.38 ± 0.22" except where it knows something about the counter-surface.
+
+Code: `physest/materials/` (rules in `table.py`, the self-test in `selfcheck.py`), `eval/answer_keys/friction_b16.py` (this comparison). Reproduce with `uv run python -m physest.materials.selfcheck` & `uv run python -m eval.answer_keys.friction_b16`. No API calls. `eval/answer_keys/friction.py` & the scoring code are unchanged.
+
+#### The trap, & how this was run
+
+42 measured values is tiny. A table adjusted until it fits them would prove nothing & would spoil the only test there is. So:
+
+1. **No answer-key value went into the table.** Every constant in the new rules is measured from the table's own published rows.
+2. **The rules were written down before any of them was scored**, & are copied below as written. The comparison script was then run once. No rule, row or mapping was changed after seeing its output.
+3. **The choice of rules is still contaminated**, because they answer the B9 report above, which is mostly about IDPP. NeRF2Physics & SMDRA are the cleaner test, so they are shown on their own. They are 6 & 8 values.
+
+The rules as registered (2026-12-19, before scoring):
+
+- **R1 State conversion.** A kinetic question answered from static rows multiplies them by K, the median kinetic/static ratio over the table's pairs that publish both. The reverse divides by K. A row that does not give its state could be either, so for a kinetic question it spans low × K to high. The ratio's own scatter is added in quadrature to the relative std. The note says the answer was converted.
+- **R2 Floor on std from row disagreement.** Let d be the 68th percentile of |ln(row 1 / row 2)| over two dry rows of the same material & state against different counter-surfaces. Answering from n different counter-surfaces gets a relative std of at least (d/√2) × √(1 + 1/n). The same measurement on rows of the same pair gives the floor for an exact-pair answer.
+- **R3 Kind of counter-surface.** Each material is hard, fibrous, rubbery, foam or rough mineral. When the counter-surface is known but has no exact row: use the material's rows against the same kind if any; otherwise all its rows, with the floor measured on rows against different kinds (never less than the any-surface floor). When it is unknown: all rows.
+- **R4 Grades.** Drop the A/B/C std multipliers for friction if a leave-one-source-out test inside the table shows single-source answers are not under-covered once R2 is in place. Family-derived answers replace their ×2 with the measured disagreement between family members.
+- **R5 New surfaces** only from sources opened & re-checked; outdoor rows already in the file are promoted to entries (concrete, brick).
+- **R6 Load.** No numeric correction unless a source gives one.
+- Not changed: the midpoint as best guess, the wide default, density.
+
+Two things in the code go beyond that text, both written before scoring: an exact pair that exists only in the other state is converted & offered alongside the material's own rows, & **when two kinds of evidence are on offer the one with the smaller floor is used**.
+
+What the table measured about itself (current rows):
+
+| quantity | value | measured on |
+|---|---|---|
+| K, kinetic / static | 0.78 | 33 pairs that publish both |
+| scatter of that ratio | 21% | the same |
+| d, two rows for the same pair | 0.35 kinetic, 0.29 static | 23 & 28 row pairs |
+| d, same material, counter-surfaces of one kind | 0.57, 0.54 | 143 & 231 |
+| d, same material, counter-surfaces of different kinds | 0.87, 0.50 | 33 & 174 |
+| d, same material, any counter-surfaces | 0.58, 0.52 | 176 & 405 |
+
+A d of 0.58 says two published kinetic values for one material on two surfaces typically differ by a factor of e^0.58 = 1.8. The old floor of 20% assumed 1.2.
+
+R4's test, inside the table: hide one source, answer from the rest, count how often the hidden rows fall inside the std (98 hidden rows).
+
+| std rule | all | answers resting on 1 source (C) | on 2 or more (A, B) |
+|---|---|---|---|
+| old: 20% floor, grade multiplier | 52% / 80% | 58% / 86% | 41% / 66% |
+| new floor, old grade multiplier | 85% / 95% | 91% / 97% | 72% / 91% |
+| new floor, no multiplier (shipped) | 78% / 92% | 80% / 92% | 72% / 91% |
+
+(inside 1 std / inside 2 std; a calibrated std gives 68% / 95%.) Single-source answers are not under-covered without the multiplier, so it was dropped. This test is not independent of how the floor was built (same rows), so it shows the rule is consistent with itself, not that it is right.
+
+R5: entries added for carpet, terry cloth, concrete, brick & painted metal (17 new pair rows, 16 of them from 6 new sources, & 4 old rows promoted; `physest/materials/README.md` lists them). **Sand, grass & felt were left out**: no source measured the thing itself. `friction_mapping.csv` changed in 5 rows, each because the entry it needed now exists: NeRF2Physics drawer → painted metal, brick → brick, carpet → carpet; SMDRA carpet → carpet, concrete → concrete. The towels stay mapped to generic fabric: nothing says they are terry cloth.
+
+R6: nothing applied. The two sources that varied a light load report no trend (brick on mortar, 6 to 38 N: "no clear dependence between the kinetic coefficient of friction and the normal force").
+
+#### Before & after
+
+"Before" is rebuilt by the script (old rules, B16's rows & mapping taken back out) & reproduces the B9 scoreboard exactly.
+
+| dataset | | scored | mean abs error | mean rel error | inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| IDPP | table before | 26 of 28 | 0.191 | 103% | 6/26 (23%) | 17/26 (65%) |
+| | **table after** | 26 of 28 | **0.143** | 71% | 19/26 (73%) | 25/26 (96%) |
+| | default, same 26 | | 0.173 | 104% | 19/26 (73%) | 26/26 (100%) |
+| NeRF2Physics | table before | 2 of 6 | 0.315 | 51% | 0/2 | 1/2 |
+| | **table after** | 5 of 6 | **0.163** | 30% | 4/5 | 5/5 |
+| | default, same 5 | | 0.221 | 36% | 3/5 | 4/5 |
+| SMDRA | table before | 4 of 8 | 0.222 | 85% | 0/4 | 4/4 |
+| | **table after** | 6 of 8 | **0.347** | 201% | 2/6 | 6/6 |
+| | default, same 6 | | 0.202 | 119% | 5/6 | 6/6 |
+| all three | table before | 32 of 42 | 0.203 | 97% | 6/32 (19%) | 22/32 (69%) |
+| | **table after** | 37 of 42 | **0.179** | 86% | 25/37 (68%) | 36/37 (97%) |
+| | default, same 37 | | 0.184 | 97% | 27/37 (73%) | 36/37 (97%) |
+
+Bias after (table − measured): IDPP +0.085 (default +0.160), NeRF2Physics −0.049 (−0.164), SMDRA +0.347 (+0.188). The table reads high in 27 of 37 cases.
+
+With counts this small the shares are loose: 25 of 37 is compatible with a true rate from 51% to 80%, & 36 of 37 with 86% to 100% (95% Wilson intervals). Both now contain the calibrated values; before, neither did.
+
+#### Leave one dataset out
+
+The rules were written in answer to IDPP. This is how they do where they were not aimed.
+
+| judged on | rows | scored | table: mean abs error | default, same cases | table inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| NeRF2Physics + SMDRA | before | 6 of 14 | 0.253 | 0.196 | 0/6 | 5/6 |
+| | new rules, old rows & mapping (R1 to R4) | 6 of 14 | 0.253 | 0.196 | 4/6 | 6/6 |
+| | after (adds R5's entries) | 11 of 14 | 0.263 | 0.211 | 6/11 | 11/11 |
+| IDPP | before | 26 of 28 | 0.191 | 0.173 | 6/26 | 17/26 |
+| | new rules, old rows & mapping | 26 of 28 | 0.143 | 0.173 | 20/26 | 25/26 |
+| | after | 26 of 28 | 0.143 | 0.173 | 19/26 | 25/26 |
+
+Read plainly:
+
+- **The std fix carries over.** On the held-out cases coverage goes from 0 of 6 to 4 of 6 inside 1 std with no change to any mean. The floor's size comes from the table's own rows, so this is the one result here that is not at risk of being fitted.
+- **The gain in the best guess does not carry over.** Not one of the 6 held-out means moved. R1 & R3 only act when a kinetic question meets static-only rows or a known counter-surface; the held-out sets have a felt pad & an unknown probe as the object, so every held-out case is "counter-surface unknown". The held-out sets cannot confirm or refute R1 & R3: they do not exercise them.
+- **The new entries are a mixed bag.** NeRF2Physics' three new cases land close (brick 0.515 against 0.540 measured, carpet 0.570 against 0.643, painted metal 0.350 against 0.262). SMDRA's two are the worst misses in the whole comparison (carpet 0.790 against 0.166, concrete 0.685 against 0.116), though both stay inside 2 std. SMDRA's probe & friction state are unknown, so its absolute values were already called weak evidence in B9; but the honest reading is that shoe-on-carpet & steel-on-mortar numbers do not describe whatever SMDRA's probe did.
+
+#### Each rule's effect
+
+All three datasets pooled. "Old + rule" adds one rule to the old table; "shipped − rule" takes one away from the new one.
+
+| variant | scored | mean abs error | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| before | 32 | 0.203 | 6/32 (19%) | 22/32 (69%) |
+| old + R1 (state conversion) | 32 | 0.172 | 8/32 (25%) | 24/32 (75%) |
+| old + R2 (measured floor) | 32 | 0.203 | 21/32 (66%) | 31/32 (97%) |
+| old + R2 & R3 (floor & surface kinds) | 32 | 0.182 | 25/32 (78%) | 32/32 (100%) |
+| old + R4 (no grade multiplier) | 32 | 0.203 | 5/32 (16%) | 19/32 (59%) |
+| old rules, R5's new entries | 37 | 0.215 | 8/37 (22%) | 25/37 (68%) |
+| shipped − R1 | 37 | 0.197 | 26/37 (70%) | 36/37 (97%) |
+| shipped − R2 | 37 | 0.179 | 6/37 (16%) | 23/37 (62%) |
+| shipped − R3 | 37 | 0.186 | 24/37 (65%) | 36/37 (97%) |
+| shipped + old grade multiplier (R4 undone) | 37 | 0.179 | 26/37 (70%) | 36/37 (97%) |
+| **shipped** | 37 | 0.179 | 25/37 (68%) | 36/37 (97%) |
+
+- **R2 does nearly all the work on honesty** (19% → 66% inside 1 std alone) & changes no mean.
+- **R1 does most of the work on error**, all of it on IDPP's cardboard & paper cases (0.191 → 0.153 there alone).
+- **R3 helps a little on both**, again only on IDPP.
+- **R4 makes no measurable difference** once R2 is in (one case out of 37). It was dropped because it was an unsupported knob, not because dropping it scores better.
+- **R5 alone would have made things look worse** (0.215): the new entries add cases the table is poor at.
+
+#### By tier, grade & kind of match (shipped table, 37 cases)
+
+| group | n | table: mean abs error | default: mean abs error | table inside 1 std | inside 2 std |
+|---|---|---|---|---|---|
+| tier 1, exact pair | 4 | 0.112 | 0.110 | 3/4 | 4/4 |
+| tier 2, rows in the asked state | 18 | 0.165 | 0.185 | 14/18 | 17/18 |
+| tier 3, rows of another state | 15 | 0.213 | 0.203 | 8/15 | 15/15 |
+| grade A | 13 | 0.268 | 0.204 | 4/13 | 13/13 |
+| grade C | 24 | 0.130 | 0.174 | 21/24 | 23/24 |
+| match: exact pair | 4 | 0.112 | 0.110 | 3/4 | 4/4 |
+| match: same kind of counter-surface | 5 | 0.088 | 0.151 | 5/5 | 5/5 |
+| match: different kind (std widened) | 4 | 0.125 | 0.219 | 3/4 | 3/4 |
+| match: counter-surface unknown | 24 | 0.217 | 0.198 | 14/24 | 24/24 |
+| converted from another state | 13 | 0.120 | 0.175 | 9/13 | 13/13 |
+| rows already in the asked state | 24 | 0.210 | 0.189 | 16/24 | 23/24 |
+
+Tier 1 was reached for the first time (4 cases, all converted static pairs); it ties the default. **Grade A is still worse than grade C**, & now also under-covered at 1 std (4 of 13): the entries with several sources are also the ones whose rows span the most test set-ups, many of them heavy or rubber-soled. Nothing in this pass addresses that. All 13 "exact pair, same kind or different kind" cases are IDPP.
+
+The one case still outside 2 std is LEGO on the gray towel (0.140 ± 0.122 against 0.544, 3.3 std; it was 9.6). The table's only ABS row is on stainless steel; the widened std says "this row is about another kind of surface" but not by enough for a plastic brick on towel pile.
+
+Every case before & after is printed by the script.
+
+#### Verdict
+
+- **Does it beat the default now?** On IDPP, yes (0.143 against 0.173), & that is where the rules were aimed, so it is the weakest evidence available. On the held-out datasets, no (0.263 against 0.211). Pooled it is a tie (0.179 against 0.184). The claim that survives is narrower: **when the table knows the counter-surface, or at least its kind, it beat the default (13 cases: 0.107 against 0.159); when it does not, it lost (24 cases: 0.217 against 0.198)**. The first group is all IDPP.
+- **Are the uncertainties honest?** Yes, to the resolution 37 cases allow: 68% & 97%, against 19% & 69%, & the improvement holds on the held-out cases. Honest here means wide: a typical answer is now ± 45 to 60% of its mean, about the default's own width.
+- **So what should the table do?** Where the counter-surface is unknown, its answer is no better than the default & should be treated as the default by whatever reads it: same width, no evidence of a better centre. This pass does not make the lookup return the default in that case, because choosing that cut after seeing these scores would be exactly the fitting this pass set out to avoid. It is the recommended next step, to be registered & then judged on data not used here. Until then Part A should lean on the std, which can now be trusted, & not on the mean.
+- **What "I don't know" looks like now:** sand, grass & felt return the labelled default; a material with one row against the wrong kind of surface returns that row ± 87%.
+
+#### Limits
+
+- The same 42 values have now been looked at twice. They are no longer a clean test of anything decided from this section on.
+- IDPP is one lab, 5 objects on 6 surfaces; 8 of its 26 scored cases are one cardboard box. R1's whole gain rests on cardboard & paper.
+- The surface kinds (R3) are a judgement. Their effect was measured on 9 IDPP cases.
+- K = 0.78 is a median over handbook pairs that are mostly metals & woods. Whether it holds for cardboard or towels was not tested independently.
+- The new carpet & concrete rows come from shoes at body weight & steel plates under hundreds of kN. They are real measurements of the wrong regime, & SMDRA suggests as much.
+- Three of the new sources' numbers were read from page images of tables (carpet, terry cloth), & one carpet row is second-hand. The carpet paper's body text is Japanese & was not read: its table labels one slider "PVC" & that slider is recorded as unknown.
+- SMDRA's default changed slightly (0.221 → 0.232 over all 8) because the default for an unknown state is built from every row in the table & the table grew.
+
+#### What this suggests next
+
+1. Register, then test on new data: "counter-surface unknown → return the default". If more measured pairs can be found (a second lab's object-on-surface table), that is worth more than any further rule.
+2. The centre is the open problem, not the width. Handbook values are high for light household objects on both IDPP & SMDRA. A correction for that would have to come from a source or from held-out measurements, not from these.
+3. Kinetic rows for cardboard, paper & plastics against wood & fabric would replace conversions with data.
