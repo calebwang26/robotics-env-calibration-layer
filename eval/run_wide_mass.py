@@ -38,7 +38,8 @@ BANDS = [(0.05, 0.2), (0.2, 2.0), (2.0, 10.0)]
 MIN_MASS = 0.01  # a linear-scale editor can predict a negative mass
 
 
-def new_push_error_cm(pred, true, envs):
+def new_push_error_cm(pred, true, envs, low=NARROW.low, high=NARROW.high):
+    """low/high: the range friction & com are clipped to before re-simulating."""
     model, data = make_model()
     errs = []
     for i in envs:
@@ -47,7 +48,7 @@ def new_push_error_cm(pred, true, envs):
         actions = scale_to_weight(rng, actions, true[i, MASS])
         # Friction & com are kept in range, as in run_phase1; mass isn't, since
         # being out of range is what this experiment is about.
-        theta = np.clip(pred[i], NARROW.low, NARROW.high)
+        theta = np.clip(pred[i], low, high)
         theta[MASS] = max(pred[i, MASS], MIN_MASS)
         a, b = (rollout(model, data, t, start, actions)[..., :2] for t in (theta, true[i]))
         errs.append(100 * np.linalg.norm(a - b, axis=-1).mean())

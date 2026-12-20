@@ -15,7 +15,7 @@ import torch
 import torch.nn as nn
 
 from envs.push_box import ACT_DIM, N_PUSH, OBS_DIM, PARAM_NAMES, T
-from envs.setup import MASS, NARROW, Setup
+from envs.setup import NARROW, Setup
 
 N_PARAM = len(PARAM_NAMES)
 
@@ -85,10 +85,9 @@ class Editor(nn.Module):
         unit, unit_std = self.predict_unit(ds, device, batch)
         theta = self.setup.from_unit(unit)
         std = unit_std * (self.setup.high - self.setup.low)
-        if self.setup.log_mass:
+        for i in self.setup.log_params:
             # A std of 0.1 in log(mass) means about 10% of the mass.
-            std[:, MASS] = (unit_std[:, MASS] * theta[:, MASS]
-                            * np.log(self.setup.mass_high / self.setup.mass_low))
+            std[:, i] = unit_std[:, i] * theta[:, i] * np.log(self.setup.high[i] / self.setup.low[i])
         return theta, std
 
 

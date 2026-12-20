@@ -171,7 +171,48 @@ It levels off after about 3 rounds, probably because the editor rarely saw close
 1. Make the wide setup the default once this is reviewed, & train on more than 100k pairs: the curve hasn't flattened.
 2. Widen friction to cover the material table (about 0.05 to 1.2).
 3. Retrain with close pairs mixed in, so self-correction can keep improving past round 3.
-4. Add observation noise, then test on real pushing data (A12).
+4. Add observation noise. Testing on real pushes (A12) is blocked: both public datasets are gone, so it would need our own recordings.
+
+## Wider friction range: 0.1 to 1.2 (2026-12-19)
+
+**Widening friction works: with log-scale friction & a rough friction guess, friction error is 7 to 9% for slippery & ordinary objects, & mass stays at 4 to 5%.** Objects with friction above 1.0 remain the weak spot, at about 15%.
+
+The range comes from Part B's material table (B6): its dry sliding (kinetic) values run from 0.12 to 1.0, & most starting (static) values stay below 1.1. MuJoCo uses one friction value, so 0.1 to 1.2 covers almost all of it. It leaves out metal on metal & rubber (up to 1.6 & beyond).
+
+### Setup
+
+As for the wide mass range, plus: test friction spread evenly on a log scale from 0.1 to 1.2. Every editor trains on 100k pairs for 30 epochs, **one seed each** (three 100k seeds differed by under 1 point before). The rough friction guess has the same quality as the mass guess (usually within a factor of 1.6), standing in for Part B's material-table estimate. Scores are by friction band: 823 slippery (0.1 to 0.2), 1,959 middle (0.2 to 1.0) & 218 grippy (1.0 to 1.2) objects. Friction & mass errors are medians as % of the object's own value.
+
+```
+uv run python -m eval.run_wide_friction   # ~35 min
+```
+
+### Results
+
+| variant | friction (slippery / middle / grippy) | mass | com % of range | new push cm |
+|---|---|---|---|---|
+| wide mass only (friction 0.2 to 1.0) | 23 / 11 / 19 | 6 / 5 / 13 | 8 / 7 / 8 | 5.0 / 2.2 / 1.4 |
+| + friction 0.1 to 1.2 | 9 / 10 / 14 | 5 / 6 / 11 | 7 / 8 / 9 | 3.7 / 2.1 / 1.3 |
+| + log-scale friction | 8 / 9 / 16 | 4 / 6 / 10 | 7 / 8 / 9 | 3.6 / 1.9 / 1.4 |
+| **+ rough friction guess** (`--setup wide_friction`) | **7 / 9 / 15** | 4 / 5 / 11 | 6 / 7 / 9 | 3.0 / 1.9 / 1.4 |
+| the rough guesses alone | 26 / 32 / 11 | 32 / 31 / 34 | 33 / 34 / 35 | 15.0 / 9.4 / 5.2 |
+| CMA-ES, ~300 simulations, 30 objects per band | 4 / 6 / 19 | 3 / 7 / 20 | 5 / 6 / 10 | 2.1 / 1.6 / 1.7 |
+
+- **The old editor failed outside its range without knowing it.** For grippy objects the true friction fell within 1 std 20% of the time (ideal 68%). Every widened editor gets 55 to 68% for friction in every band, though mass is still overconfident for grippy objects (50 to 53%).
+- **Slippery objects are not the hard case.** Their friction error is the lowest. Their box paths are less accurate (3 to 4 cm) because they slide further, & 35% of their pushes are still sliding when the recording ends.
+- **Grippy objects are the hard case**, for friction & mass alike. The box slides less, & tips more often: 7% of grippy objects tilted more than 20 degrees, against 4% in the middle band; the observations don't include tilt.
+- **Log scale is a trade-off:** better for slippery & middle objects, about 2 points worse for grippy ones. With one seed, 1-point differences may be noise.
+- **The rough guess alone beats every editor on grippy friction (11%).** Partly an artifact: guesses above the 1.2 ceiling are capped there, close to these objects' true values. But the editor also moves away from a good guess for these objects, which needs a closer look.
+
+### Limits
+
+All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES on only 30 objects per band; static & kinetic friction are not distinguished.
+
+### What this suggests next
+
+1. Look at grippy objects: record tilt, or weaken pushes when friction is high, so the box slides rather than tips.
+2. Lengthen the recording for slippery objects, so the box comes to rest.
+3. Mixing in close pairs, more data & observation noise, as suggested for the wide mass range, still apply.
 
 ## Part B
 

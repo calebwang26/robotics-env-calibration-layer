@@ -63,3 +63,20 @@ def test_checkpoint_keeps_the_setup_and_std_is_physical(tmp_path):
     up[:, MASS] += 1e-3 * unit_std[:, MASS]
     assert np.allclose(WIDE.from_unit(up)[:, MASS] - theta[:, MASS], 1e-3 * std[:, MASS], rtol=0.02)
     assert torch.isfinite(torch.as_tensor(std)).all()
+
+
+def test_wide_friction_round_trip_and_log_scale():
+    from envs.setup import FRICTION, WIDE_FRICTION as W
+    theta = np.array([W.low, W.high, [0.3, 1.0, 0.0, 0.0]])
+    assert np.allclose(W.from_unit(W.to_unit(theta)), theta)
+    u = W.to_unit([[f, 1.0, 0, 0] for f in (0.1, 0.2, 0.6, 1.2)])[:, FRICTION]
+    assert np.isclose(u[1] - u[0], u[3] - u[2])
+
+
+def test_wide_friction_test_objects_match_across_setups():
+    from envs.setup import FRICTION, WIDE_FRICTION
+    r1 = generate(40, split="test", workers=1, setup=WIDE, real=WIDE_FRICTION)
+    r2 = generate(40, split="test", workers=1, setup=WIDE_FRICTION)
+    assert np.array_equal(r1["theta_real"], r2["theta_real"])
+    f = r2["theta_real"][:, FRICTION]
+    assert f.min() >= 0.1 and f.max() <= 1.2 and (f < 0.2).any()
