@@ -110,7 +110,7 @@ uv run --env-file .env python -m physest.search.pipeline --image mug.jpg --dims 
 
 Without the key the run stops with a message before spending anything. [Google's price](https://cloud.google.com/vision/pricing) is $3.50 per 1,000 photos, with the first 1,000 units each month free. Answers are cached by photo, & the spend goes to `google_usage.jsonl` in the cache folder, apart from the Anthropic ledger.
 
-**Privacy.** Turning it on sends the photo to Google, the whole file, including anything in the background & any location the phone stored in it. [Google says](https://docs.cloud.google.com/vision/docs/data-usage) such images are processed in memory, not saved to disk & not used for training, while some metadata about the request is logged for a while. Don't use it on photos showing people or private places.
+**Privacy.** Turning it on sends the photo to Google, including anything in the background. Location, time, camera name & other notes stored in the file are removed first. [Google says](https://docs.cloud.google.com/vision/docs/data-usage) such images are processed in memory, not saved to disk & not used for training, while some metadata about the request is logged for a while. Don't use it on photos showing people or private places.
 
 **Not tested live yet.** Two limits to expect. A product's own catalogue photo is already on the web, so finding it is much easier than finding a phone photo of the same object, & a good score on catalogue photos says little about real use. For a phone photo, Google may return only similar-looking pictures, which come without a page to read & are ignored.
 

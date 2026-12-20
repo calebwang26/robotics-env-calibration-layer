@@ -29,6 +29,9 @@ What comes back, & what is used:
                             with no page to read. A phone photo of a plain
                             object may get only these, & so no candidates.
 
+Before a photo is sent it is rebuilt from its pixels (clean_photo), so the
+location, time, camera & any comment stored in the file stay here.
+
 The API key is read from GOOGLE_CLOUD_VISION_API_KEY & sent in the
 `x-goog-api-key` header. It is never put in an address, the cache, the ledger
 or an error message.
@@ -41,11 +44,14 @@ import base64
 import hashlib
 import html
 import http.client
+import io
 import json
 import os
 import re
 import urllib.error
 import urllib.request
+
+from PIL import Image, ImageOps
 
 from physest.search.cache import now_iso
 from physest.search.search import dedupe, is_blocked
@@ -119,6 +125,42 @@ def format_total(t):
     """One line a person can read."""
     return (f"Google Cloud Vision (separate from the Anthropic spend): {t['requests']} requests, "
             f"about ${t['cost_usd']:.4f} before the monthly free units")
+
+
+# ---- the photo --------------------------------------------------------------------
+def clean_photo(data):
+    """The same picture as a new file with no metadata: no GPS, time, camera
+    name, comment or embedded thumbnail. Raises ReverseImageError if the bytes
+    can't be read as a picture, so that nothing unchecked is ever sent.
+
+    A phone often saves a turned picture plus a note saying how to turn it
+    back. That note is metadata too, so the turn is applied to the pixels
+    first. The colour profile stays: without it the colours would shift, & it
+    describes a colour space, not a person or a place.
+
+    PNG & GIF stay lossless (PNG); the rest become a high-quality JPEG.
+    """
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            kind, profile = im.format, im.info.get("icc_profile")
+            im = ImageOps.exif_transpose(im)
+            see_through = im.has_transparency_data
+            if see_through:
+                im = im.convert("RGBA")
+            elif im.mode not in ("RGB", "L"):
+                # A profile describes the old mode (CMYK, say), so it goes too.
+                profile = profile if im.mode == "P" else None
+                im = im.convert("RGB")
+            im.info = {}  # Pillow writes some of these back out, comments for one
+            out = io.BytesIO()
+            if see_through or kind in ("PNG", "GIF"):
+                im.save(out, "PNG", icc_profile=profile)
+            else:
+                im.save(out, "JPEG", quality=92, icc_profile=profile)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as e:
+        raise ReverseImageError(f"photo can't be read as a picture, so it was not sent "
+                                f"({type(e).__name__})") from None
+    return out.getvalue()
 
 
 # ---- the request ------------------------------------------------------------------
@@ -234,9 +276,11 @@ def parse_response(response, retrieved_at="", blocked_domains=()):
 def reverse_image_search(image_paths, cache, blocked_domains=(), post=None, errors=None):
     """Look every photo up (one billed unit each) & return de-duplicated Candidates.
 
-    cache   the shared Cache. An answer is saved under the hash of the photo's
-            bytes; a failure is not saved, so a rerun asks again. A saved
-            answer needs no key.
+    cache   the shared Cache. An answer is saved under the hash of the photo
+            file as given, not of the cleaned copy that is sent: the copy's
+            bytes could change with the version of the imaging library. A
+            failure is not saved, so a rerun asks again. A saved answer
+            needs no key.
     post    `post(url, headers, body) -> (status, bytes)`; tests pass a fake
     errors  optional list; a photo that failed adds a message & is skipped
     """
@@ -244,17 +288,18 @@ def reverse_image_search(image_paths, cache, blocked_domains=(), post=None, erro
     for path in image_paths:
         with open(path, "rb") as f:
             data = f.read()
-        if len(data) > MAX_IMAGE_BYTES:
-            if errors is not None:
-                errors.append(f"reverse image search: photo is {len(data) / 1e6:.1f} MB, over "
-                              f"the {MAX_IMAGE_BYTES / 1e6:.1f} MB limit")
-            continue
         digest = hashlib.sha256(data).hexdigest()
         inputs = {"image_sha256": digest, "feature": "WEB_DETECTION", "max_results": MAX_RESULTS}
+
+        def ask():  # runs at once, & only if there is no saved answer
+            clean = clean_photo(data)
+            if len(clean) > MAX_IMAGE_BYTES:
+                raise ReverseImageError(f"photo is {len(clean) / 1e6:.1f} MB, over the "
+                                        f"{MAX_IMAGE_BYTES / 1e6:.1f} MB limit")
+            return _ask_google(clean, digest, cache.root, post or http_post)
+
         try:
-            record, _hit = cache.call(
-                STEP, SERVICE, inputs, inputs,
-                lambda: _ask_google(data, digest, cache.root, post or http_post))
+            record, _hit = cache.call(STEP, SERVICE, inputs, inputs, ask)
         except ReverseImageError as e:
             if errors is not None:
                 errors.append(f"reverse image search: {e}")
