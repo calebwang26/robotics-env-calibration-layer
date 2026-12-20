@@ -8,6 +8,7 @@ dependencies = [
     "numpy>=1.26",
     "torch>=2.4",
     "cma>=3.3",
+    "anthropic>=2.23.0",
 ]
 
 [tool.uv]
