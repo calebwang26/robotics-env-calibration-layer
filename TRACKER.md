@@ -39,8 +39,8 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B1 | Data: ABO listings loader. 31,493 usable training products (weight & all three dimensions), ABO-500 benchmark objects excluded. No hand-weighed objects (owner's decision) | done | coding agent | [#5](https://github.com/calebwang26/robotics-env-calibration-layer/pull/5) |
 | B2 | Object describer (reads brand & product text off photos) | done | coding agent 3 | [#7](https://github.com/calebwang26/robotics-env-calibration-layer/pull/7) |
 | B3 | Web search with on-disk cache & a usage ledger; about 3 cents per object. No reverse image search | done | coding agent 3 | [#7](https://github.com/calebwang26/robotics-env-calibration-layer/pull/7) |
-| B4 | Match checker | in progress | coding agent 4 | |
-| B5 | Spec extractor | in progress | coding agent 4 | |
+| B4 | Match checker (dimension & brand agreement; exact, near or none). Thresholds are uncalibrated first guesses | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
+| B5 | Spec extractor: a value is kept only if its quote is on the page; item & shipping weight kept apart. Correct on 12 of 12 live pages in a sanity check | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
 | B6 | Material table: 50 materials, 39 with a sourced friction range & 41 with density ([#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), done). Still open: split static & kinetic friction (coding agent 2); turn search results into estimates (coding agent 4) | in progress | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6) |
 | B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent 1 | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
@@ -48,6 +48,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals: first slice (verify answer keys such as Real-IKEA, extract joint type, axis & limits from product pages & manuals, test on about 5 products) | in progress | coding agent 3 | |
 | B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
+| B13 | Join the search layer end to end (describe, search, extract, match, estimate) behind the shared cache & run it on about 10 well-documented products | in progress | coding agent 4 | |
 
 ## Part C: joining the two & showing the payoff
 
@@ -92,6 +93,9 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - ABO is mostly Amazon's own brands (AmazonBasics, Stone & Beam, Rivet, 365), so it is a poor test set for search: with Amazon blocked there is often no other page. A mirror site (desertcart) leaked the Amazon listing past the block.
 - Search: model-written snippets are hints only; fetched page text is capped at about 5,000 tokens, so specs low on a page can be cut; some sites refuse fetches.
 
+- Extractor & matcher: no rule yet for product variants or with/without-battery weights (the same page gave 476 g & 557 g on different runs); "exact" needs both sets of dimensions; all match thresholds & uncertainty values are first guesses that need calibrating against truth.
+- The estimate format has no note field, so notes ride in `reference` as `URL | note`; worth a small format change later.
+
 ## Waiting on the owner
 
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
@@ -117,8 +121,9 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.18 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 & up to $4 for coding agent 3 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.21 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 & up to $4 for coding agent 3 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
 | 2026-12-19 | B2 & B3 development & a 5-product smoke test (17 requests, 11 web searches) | up to $3 | about $0.18 (ledger estimate) |
+| 2026-12-19 | B4 & B5 development & a 12-page extraction check (two runs) | up to $3 | about $0.033 |
