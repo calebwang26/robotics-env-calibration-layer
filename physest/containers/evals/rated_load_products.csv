@@ -1,0 +1,17 @@
+id,category,maker,url,chosen_by
+shelf_ikea_kallax,shelf,IKEA,https://www.ikea.com/us/en/p/kallax-shelf-unit-brown-walnut-effect-90653326/,first product listed in the maker's shelf-units category
+shelf_seville_4tier,shelf,Seville Classics,https://sevilleclassics.com/products/4-tier-steel-wire-shelving-chrome-36-w-x-14-d-x-56-5h,first catalogue title containing "Shelving" that is not a spare part
+shelf_hcd_hanging,shelf,Honey-Can-Do,https://www.honeycando.com/products/10-tier-hanging-closet-organizer-black,first catalogue title containing "Shelf"
+shelf_hcd_accent,shelf,Honey-Can-Do,https://www.honeycando.com/products/2-tier-metal-wall-shelf-black,second catalogue title containing "Shelf"
+hook_ikea_hovolm,hook,IKEA,https://www.ikea.com/us/en/p/hoevolm-rack-with-6-knobs-oak-10500059/,first product listed in the maker's hooks & hangers category
+hook_ikea_klyket,hook,IKEA,https://www.ikea.com/us/en/p/klyket-folding-hook-aluminum-beige-50503598/,second product listed in the maker's hooks & hangers category
+hook_ikea_jordmanen,hook,IKEA,https://www.ikea.com/us/en/p/jordmanen-hook-dark-gray-green-30579023/,third product listed in the maker's hooks & hangers category
+stool_cosco_1step,step stool,Cosco,https://www.coscoproducts.com/products/1-step-non-folding-steel-step-stool,first catalogue title containing "Step Stool"
+stool_cosco_3step,step stool,Cosco,https://www.coscoproducts.com/products/3-step-all-steel-connection-step-stool-w-larger-steps-tray,second catalogue title containing "Step Stool"
+stool_ikea_bekvam,step stool,IKEA,https://www.ikea.com/us/en/p/bekvaem-step-stool-rubberwood-50611022/,first product listed in the maker's step-stools category
+cart_seville_10drawer,cart,Seville Classics,https://sevilleclassics.com/products/10-drawer-organizer-cart,first catalogue title containing "Cart"
+cart_hcd_15drawer,cart,Honey-Can-Do,https://www.honeycando.com/products/15-drawer-metal-rolling-storage-cart-white-1,first catalogue title containing "Cart"
+cart_hcd_4tier,cart,Honey-Can-Do,https://www.honeycando.com/products/4-tier-metal-rolling-cart-with-trays-black,first catalogue title containing "Hook" (a cart with hooks)
+bin_iris_1qt,storage bin,IRIS USA,https://www.irisusainc.com/products/1-qt-plastic-storage-bins-with-lids-2-pack,first catalogue title containing "Storage"
+bin_hcd_large,storage bin,Honey-Can-Do,https://www.honeycando.com/products/large-storage-bin-with-handles-black,first catalogue title containing "Bin"
+bin_ikea_drona,storage bin,IKEA,https://www.ikea.com/us/en/p/droena-box-plum-blossom-80640202/,first product listed in the maker's storage-boxes category

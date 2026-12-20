@@ -70,3 +70,14 @@ It is **a prediction, not a measurement**: the output of the authors' own networ
 ## The household test set is elsewhere
 
 The paper's second test set ("423 images of 56 household objects", "manually weighed on an appropriate scale and their dimensions were measured", section 3.2) is not in this archive. Its photos are in the authors' public GitHub repository under `test_set_images/` & its weights & sizes are in a Google Sheet linked from that repository's README. Neither states a licence.
+
+## Models trained on it (B20, part 2)
+
+`physest/estimator/embed_image2mass.py` embeds the photos (read from the zip in memory; no photo is written to disk) & `physest/estimator/run_image2mass.py` trains two bundles of heads:
+
+| Folder (git-ignored) | Trained on |
+|---|---|
+| `checkpoints/physest_estimator_image2mass/` | image2mass only |
+| `checkpoints/physest_estimator_abo_image2mass/` | ABO + image2mass |
+
+Both, & the cached embeddings under `data/image2mass/embeddings/`, are derived from image2mass & so are **non-commercial research only & never committed or uploaded**. The restriction is written into each saved head's `info` & into the familiarity file. The default bundle (`checkpoints/physest_estimator/`, ABO only, CC BY 4.0 data) is unaffected & is still what `predict.py` loads.

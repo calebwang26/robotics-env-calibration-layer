@@ -47,6 +47,7 @@ SOURCES = {
     "similar_material": "derived from sourced values of similar materials, not measured for this one",
     "calibration": "calibrated by pushing (Part A)",
     "measured": "measured by hand, e.g. on a kitchen scale",
+    "geometry": "computed from the scanned shape, assuming uniform density",
     "default": "a fallback value with no evidence behind it",
 }
 
@@ -74,6 +75,7 @@ KNOWN_UNITS = {
     "mass_empty": "kg",               # a container's mass with nothing in it
     "capacity": "m^3",                # a container's internal volume
     "fill_fraction": "dimensionless", # how full a container is, 0 to 1
+    "poissons_ratio": "dimensionless", # sideways bulge per unit of squeeze, about 0 to 0.5
 }
 
 

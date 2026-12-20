@@ -1003,6 +1003,157 @@ Physics 101's 651 kg/m3 is mass over the object's true volume, not its box, so i
 
 **Not checked.** Which 924 of the 1,435 test records the paper used. Whether weights include packaging (not determinable from the data). Near-duplicate overlap (part 2). Label noise rate: the paper itself shows a "nine-inch alarm clock" listed at 0.07 lb.
 
+### B20, part 2: does training on image2mass fix the estimator outside ABO? (2026-12-20)
+
+**Question.** B17: outside the ABO catalogue the estimator could not tell dense objects from light ones, & was no better than guessing one mass for everything. Does adding image2mass's 150,000 small-object listings to the training data fix that? What is the honest error for an unfamiliar tabletop object now?
+
+**Short answer: partly.** With a measured size, the new heads are clearly better on every outside test & now beat the fixed-density yardstick everywhere (typical error about 1.5–1.8x on ordinary household objects, about 2.4x on Physics 101). Without a size they are better but still at about the level of a constant guess on phone photos. The density problem itself is **not** fixed: the new heads are better centred, but still give foam & steel nearly the same density.
+
+**Licence.** The two new bundles are trained on image2mass, which is for non-commercial research only. They are in git-ignored checkpoint folders, are not committed or uploaded, & **carry the non-commercial restriction** (it is also written into each saved head's info). The default bundle that `predict.py` loads is unchanged (ABO only).
+
+**Setup.** `uv run python -m physest.estimator.embed_image2mass --zip <archive>` (149,914 photos through the frozen SigLIP 2 encoder, 41 minutes on the laptop GPU, read from the zip in memory), then `uv run python -m physest.estimator.run_image2mass`. Three bundles (a bundle = a head given the size + a head not given it + the familiarity check built from that bundle's own training photos):
+
+| Bundle | Training data | Validation ALDE, with size / photo only | Familiarity thresholds (decline / full trust) |
+|---|---|---|---|
+| ABO (B15/B17) | 28,872 ABO products | 0.524 / (see B15) | 0.706 / 0.782 |
+| image2mass | 128,958 image2mass products | 0.409 / 0.557 | 0.683 / 0.749 |
+| ABO + image2mass | both | 0.430 / 0.549 | 0.685 / 0.754 |
+
+Same head, same settings as B15's "image + dims" & "image only", one seed (differences of about 0.02 ALDE are noise). image2mass was split into families by photo similarity (>= 0.95; 120,612 families for 143,149 products) so validation products have no near-copy in training. Before training, every image2mass photo with similarity >= 0.9 to any test photo was removed: 5,330 photos (5,129 of them look-alikes of image2mass's own test folder, 200 of the household set, 9 of VisPhysQuant & Physics 101, none of HILO).
+
+**Look-alikes found with embeddings** (PR 1 could only check exact copies): 87 of 31,480 ABO products have an image2mass photo at >= 0.95 & 2,189 at >= 0.9; of the ABO-500 test split's 100 objects, 1 & 12. So the two Amazon sets overlap by a few percent at most. For ABO-500 nothing was removed (B15's "standard" protocol, kept so the numbers compare).
+
+**Test sets.** All held out; none was used to fit or choose anything.
+
+| Set | Objects | Size given to the head | What it is |
+|---|---|---|---|
+| Physics 101 | 101 | a cube of the measured volume | bare objects incl. foam & metal; tiny catalogue photos |
+| VisPhysQuant | 221 | none available | weighed objects, one phone frame each |
+| HILO (new) | 237 with a photo, of 253 | real bounding box | bare household objects, **all coated matte white for scanning**; each photo is a crop from a scene of ten objects |
+| image2mass household set (new) | 56 objects, 423 photos | hand-measured L, W, H | weighed by the paper's authors; photos on white, like shop photos |
+| image2mass test folder | 1,435 | listed | held-out listings (not the paper's 924) |
+| ABO-500 test split | 100 | listed | the B7/B15 benchmark |
+
+**The table that matters: ALDE (share of truths inside the 68% / 95% band), heads as trained.** ALDE is the mean absolute error in ln(mass): 0.4 is a typical factor of 1.5, 0.7 a factor of 2, 1.1 a factor of 3. The yardsticks need the answers: one mass for every object (the set's median), & one density for every object times its box.
+
+Photo + size:
+
+| Test set | Constant mass | Constant density | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|---|---|
+| Physics 101, full photo | 1.128 | 1.123 | 1.232 (55% / 85%) | 0.925 (56% / 81%) | **0.918** (56% / 83%) |
+| Physics 101, object crop | 1.128 | 1.123 | 1.410 (47% / 82%) | 0.928 (55% / 79%) | **0.872** (59% / 83%) |
+| HILO, 237 | 0.791 | 0.681 | 0.683 (69% / 89%) | 0.611 (67% / 91%) | **0.592** (68% / 91%) |
+| HILO, no multi-pack rows, 213 | 0.776 | 0.668 | 0.667 (69% / 90%) | 0.595 (67% / 92%) | **0.578** (68% / 91%) |
+| Household set, 423 photos | 0.729 | 0.965 | 0.517 (76% / 100%) | 0.409 (82% / 98%) | **0.388** (86% / 99%) |
+| image2mass test folder | 1.094 | 0.829 | 0.550 (72% / 96%) | **0.391** (73% / 95%) | 0.393 (74% / 95%) |
+| ABO-500 test split | 1.473 | 1.291 | 0.394 (81% / 99%) | 0.715 (39% / 59%) | **0.373** (71% / 96%) |
+
+Photo only:
+
+| Test set | Constant mass | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|---|
+| Physics 101, full photo | 1.128 | 2.519 (14% / 42%) | **1.547** (54% / 85%) | 1.609 (48% / 81%) |
+| Physics 101, object crop | 1.128 | 2.666 (19% / 53%) | 1.701 (47% / 78%) | **1.624** (51% / 85%) |
+| VisPhysQuant, full frame | 1.205 | 1.835 (52% / 77%) | **1.233** (58% / 80%) | 1.396 (51% / 79%) |
+| VisPhysQuant, centre 60% | 1.205 | 1.406 (57% / 82%) | **1.052** (62% / 86%) | 1.260 (53% / 83%) |
+| HILO, 237 | 0.791 | 0.864 (76% / 93%) | **0.719** (78% / 96%) | 0.826 (71% / 94%) |
+| Household set, 423 photos | 0.729 | 0.751 (75% / 95%) | **0.525** (83% / 99%) | 0.613 (79% / 96%) |
+| image2mass test folder | 1.094 | 0.770 (67% / 93%) | **0.537** (73% / 95%) | 0.539 (73% / 96%) |
+| ABO-500 test split | 1.473 | 0.524 (72% / 90%) | 1.426 (33% / 48%) | **0.399** (79% / 95%) |
+
+**The same, after the familiarity check** (what `predict()` would return with each bundle; last pair = share declined / widened):
+
+| Test set, photo + size | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|
+| Physics 101, full photo | 1.367 (80% / 93%; 78% / 21%) | 1.002 (63% / 85%; 17% / 24%) | 0.988 (64% / 86%; 17% / 25%) |
+| Physics 101, object crop | 1.200 (81% / 93%; 54% / 42%) | 0.954 (58% / 80%; 4% / 18%) | 0.904 (65% / 83%; 4% / 19%) |
+| HILO, 237 | 0.680 (89% / 99%; 44% / 51%) | 0.662 (73% / 95%; 3% / 37%) | 0.645 (73% / 95%; 4% / 37%) |
+| Household set | 0.621 (88% / 100%; 26% / 38%) | 0.440 (82% / 98%; 2% / 3%) | 0.420 (85% / 99%; 2% / 3%) |
+| image2mass test folder | 0.694 (87% / 99%; 42% / 32%) | 0.403 (74% / 95%; 1% / 4%) | 0.404 (75% / 96%; 1% / 5%) |
+| ABO-500 test split | 0.453 (81% / 100%; 1% / 6%) | 0.710 (51% / 71%; 5% / 15%) | 0.374 (72% / 96%; 0% / 1%) |
+
+| Test set, photo only | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|
+| Physics 101, full photo | 2.173 (64% / 93%) | 1.727 (58% / 88%) | 1.770 (55% / 87%) |
+| Physics 101, object crop | 2.280 (63% / 88%) | 1.767 (50% / 80%) | 1.696 (54% / 89%) |
+| VisPhysQuant, full frame | 1.355 (79% / 97%) | 1.240 (65% / 86%) | 1.364 (62% / 86%) |
+| VisPhysQuant, centre 60% | 1.300 (80% / 95%) | 1.093 (66% / 88%) | 1.277 (58% / 86%) |
+| HILO, 237 | 0.820 (95% / 100%) | 0.710 (86% / 97%) | 0.783 (80% / 97%) |
+| Household set | 0.683 (89% / 99%) | 0.513 (84% / 99%) | 0.598 (81% / 96%) |
+| image2mass test folder | 1.037 (83% / 98%) | 0.549 (74% / 95%) | 0.546 (75% / 96%) |
+| ABO-500 test split | 0.565 (73% / 95%) | 1.646 (34% / 55%) | 0.423 (79% / 95%) |
+
+**What the tables say.**
+
+1. **With a size, image2mass helps everywhere outside ABO**, & the combined bundle is best or tied on every set. Physics 101: 1.23 to 0.92 (object crop 1.41 to 0.87), now under the fixed-density yardstick (1.12) for the first time. HILO: 0.68 to 0.59 (yardstick 0.68). Household set: 0.52 to 0.39 (yardsticks 0.73 & 0.97).
+2. **Nothing was lost on ABO.** The combined bundle is slightly better on ABO-500 with size (0.394 to 0.373) & much better photo-only (0.524 to 0.399). The image2mass-only bundle is poor on ABO-500 (0.715; photo-only 1.43, guessing 3.5x too light): it has never seen anything over 6.35 kg, & ABO-500 is mostly furniture.
+3. **Without a size it is better but still not good outside shop-style photos.** Physics 101 photo-only fell from 2.5 to 1.5–1.7, still worse than the constant guess (1.13). VisPhysQuant fell from 1.84 to 1.23 (full frame) & from 1.41 to 1.05 (centre crop): only the image2mass-only head on the centre crop beats the constant guess (1.21), & not by much. Photo-only, image2mass alone beats the combined bundle on every outside set (ABO's furniture pulls small-object guesses up).
+4. **The household set is the friendliest test, & the result there is in the range of the paper's.** The paper reports 0.465 for its best single-photo model on these photos, 0.459 for the median person & 0.323 for the median of four people's guesses (we recompute 0.328 from their sheet; single people 0.45 to 0.50). Ours: 0.39 to 0.41. Caveats: one seed; 134 of the 423 photos had an image2mass look-alike (removed from training, but it shows these objects are the kind of thing the training data is full of); photos are on white like shop photos.
+5. **HILO is a shape-only test.** Its objects are painted white, so no head can see material. The gain there (0.68 to 0.59) is from shape & size alone, & the fixed-density yardstick (0.68) is close behind.
+6. **The familiarity check does less with the new bundles, & honesty outside suffers a little.** Far fewer outside photos count as unfamiliar now (Physics 101 object crops: 54% declined with the ABO bundle, 4% with the new ones), because image2mass photos look more like them. But the head is still overconfident on Physics 101: 56–59% / 81–83% of truths inside the bands as trained, 58–65% / 80–86% after the check, against 80–81% / 93% for the ABO bundle with the check. On HILO & the household set the bands are honest (67–86% / 91–99%). So: more accurate, but the 95% band on odd-density objects is too narrow again. Not fixed here (it would mean changing the decline rule, which was accepted as-is in B17).
+
+**Does it tell foam from steel? No.** Predicted against true ln(density), with-size head: correlation / slope (slope 1 = follows the truth, 0 = one density for everything).
+
+| Test set | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|
+| Physics 101, full photo | 0.55 / 0.24 | 0.59 / 0.21 | 0.64 / 0.23 |
+| Physics 101, object crop | 0.51 / 0.25 | 0.59 / 0.21 | 0.66 / 0.27 |
+| HILO, 237 | 0.57 / 0.43 | 0.60 / 0.39 | 0.61 / 0.34 |
+| Household set | 0.85 / 0.77 | 0.92 / 0.74 | 0.94 / 0.75 |
+| image2mass test folder | 0.74 / 0.66 | 0.86 / 0.72 | 0.85 / 0.71 |
+| ABO-500 test split | 0.96 / 0.85 | 0.87 / 0.70 | 0.97 / 0.88 |
+
+Physics 101 by material, median density in kg/m3 (object crops):
+
+| Material | Objects | True | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|---|---|
+| foam | 7 | 6 | 851 | 542 | 511 |
+| cardboard | 9 | 70 | 745 | 259 | 239 |
+| plastic ring | 5 | 154 | 500 | 419 | 355 |
+| plastic doll | 6 | 243 | 927 | 463 | 587 |
+| hollow rubber | 10 | 365 | 535 | 464 | 472 |
+| hollow wood | 7 | 529 | 3,780 | 1,301 | 1,284 |
+| plastic toy | 4 | 618 | 1,517 | 1,099 | 1,039 |
+| wooden block | 10 | 684 | 2,011 | 425 | 638 |
+| wooden pole | 7 | 731 | 1,807 | 662 | 808 |
+| plastic block | 12 | 863 | 1,882 | 705 | 621 |
+| porcelain | 4 | 1,060 | 1,967 | 1,003 | 987 |
+| rubber | 5 | 1,231 | 2,030 | 1,039 | 1,149 |
+| dough | 4 | 1,380 | 1,604 | 997 | 1,190 |
+| metal coin | 4 | 5,833 | 12,946 | 1,885 | 3,711 |
+| metal pole | 7 | 7,763 | 1,474 | 1,299 | 1,240 |
+
+The ABO head's guesses were about 2x too dense across the board; the new heads are centred correctly for the middle of the range (wood, plastic, porcelain, rubber within about 1.5x). That is where the accuracy gain comes from. But the range of answers is still squeezed: true densities run from 6 to 7,763 (1,300x), the new heads' from about 240 to 3,700 (15x). Foam still comes out at about 500 (true 6) & a steel pole at about 1,250 (true 7,763), i.e. nearly the same. The slope on Physics 101 did not move (0.25 to 0.21–0.27). This fits what PR 1 found in the data: image2mass has nothing under 10 or over 2,500 kg/m3, & its weights are listing values, so it cannot teach the extremes.
+
+**Separate experiment: a small correction fitted on bare objects (not part of the held-out numbers above).** The dataset survey suggested fitting a density correction on a pool of bare objects. Pool: HILO 181 (without the 40 YCB look-alikes by name & the 25 multi-pack rows), household 56 (one photo each), Physics 101 101. Base: the combined bundle's with-size head. Each correction was tested with one whole dataset left out, & with 5 folds by object.
+
+| Method (ALDE; 68% / 95% band) | Test: HILO (fit on other two) | Test: household | Test: Physics 101 | 5 folds by object, pooled |
+|---|---|---|---|---|
+| constant density of the fitting objects | 1.077 | 1.012 | 1.465 | 0.969 |
+| head as it is | 0.614 (65% / 91%) | **0.387** (84% / 98%) | 0.872 (59% / 83%) | 0.653 (66% / 90%) |
+| head + one fitted shift | **0.549** (87% / 99%) | 0.447 (89% / 100%) | **0.849** (65% / 83%) | 0.621 (81% / 95%) |
+| head + a fitted straight line | 0.556 (87% / 100%) | 0.451 (88% / 100%) | 0.883 (56% / 81%) | 0.610 (79% / 96%) |
+| head, fine-tuned | 0.593 (36% / 62%) | 0.394 (59% / 82%) | 0.895 (18% / 41%) | **0.437** (49% / 78%) |
+| new linear head on the embeddings | 1.152 | 0.948 | 1.227 | 0.660 (69% / 95%) |
+
+- **Nothing fitted on the pool transfers reliably to a dataset it has not seen.** One fitted shift helps HILO (0.61 to 0.55) & Physics 101 (0.87 to 0.85) but hurts the household set (0.39 to 0.45). The three sets disagree about the shift because "size" means three different things in them (scan bounding box, hand-measured L x W x H, a cube of the true volume).
+- **Fine-tuning looks good only when it has seen the same dataset** (0.65 to 0.44 by object, pooled) & does nothing with a dataset left out (0.59 / 0.39 / 0.90), while wrecking the bands (18–59% inside the 68% band). This is B17's finding again: in-domain data helps look-alikes, not new kinds of object.
+- What a fitted shift does reliably is widen the bands to honest (81–89% / 95–100% in three of four columns). A few hundred bare objects are enough to calibrate, not to teach density. **Recommendation: do not ship a pooled correction;** keep these sets as tests.
+
+**HILO notes.** Loader `physest/datasets/hilo.py` (CC BY 4.0; views cut by range requests, about 0.17 GB transferred of the 3 GB budget). (1) Every object is coated white, as above. (2) There is no single-object photo: each view is the object's box, projected from its 3D model & pose into the cleanest scene photo (median crop about 230 x 245 px; 234 of 237 crops are fully in frame with under 30% of their box overlapped by a neighbour's). 16 objects are in no scene. (3) The "(Npk)" rows look like per-item masses (a 10.75 oz soup can at 351 g, a ceramic mug at 358 g), but the table does not say; excluding them changes ALDE by 0.01 to 0.04. (4) How mass was measured is not stated.
+
+**Blunt verdict.**
+
+- Does image2mass fix the density problem? **Partly: it fixes the centre, not the spread.** Guesses are no longer 2x too dense, so everyday objects of ordinary density come out much better. Light-for-size & heavy-for-size objects (foam, hollow things, solid metal) are still pulled to the middle.
+- Honest error for an unfamiliar tabletop object now, best bundle:
+  - **photo + measured size:** typically 1.5–1.8x off for ordinary household objects (ALDE 0.39 on the household set, 0.59 on white-painted HILO), about 2.4x off when unusual materials are in the mix (0.87–0.92 on Physics 101, where foam is 80x & steel 6x off). The 68% band is honest on household objects & too narrow for unusual materials.
+  - **photo only:** about 1.7–2x off on clean, shop-like photos of single objects (0.53–0.72), about 3–4x off on phone photos of real scenes (1.05–1.4, about what guessing one mass gives), 5x off on Physics 101.
+- For a robot that must not be surprised by a steel block or a foam block, the estimator still needs either a measured mass, a material label from somewhere else, or an interaction (a push); a photo & a size are not enough.
+
+**Decision needed (not taken here).** Whether to make "ABO + image2mass" the bundle `predict.py` loads by default. It is better on every test with a size, but it is non-commercial-only & its 95% band is less honest on unusual materials. The default is unchanged in this PR.
+
+**Not tested.** More than one seed. A head trained with a density-range prior or a material input. The paper's exact 924-item test set & its 8-rotation test-time averaging. HILO's other viewpoints (only one view per object was fetched). The 16 HILO objects without a scene photo.
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
@@ -1769,6 +1920,547 @@ uv run --locked python -m physest.materials.restitution     # the table's own nu
 uv run --locked python -m scenes.restitution                # every simulator table
 uv run --locked python -m eval.answer_keys.restitution      # the held-out report
 ```
+### B26: what is inside a container, & rated load limits (2026-12-20)
+
+**Question.** A soup can's label says 305 g; the can on the table weighs 349 g. The search chain answers with the label (B9 part 2: 10 of its 14 misses were "net weight, not the whole thing"). How much of the gap can plain code close from documentation alone, with an honest uncertainty? & can a product page tell us how much a shelf or a step stool is rated to carry?
+
+**What was built** (`physest/containers/`, see its README). (1) A container model: any subset of empty mass, capacity, net contents, contents density, fill & gross mass gives the rest, each with a std, plus the height of the center of mass as an upright container fills. (2) A table of 38 contents densities, every value quoted from a page that was opened. (3) A packaging allowance: the mass of the empty package as a power law of the net contents, one line per kind of package, fitted on half of the 17,352 products in Open Food Facts whose packaging parts a volunteer weighed. (4) A reader that takes a page's text & returns net contents, pack count, capacity, empty weight & rated loads, each kept only if its quote is on the page & the number parses from the quote.
+
+**Rules.** The protocol (five sets, what is predicted, the baseline, what is reported) is in the package README & was committed before any score existed: Sets 1 to 3 with the model (PR #36), Sets 4 & 5 with the reader (PR #41). My own readings of pages were committed before the reader ran on those pages (rated loads in PR #41; the 20 product pages in commit `1bdeb72`). Each set was run once. Nothing was tuned afterwards. Baseline everywhere: the net contents alone.
+
+#### Set 1: Open Food Facts, the half not used for fitting
+
+Truth here is the printed net plus the weighed empty packaging, so this tests the allowance, not the label. 8,653 held-out products; 4,997 pass the fixed usable rule; 310 of those are labelled in millilitres with no mapped contents & are left out of the gross-mass scores.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| kind of package known | 4,687 | 2.0% | 4.7% | 75% | 89% | 74% | 89% | 5.9% | 11.4% | 45% | 35% |
+| kind of package withheld | 4,687 | 3.7% | 8.9% | 62% | 78% | 77% | 85% | 5.9% | 11.4% | 45% | 69% |
+
+With the kind of package known the median error falls from 5.9% to 2.0% & the share within 5% rises from 45% to 75%. The stated std is honest on this set: 74% of true values inside 1 std & 89% inside 2 (the fit half had 73% & 90%). The typical std is 3.8% of the gross mass (8.8% with the kind withheld). The median signed error is +0.08%: no lean.
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 1,738 | 0.9% | 2.7% | 89% | 95% | 73% | 88% | 2.6% | 4.4% | 78% | 42% |
+| tray_pack | 681 | 2.8% | 4.5% | 75% | 91% | 76% | 90% | 8.3% | 10.0% | 20% | 36% |
+| plastic_pot | 435 | 2.4% | 3.9% | 82% | 94% | 74% | 91% | 6.2% | 8.1% | 34% | 41% |
+| glass_jar | 342 | 4.1% | 7.2% | 55% | 78% | 66% | 90% | 40.5% | 41.4% | 0% | 10% |
+| carton_box | 316 | 4.6% | 7.9% | 53% | 77% | 74% | 91% | 12.2% | 15.5% | 10% | 41% |
+| other | 277 | 4.6% | 9.9% | 54% | 77% | 78% | 86% | 6.3% | 12.7% | 42% | 62% |
+| food_can | 210 | 3.5% | 6.3% | 60% | 79% | 70% | 89% | 14.3% | 17.0% | 3% | 23% |
+| paper_bag | 207 | 3.3% | 5.8% | 62% | 82% | 81% | 92% | 8.5% | 9.2% | 41% | 59% |
+| plastic_bottle | 176 | 0.7% | 3.0% | 88% | 95% | 77% | 92% | 3.4% | 6.0% | 72% | 21% |
+| glass_bottle | 145 | 7.6% | 9.6% | 36% | 72% | 78% | 92% | 37.7% | 38.0% | 1% | 19% |
+| beverage_carton | 83 | 0.5% | 2.0% | 94% | 94% | 88% | 93% | 3.6% | 5.5% | 82% | 15% |
+| drink_can | 77 | 0.8% | 2.0% | 88% | 97% | 65% | 83% | 4.2% | 5.2% | 69% | 18% |
+
+The gain is largest where the package is heavy (glass: net alone is 40% short, the model 4 to 8% off) & small where it is light (film, cartons, drink cans: net alone is already within 3 to 4%). The **shell mass by itself** is a poor estimate: 35% median error (10% for glass jars, 59% for paper bags). It works as a correction to the gross mass only because the shell is a small part of the total.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| labelled in grams | 4,243 | 2.2% | 4.8% | 75% | 89% | 73% | 89% | 6.0% | 11.1% | 44% | 37% |
+| labelled in millilitres (density from the contents table) | 444 | 1.0% | 3.6% | 78% | 92% | 82% | 93% | 4.3% | 14.3% | 57% | 18% |
+
+#### Set 2: YCB, weighed on a scale (10 objects)
+
+Net contents come only from what the B9 describe step wrote down from the photos (tier A: it read the label; tier B: it guessed the size). The kind of package is my reading of the photo.
+
+| YCB object | tier | kind of package | net read | predicted gross | measured gross | error | off by (stds) | net alone: error |
+|---|---|---|---|---|---|---|---|---|
+| Master chef can | A | food_can | 298 g | 350 ± 22 g | 414 g | -15.5% | 3.0 | -28.1% |
+| Sugar box | A | carton_box | 454 g | 499 ± 29 g | 514 g | -3.0% | 0.5 | -11.8% |
+| Tomato soup can | A | food_can | 305 g | 358 ± 22 g | 349 g | +2.5% | 0.4 | -12.7% |
+| Cracker box | B | carton_box | 595 g | 645 ± 32 g | 411 g | +57.0% | 7.3 | +44.9% |
+| Mustard bottle | B | plastic_bottle | 567 g | 596 ± 12 g | 603 g | -1.2% | 0.6 | -6.0% |
+| Tuna fish can | B | food_can | 142 g | 175 ± 14 g | 171 g | +2.1% | 0.3 | -17.1% |
+| Pudding box | B | carton_box | 111 g | 136 ± 17 g | 187 g | -27.2% | 3.1 | -40.9% |
+| Gelatin box | B | carton_box | 85 g | 108 ± 15 g | 97 g | +11.5% | 0.7 | -12.3% |
+| Potted meat can | B | food_can | 340 g | 397 ± 23 g | 370 g | +7.2% | 1.1 | -8.1% |
+| Bleach cleanser | B | plastic_bottle | 1021 g | 1056 ± 15 g | 1131 g | -6.6% | 5.1 | -9.8% |
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tier A | 3 | 3.0% | 7.0% | 67% | 67% | 67% | 67% | 12.7% | 17.5% | 0% |  |
+| Tier B | 7 | 7.2% | 16.1% | 29% | 57% | 43% | 57% | 12.3% | 19.8% | 0% |  |
+| Both tiers | 10 | 6.9% | 13.4% | 40% | 60% | 50% | 60% | 12.5% | 19.1% | 0% |  |
+
+Ten objects cannot measure a rate. What they show:
+
+- **When the size is right, it works.** Sugar box, soup can, mustard, tuna, SPAM: 1 to 7% off, against 6 to 17% for net alone.
+- **A wrong size cannot be rescued.** The cracker box was guessed as 21 oz & weighs 411 g; the pudding box as 3.9 oz & weighs 187 g. Both look like the wrong size of the right product (B9 part 2 said the same of the cracker box). The allowance adds a shell to a wrong number & reports a tight std around it. The std covers the packaging, not the chance that the size is wrong.
+- **Two real misses of the allowance.** The coffee can (15% light, 3 std): 297 g of ground coffee sits in a large can with a plastic lid, far more can than the same weight of soup needs. The cleanser bottle (7% light, 5 std): the plastic-bottle line was fitted on food & drink bottles, & a thick cleaner bottle is heavier.
+
+#### Set 3: a 1999 thesis that weighed product & packaging (United States)
+
+The only set where the truth is a weighing of the contents too. The scanned tables are damaged; the fixed self-check kept 143 products (125 sold by weight) of 257 candidate rows, so this is the readable part of the thesis, not all of it.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| sold by weight, kind of package from the description | 125 | 3.4% | 5.7% | 64% | 86% | 51% | 77% | 10.2% | 11.6% | 24% | 40% |
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 37 | 3.1% | 4.3% | 68% | 89% | 32% | 59% | 5.5% | 6.5% | 49% | 59% |
+| carton_box | 33 | 3.8% | 6.8% | 58% | 85% | 64% | 88% | 13.2% | 16.2% | 0% | 35% |
+| other | 23 | 6.3% | 8.9% | 48% | 78% | 52% | 91% | 11.0% | 13.8% | 26% | 53% |
+| food_can | 11 | 1.3% | 2.4% | 91% | 91% | 91% | 100% | 14.3% | 14.7% | 0% | 12% |
+| tray_pack | 9 | 4.5% | 4.9% | 56% | 89% | 33% | 78% | 10.1% | 8.3% | 33% | 38% |
+| plastic_pot | 4 | 1.6% | 1.7% | 100% | 100% | 100% | 100% | 6.6% | 6.4% | 25% | 5% |
+| plastic_bottle | 4 | 4.4% | 4.5% | 75% | 100% | 0% | 0% | 8.6% | 8.7% | 0% | 39% |
+| paper_bag | 2 | 1.4% | 1.4% | 100% | 100% | 50% | 50% | 2.1% | 2.1% | 100% | 66% |
+| beverage_carton | 1 | 18.3% | 18.3% | 0% | 0% | 0% | 0% | 25.6% | 25.6% | 0% | 66% |
+| glass_jar | 1 | 3.7% | 3.7% | 100% | 100% | 100% | 100% | 32.7% | 32.7% | 0% | 7% |
+
+Median error 3.4% against 10.2% for net alone, so the gain holds 27 years & an ocean away from the fit. **The std is too small here: 51% inside 1 std & 77% inside 2**, against about 73% & 90% promised. Two causes are visible. The measured contents are not the label: median 2.3% away (90th percentile 7.6%), nearly always above, & the model treats the label as exact, so it leans light (median signed error -2.4%). & film packs were lighter than the 2020s European ones the line was fitted on (32% inside 1 std). The plastic-bottle line fails again: 0 of 4 inside 2 std. I did not change the model after seeing this.
+
+#### Set 4: what product pages state (91 pages)
+
+Every page the B9 run fetched for the ten foods & two cleaners, one per URL, at least 500 characters. One call to the cheapest model per page.
+
+| field | model: pages stating it | regex only: pages stating it |
+|---|---|---|
+| net_contents | 83 (91%) | 57 (63%) |
+| pack_count | 16 (18%) | 20 (22%) |
+| package | 74 (81%) | 0 (0%) |
+| capacity | 0 (0%) | 7 (8%) |
+| empty_weight | 0 (0%) | 0 (0%) |
+| max_load | 1 (1%) | 8 (9%) |
+| one net amount settled on | 78 (86%) | 57 (63%) |
+| objects (of 12) with a net amount on at least one page | 12 of 12 | 12 of 12 |
+
+- **Net contents are nearly always there** (91% of pages; every one of the 12 objects on at least one page). On 5 pages several sizes are listed & the reader declines to pick.
+- **Empty weight & capacity are never there** for packaged goods (0 of 91). The regex reader's 7 "capacity" & 8 "rated load" hits on these grocery pages are false alarms: do not use it for those fields.
+- Against my own reading of 20 pages picked by a hash of the URL: the model reader has **net contents right on 20 of 20** & pack count on 19 of 20 (it read "pack of 3" off a list of other listings on a barcode-lookup page). The regex reader: 15 of 20 & 19 of 20. My reading is one person's, not a second measurement, & two of my answers accepted more than one value.
+- Limit: these pages were found by a search for these products. This says nothing about how often such a page is found.
+
+#### Set 5: rated load (16 products, picked before reading their pages)
+
+Shelves, hooks, step stools, carts & storage bins from six makers whose sites answer a plain request, each the first match in the maker's catalogue.
+
+| product | kind | my reading (lb) | read (lb) | chosen (lb) | agree |
+|---|---|---|---|---|---|
+| shelf_ikea_kallax | shelf | 29 | 29 | 29.0 | yes |
+| shelf_seville_4tier | shelf | 300, 330, 1200 | 300, 330, 1200 | 1200.0 | yes |
+| shelf_hcd_hanging | shelf | none | none | none | yes |
+| shelf_hcd_accent | shelf | 15, 30 | 15, 30 | 30.0 | yes |
+| hook_ikea_hovolm | hook | none | none | none | yes |
+| hook_ikea_klyket | hook | none | none | none | yes |
+| hook_ikea_jordmanen | hook | none | none | none | yes |
+| stool_cosco_1step | step stool | 225 | 225 | 225.0 | yes |
+| stool_cosco_3step | step stool | 225 | 225 | 225.0 | yes |
+| stool_ikea_bekvam | step stool | 220 | 220 | 220.0 | yes |
+| cart_seville_10drawer | cart | 3.3, 16.5 | 3.3, 16.5 | 3.3 | yes |
+| cart_hcd_15drawer | cart | none | none | none | yes |
+| cart_hcd_4tier | cart | none | none | none | yes |
+| bin_iris_1qt | storage bin | none | none | none | yes |
+| bin_hcd_large | storage bin | none | none | none | yes |
+| bin_ikea_drona | storage bin | none | none | none | yes |
+
+- **Stated on 7 of 16 pages**: 3 of 4 shelves, 3 of 3 step stools, 1 of 3 carts, 0 of 3 hooks, 0 of 3 storage bins. (The README first said 8; that was my miscount of the same file.)
+- The model reader agrees with my reading on all 16: nothing invented on the 9 pages without a rating, every rating found on the 7 with one, & the same single rating chosen. The regex reader misses the second rating on 2 pages.
+- **This is weaker evidence than it looks.** The prompt & the per-part rule were adjusted on three other pages from three of the same makers (same page templates). 16 pages from 6 makers is small. & the comparison is with my reading, not with a measurement.
+- A rating is the maker's figure with an unknown safety margin, often conditional ("on levelling feet", "evenly distributed", per shelf). It is not the load at which the product fails. No dataset of measured failure loads for such products was found.
+
+#### Verdict
+
+**Usable from documentation:**
+
+- **Gross mass of a full, unopened package** = net contents from the label or page + the allowance for its kind. Median error 2 to 3.5% (Sets 1 & 3), about a third of the error of net alone, & better than net alone for every kind of package with more than 10 products in either set. Without the kind of package: 3.7%, still better than net alone.
+- **Its std**, with a caveat: honest against Open Food Facts, too small against real weighings, where the true spread is about 1.5 times the stated std. Until an overfill term is added, treat the stated std as a lower bound.
+- **Net contents from a page's text**: stated on 9 pages in 10 & read correctly when stated.
+- **A maker's load rating**, where a page gives one (shelves & step stools mostly do): read correctly, to be stored as a rating & never as a strength.
+
+**Not usable, or not from documentation:**
+
+- **The right size.** If the label was not read & the size was guessed, everything after is confidently wrong (2 of 7 guessed YCB sizes). This is the largest error left & it is not a container problem: it needs the label read from the photo.
+- **Empty mass on its own** (35 to 40% median error) & **capacity** of packaged goods (never stated).
+- **Packages unlike groceries**: thick cleaner bottles, oversized cans. The plastic-bottle line is the one to distrust (misses in both weighed sets).
+- **Fill level of an opened container.** No dataset with measured fill & photos of household containers was found (CORSMAL has three nominal classes on 9 cups & boxes; its site is offline). A page describes the product as sold. Once opened, fill has to be measured by interaction (lifting or tilting), which is Part A's side; the model here then converts a fill to mass & center of mass, & reports "unknown fill" as a uniform spread from empty to full.
+- **Center of mass**: computed for an upright prism filling from the bottom, checked only against hand calculations. No measurement of it was found.
+- **Rated load for hooks & bins**: not on the page (0 of 6).
+
+**Not done.** The reader is not wired into the search chain. No overfill term. The allowance was fitted on food only. Liquids' gross mass was not checked against a scale (Set 3 measured them by volume). Pages in other languages & PDFs were not tried.
+
+**Spend.** 117 API requests, 887,150 input & 29,143 output tokens, all `claude-haiku-5-5`: about **$0.10** by the ledger (`data/containers/llm_cache/`), of US$3 allowed. Estimated beforehand at $0.07; pages were longer than assumed.
+
+**Reproduce.** `uv run --locked python -m physest.containers.evals.run_off` (after `fetch_off`), `.run_ycb`, `.run_thesis` (needs the thesis text, which is in copyright & not in the repository), `.run_pages --run-dir <B9 YCB run folder>`, `.run_rated_load`.
+
+### B24: recognising what the object sits on, & handing it to the friction table (2026-12-20)
+
+**The surface step names the right kind of surface nearly every time, & its friction answers land as close to the measured values as when the true surface is given. But on the measured pairs we have, knowing the true surface is itself worth little, so the gain over "surface unknown" is small & within noise.** On the 34 measured pairs with a photo: mean absolute error 0.166 with the surface unknown (today's default path), 0.144 with the surface recognised from the photo, 0.151 with the true surface given. Pair by pair the recognised answer is closer than the unknown one 14 times, farther 11 times & the same 9 times.
+
+So recognition is not the weak link. The friction table's own values are.
+
+Code: `physest/surface/` (the step; its README has the rules), `eval/surface/` (photos, scoring, runner). Reproduce with `uv run --locked python -m eval.surface.fetch`, then `uv run --locked --env-file .env python -m eval.surface.run` (paid on the first run, about $0.12; `--offline` reprints from the cache).
+
+#### What was built
+
+- `identify_surface(photos)`: one call to `claude-haiku-5-5` through `physest.search.llm` (cached, logged in the cost ledger). The reply is structured output whose material field can only be one of the material table's 55 entry names, plus the table's five surface classes (hard, fibrous, rubbery, foam, rough mineral), a confidence for each, the visible evidence, & an explicit share for "cannot tell". The reply is checked again in code: unknown names dropped, confidences clamped & rescaled.
+- `friction_with_surface(object_material, surface_estimate)`: a confidence-weighted mix of friction-table lookups, one per candidate surface. Mean & std follow the law of total variance, so the std covers each lookup's own std & the disagreement between candidates. Below 0.5 total confidence it returns the surface-unknown answer unchanged. If the object's material is not in the table, the candidate surfaces are looked up on their own.
+
+#### How this was run
+
+1. The mixture rule & the scoring protocol were committed (`fd960f3`, `physest/surface/README.md`) before any test photo was sent to the model. The scoring code was committed (`d3cf1d0`) before the run. The run was made once: 236 requests, no retries, no prompt changes.
+2. The only photos the model saw before that were 3 MINC patches outside the test selection, to check the API accepted the schema.
+3. One choice the registered text left open was fixed before the run: categories are ranked by the summed confidence of their candidates.
+4. Two friction subsets (object in the table or not) & the pair-by-pair count were added after the run. They are marked below & change no other number.
+5. **The 34 friction values are not a fresh test of the friction table.** They were used to judge it in B9 part 1 & again in B16. What is new here is the step in front of the table, so the comparison to read is "recognised" against "given".
+
+#### Photos with a known surface
+
+| Set | Photos | How the surface is pointed at | Truth | Licence, as stated at the source |
+|---|---|---|---|---|
+| IDPP real friction clips | 35: the last frame of one clip per object, surface & camera (23 of the 28 pairs have a clip) | nothing: "what is the object resting on?" | the surface's entry in `eval/answer_keys/friction_mapping.csv`; table-cloth has none | dataset card: Apache-2.0; paper: CC BY 4.0 |
+| NeRF2Physics friction points | 6 | a red circle at the labelled pixel | the same mapping file; its "table" has a class (hard) but no entry | none stated for the data (code is MIT) |
+| MINC-2500 (Bell et al., CVPR 2015) | 195: the first 15 test patches of 13 classes | a red circle at the patch centre, where the label applies | the dataset's crowd-sourced label, mapped in `eval/surface/minc_mapping.csv` | "The annotations are licensed under a Creative Commons Attribution 4.0 International License. The photos have their own licenses." (opensurfaces.cs.cornell.edu/publications/minc/) |
+
+MINC was added to widen the test: IDPP has only 6 distinct surfaces in one room. It was read row by row from the Hugging Face copy `mcimpoi/minc-2500_split_1` (card: cc-by-4.0), 3.5 MB in all. Its patches are materials in real indoor photos, not always something an object rests on (a fabric patch may be a curtain). Ten of its 23 classes were left out as not being support surfaces (foliage, food, hair, mirror, other, painted, skin, sky, wallpaper, water). New downloads for this item: 147 MB (136 MB of IDPP clips).
+
+Nothing downloaded is committed.
+
+#### Recognition
+
+"Material" is the exact table entry; "category" is that entry's category in `materials.csv` (wood, metal, fabric, ...); "class" is the kind of surface. The baseline always answers the most common truth of that set (the three most common for top-3), read off the test set itself.
+
+| Set | Level | Scored | Top-1 | Top-3 | Baseline top-1 | Baseline top-3 |
+|---|---|---|---|---|---|---|
+| IDPP | material | 29 | 15 (52%) | 25 (86%) | 10 (34%) | 23 (79%) |
+| | category | 29 | 29 (100%) | 29 (100%) | 13 (45%) | 29 (100%) |
+| | class | 29 | 29 (100%) | 29 (100%) | 23 (79%) | 29 (100%) |
+| NeRF2Physics | material | 5 | 2 | 5 | 1 | 3 |
+| | category | 5 | 5 | 5 | 2 | 4 |
+| | class | 6 | 6 | 6 | 3 | 6 |
+| MINC-2500 | material | 165 | 111 (67%) | 140 (85%) | 30 (18%) | 75 (45%) |
+| | category | 195 | 140 (72%) | 161 (83%) | 30 (15%) | 90 (46%) |
+| | class | 195 | 174 (89%) | 191 (98%) | 120 (62%) | 195 (100%) |
+
+Rough 95% ranges (Wilson): MINC class 89% is 84 to 93%; MINC material 67% is 60 to 74%; IDPP material 52% is 34 to 69%. IDPP's 29 photos show 5 surfaces, so they are far from 29 independent tests.
+
+IDPP by surface:
+
+| Surface | Truth | Photos | Material top-1 | Class top-1 | Most common answer |
+|---|---|---|---|---|---|
+| gray towel | fabric | 6 | 0 | 6 | carpet (6) |
+| red towel | fabric | 4 | 0 | 4 | cotton (4) |
+| kitchen paper | paper | 6 | 6 | 6 | paper (6) |
+| "plastic paperboard" | cardboard | 7 | 3 | 7 | paper (4) |
+| table | wood | 6 | 6 | 6 | wood (6) |
+| table-cloth | none | 6 | not scored | not scored | fabric (6) |
+
+- **The two towels are every IDPP material miss.** The gray towel was called carpet in all 6 photos: a deep-pile towel pinned flat does look like carpet, & this is a real error. The red tea towel was called cotton, which is more specific than the truth's "fabric" & may well be right; the exact-entry score counts it wrong.
+- **The table-cloth**, which the dataset's own mapping could not place (cloth, paper or plastic), was called fabric with 0.42 to 0.76 confidence. The model's notes say "non-woven cloth or disposable mat". It did not say "unknown".
+
+NeRF2Physics: brick was called concrete (brick second), the corrugated sheet was called cardboard (corrugated third), the microfibre mat terry cloth (fabric second). All six classes right.
+
+MINC-2500 by class (15 patches each):
+
+| MINC label | Truth in the table | Material top-1 | Category top-1 | Class top-1 | Most common answer |
+|---|---|---|---|---|---|
+| brick | brick | 12 | 14 | 14 | brick (12) |
+| carpet | carpet | 13 | 14 | 14 | carpet (13) |
+| ceramic | ceramic | 6 | 6 | 13 | ceramic (6) |
+| fabric | fabric | 14 | 15 | 15 | fabric (14) |
+| glass | glass | 11 | 11 | 14 | glass (11) |
+| leather | leather | 10 | 13 | 14 | leather (10) |
+| metal | (category only) | not scored | 8 | 13 | stainless steel (5) |
+| paper | paper | 9 | 10 | 11 | paper (9) |
+| plastic | (category only) | not scored | 8 | 12 | polypropylene (4) |
+| polished stone | stone | 6 | 13 | 15 | granite (6) |
+| stone | stone | 8 | 8 | 9 | stone (8) |
+| tile | ceramic | 8 | 7 | 15 | ceramic (8) |
+| wood | wood | 14 | 13 | 15 | wood (14) |
+
+Confusion by category (rows: truth; columns: top answer):
+
+| truth ↓ / answered → | ceramic | composite | fabric | glass | leather | metal | mineral | paper | plastic | stone | wood | wood panel | none | n |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ceramic (ceramic & tile) | **13** | 1 | 1 | | 1 | 1 | | | 1 | 7 | 5 | | | 30 |
+| fabric (fabric & carpet) | | | **29** | | | | | | | | 1 | | | 30 |
+| glass | | | | **11** | | 1 | | | 1 | 1 | | | 1 | 15 |
+| leather | | | 1 | | **13** | | | | | | | | 1 | 15 |
+| metal | | | 1 | 2 | 1 | **8** | | | | 1 | 2 | | | 15 |
+| mineral (brick) | | | | | | | **14** | | | 1 | | | | 15 |
+| paper | | | 1 | | | | | **10** | | | 4 | | | 15 |
+| plastic | 1 | 1 | 1 | | | | | | **8** | | 2 | | 2 | 15 |
+| stone (stone & polished stone) | 1 | | 1 | | | | 4 | | | **21** | 2 | | 1 | 30 |
+| wood | | 1 | | | | | | | | | **13** | 1 | | 15 |
+
+Confusion by surface class:
+
+| truth ↓ / answered → | fibrous | hard | rough mineral | none | n |
+|---|---|---|---|---|---|
+| fibrous | **54** | 5 | | 1 | 60 |
+| hard | 5 | **106** | 6 | 3 | 120 |
+| rough mineral | | 1 | **14** | | 15 |
+
+- **Ceramic, tile & stone are confused with each other**, which a photo often cannot settle & which the friction table mostly does not care about (all hard). Glazed tile called stone or wood (wood-look tile) is the largest block of misses.
+- **Metal & plastic have no generic entry in the table**, so the model has to pick a specific alloy or polymer. It got the category right in 8 of 15 for each.
+- **Rough stone was called concrete or brick 4 times**, which moves it from hard to rough mineral. The table files all stone as hard; for a rough outdoor stone the model's answer may be the better one.
+- 5 of 195 patches were answered "cannot tell" (2 plastic, 1 glass, 1 leather, 1 stone that showed snow). On IDPP & NeRF2Physics the model never answered "unknown", including for the table-cloth where that was arguably the right answer.
+- **Stated confidence is too low rather than too high** on MINC: when the top material's confidence was 0.7 or more it was right 37 of 38 times; 0.5 to 0.7, 36 of 52; below 0.5, 38 of 72. (Counted after the run.)
+
+#### Does it help friction?
+
+Three answers for each of the 28 IDPP pairs & 6 NeRF2Physics points, all through the same function, all kinetic. "Unknown": the table's surface-unknown answer for the object's material, or its wide default when the object's material is not in the table. "Recognised": from the photo. "Given": the true surface at confidence 1. The 5 IDPP pairs with no released clip use the photo of the same surface under another object. SMDRA is left out: it has no colour photos.
+
+"Unknown" here is stricter than B16's "counter-surface unknown" group: there an unmapped object was answered by looking up the true surface, which uses the surface's identity.
+
+| Pairs | Way | n | Mean abs error | Bias | Inside 1 std | Inside 2 std |
+|---|---|---|---|---|---|---|
+| all | unknown | 34 | 0.166 | +0.077 | 24 (71%) | 32 (94%) |
+| | **recognised** | 34 | **0.144** | +0.069 | 30 (88%) | 32 (94%) |
+| | given | 34 | 0.151 | +0.075 | 25 (74%) | 33 (97%) |
+| IDPP | unknown | 28 | 0.158 | +0.119 | 20 | 27 |
+| | recognised | 28 | 0.144 | +0.096 | 25 | 27 |
+| | given | 28 | 0.149 | +0.096 | 20 | 27 |
+| IDPP, own clip only | unknown | 23 | 0.151 | +0.104 | 17 | 22 |
+| | recognised | 23 | 0.129 | +0.072 | 21 | 22 |
+| | given | 23 | 0.145 | +0.079 | 17 | 22 |
+| NeRF2Physics | unknown | 6 | 0.206 | −0.115 | 4 | 5 |
+| | recognised | 6 | 0.148 | −0.058 | 5 | 5 |
+| | given | 6 | 0.158 | −0.019 | 5 | 6 |
+| object & true surface both in the table | unknown | 13 | 0.131 | +0.049 | 10 | 12 |
+| | recognised | 13 | 0.109 | +0.010 | 12 | 12 |
+| | given | 13 | 0.107 | −0.002 | 11 | 12 |
+| object in the table (added after the run) | unknown | 16 | 0.132 | +0.064 | 12 | 15 |
+| | recognised | 16 | 0.112 | +0.028 | 15 | 15 |
+| | given | 16 | 0.113 | +0.022 | 13 | 15 |
+| object not in the table (added after the run) | unknown | 18 | 0.196 | +0.089 | 12 | 17 |
+| | recognised | 18 | 0.173 | +0.105 | 15 | 17 |
+| | given | 18 | 0.184 | +0.123 | 12 | 18 |
+
+Pair by pair, whose best guess is closer to the measured value (all 34; added after the run):
+
+| Comparison | Closer | Farther | Same (within 0.005) |
+|---|---|---|---|
+| recognised vs unknown | 14 | 11 | 9 |
+| given vs unknown | 11 | 10 | 13 |
+| recognised vs given | 11 | 13 | 10 |
+
+Read plainly:
+
+- **Recognised tracks given.** 0.144 against 0.151 overall, 0.109 against 0.107 where both materials are in the table. Recognising the surface from a photo loses nothing against being told it. That is the result this item can claim.
+- **Recognised scoring a little better than given is not skill.** A mix of several candidates sits nearer the middle than a single lookup, & on these pairs the table's single lookups are often too high, so hedging happens to help. With the true surface at confidence 1 the answer should be at least as good; here it is not, which is a statement about the table.
+- **The ceiling is low.** Given the true surface, error drops from 0.166 to 0.151 & the answer is closer for 11 pairs, farther for 10. B16's "0.107 against 0.159 when the counter-surface is known" compared the table with the blanket default on 13 pairs; against the table's own surface-unknown answer on those 13 pairs the gain is 0.131 to 0.107.
+- **Where the gain is.** The cardboard box: surface unknown gives 0.401 for every surface; with the surface, 0.20 to 0.28 on towels & paper, against 0.15 to 0.29 measured. Kitchen paper & carpet under an unmapped object also move the right way.
+- **Where it hurts.** Under an object whose material is not in the table, the surface is looked up on its own (rule R4), & the table's fabric, carpet & cardboard entries read high for light objects: disk & pencil box on the towels go from 0.38 to 0.42 to 0.54 against 0.18 to 0.33 measured. This happens with the true surface too, so it is the table's values, not the recognition.
+- **Where it cannot matter.** LEGO (ABS) has one row in the table, so its best guess is 0.140 on every surface; only the std changes. Six pairs, including LEGO on the gray towel (0.544 measured), the one case outside 2 std in all three columns.
+- **The mix's std is on the wide side.** 30 of 34 inside 1 std (a calibrated std gives about 23 of 34; the Wilson range for 30 of 34 is 73 to 95%). Inside 2 std is 32 of 34, the same as surface-unknown. The mix adds the spread between candidates to stds the table had already widened in B16.
+- **The fallback never fired.** Confidence that the surface was known was never below 0.5 on the 41 IDPP & NeRF2Physics photos, so rule R1 is untested on real photos (it is covered by unit tests).
+
+#### Verdict
+
+- **Does it recognise the surface?** The kind of surface: yes. 100% on the 35 answer-key photos that have a truth, 89% on 195 MINC patches (62% for always saying "hard"). The exact table entry: two times in three on MINC & half the time on IDPP, with the right entry in the top three about 85% of the time on both. Its misses are mostly between look-alikes the friction table treats the same.
+- **Does that make friction estimates better?** On these 34 pairs, slightly & not reliably: 0.166 to 0.144, 14 closer & 11 farther. The step delivers what a perfect recogniser would. What a perfect recogniser can deliver is limited by the table.
+- **What would raise the ceiling:** kinetic rows for light objects on cloth, paper & carpet; a second row for ABS & other plastics; & a generic "metal" & "plastic" entry so the model is not forced to pick an alloy.
+
+#### Limits
+
+- 34 friction values, 12 distinct surfaces, two labs. Differences of 0.02 in mean absolute error are not established by this.
+- The friction values have now been looked at three times (B9, B16, here).
+- IDPP's photos come from one table top with strips of material laid on it; the model sees the strip & the wooden table around it. Whether it copes with clutter, shadows or a scan's rendered view is untested.
+- MINC labels a point in a patch, not a support surface, & its photos are mostly professional interiors. The "tile → ceramic" & "stone → hard" mappings are mine; both are noted in `minc_mapping.csv`.
+- One model (`claude-haiku-5-5`), one prompt, one run. No larger model was tried & run-to-run variation was not measured.
+- `object_hint` & multi-photo requests were not scored. The step is not yet called from the search chain.
+- The equal sharing of leftover class confidence between class members, & the 0.5 fallback threshold, are judgement calls made in advance; neither was exercised much (the fallback not at all).
+
+#### Spend
+
+239 requests to `claude-haiku-5-5` (3 smoke, 236 scored): 639,932 input & 108,507 output tokens, about **$0.118** by the ledger in `data/surface_cache/`. Allowance was $3.
+
+#### What this suggests next
+
+1. Wire the step into the search chain's estimate builder (one extra call per object, about $0.0005), passing the describer's `contact_material` as the object material.
+2. Add generic "metal" & "plastic" entries & a class-level `against` to the friction table, so a class-only answer does not have to be spread over 30 entries.
+3. Find more measured object-on-surface friction; nothing here can be confirmed without it.
+
+### B22: stiffness & hardness in the material table, scored once against measured Shore hardness (2026-12-20)
+
+**What was added.** Young's modulus, Poisson's ratio & Shore A / Shore D hardness for the material table, sourced the same way as friction (`physest/materials/STIFFNESS_HARDNESS.md`): 361 stiffness rows & 81 hardness rows from 98 sources, each with the source's wording. 44 of 55 materials have a published Young's modulus of their own; 15 have a published Shore D value & 4 a Shore A value.
+
+**What was scored.** Only hardness has measured truth: NeRF2Physics' 31 durometer readings on 11 household objects (mean of 3 hand-held readings each; Shore D where Shore A read above 90). Nothing measures stiffness, so the stiffness numbers are unscored.
+
+**Order of work, so the score cannot have shaped the table.**
+
+1. Each of the 31 points was mapped to a table material from the object's photo, with a reason, before any hardness value (published or measured) had been looked at: `eval/answer_keys/hardness_mapping.csv`. 29 mapped (9 only to a category, "a plastic, kind unknown"), 2 left out (a screwdriver's cap & a tong tip: rubber or plastic, the photo does not show which).
+2. The lookup rules were written down before any published value was entered.
+3. One rule was changed after the data was entered & before scoring: the hardness default. As first written it was "the spread of the materials that have a value", which on Shore A rests on four soft materials & came out as 69 ± 7 for an unknown material. It became "the whole scale", 50 ± 25.5. This also changed the baseline, so both baselines are reported below.
+4. Table & scoring script were committed (`6ff8860`, `c2b054a`), then `uv run python -m eval.answer_keys.hardness` was run once. Nothing was changed afterwards.
+
+**Result** (error in Shore points on a 0 to 100 scale; a well-calibrated answer is inside 1 std about 68% of the time & inside 2 std about 95%):
+
+| 29 mapped points | mean abs error | bias | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| hardness table | 13.8 | +3.3 | 16/29 (55%) | 26/29 (90%) |
+| baseline: whole scale, 50 ± 25.5 | 25.5 | −22.9 | 13/29 (45%) | 29/29 (100%) |
+| baseline as first written: 69 ± 7 (A), 71 ± 12 (D) | 15.3 | −2.8 | 9/29 (31%) | 22/29 (76%) |
+
+| by scale | n | table | whole-scale baseline | first-written baseline |
+|---|---|---|---|---|
+| Shore D | 20 | 11.4 | 28.6 | 15.9 |
+| Shore A | 9 | 19.3 | 18.8 | 14.2 |
+
+| by where the answer came from | n | table error | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| published value for this material & scale | 5 | 18.7 | 2/5 | 3/5 |
+| bound (rigid things: steel, ceramic, concrete) | 10 | 10.0 | 6/10 | 9/10 |
+| family (bamboo from solid wood) | 2 | 10.8 | 1/2 | 2/2 |
+| category ("some plastic", "some rubber") | 9 | 11.7 | 6/9 | 9/9 |
+| nothing known (corrugated cardboard) | 3 | 26.9 | 1/3 | 3/3 |
+
+**Verdict, bluntly.**
+
+- **On Shore D the table helps.** Error 11.4 against 28.6 for knowing nothing, & 19 of 20 inside 2 std.
+- **On Shore A it does not.** 19.3 against 18.8: no better than "somewhere on the scale", & worse than a constant 69.
+- **Against a constant near 70 the gain is small**: 13.8 against 15.3. The measured values run from 34 to 97 with most between 60 & 95, so "about 70" is hard to beat on error; the table's advantage there is honest error bars (55% / 90% against 31% / 76%), not a much better best guess.
+- **The table is somewhat overconfident overall**: 55% inside 1 std where 68% is expected.
+
+**The misses.**
+
+- **Leather is the worst failure.** The shoe's three leather points measured 34, 67 & 82 on Shore A; the table says 82 ± 4, so one is 11 std off. The "published" values are three suppliers' charts saying "leather belt: 80" or "85", which agree with each other & so look certain. A shoe upper is not a belt. The ± 4 comes from the rule noted above (Shore A has 9 disagreement gaps, one short of the 10 needed, so a fallback of 5 points was used in place of the 14 they give). This was written down as a known weakness before scoring & left alone.
+- **The bound reads too high.** For steel, ceramic & concrete the table says 99.5; hand-held readings were 84 to 97 on steel & glazed ceramic & 76 to 91 on the concrete block. Bias about +10. The std (12) mostly covers it, but the centre should be lower: a real hand-held durometer does not read 100 on a rigid surface.
+- **A wooden handle read harder than wood.** 76 against 55 ± 12 for generic wood (likely a dense, finished hardwood).
+- **"Some plastic" is wide for a reason.** The washbasin's plastic measured 46 to 67 & the pot's handles 84 to 90; one category answer (70 ± 15) covers all nine category points within 2 std.
+- **Corrugated cardboard has no published Shore value**; it measured 75 to 79 on Shore A.
+
+**What this does & does not show.** 31 points, 11 objects, one lab, one pair of hand-held gauges; 20 of the 29 mapped points are on rigid things near the top of a durometer's range. It is a sanity check, not a benchmark. It does not test Young's modulus at all.
+
+**Registered for later, not done here** (each would be a change made after seeing these scores, so each needs fresh data to test): lower the bound's centre using measured readings on rigid surfaces; use the 9 Shore A gaps (or pool both scales) instead of the fallback; treat "an example object in a supplier's chart" as weaker evidence than a datasheet.
+
+**A labelling point for the coordinator.** NeRF2Physics' "brick" is, in its photo, a moulded concrete edging block. It is mapped to `concrete` here. The friction mapping from B16 sends the same object to `brick`; that file was not changed.
+
+**Other measured stiffness or hardness sets with real objects** (none downloaded):
+
+- GelSight Young's Modulus dataset (Burgess et al., arXiv 2406.15304; `huggingface.co/datasets/mburgjr/GelSight-YoungsModulus`): 285 objects with tactile videos & a Young's modulus label, MIT licence, an archive of about 20 GB (over the 500 MB limit, not downloaded). Its labels for soft objects are Shore readings converted to a modulus with a formula, & as far as the paper says its rigid objects take their modulus from material tables, so it would partly test this table against other tables.
+- Guo et al., arXiv 2506.19303: 35 household objects with Shore hardness from a digital durometer (PosiTector SHD) & elastic modulus from a tensile tester; no data release found.
+- Yuan et al. 2017, arXiv 1704.03955: silicone samples of known Shore hardness, not everyday objects.
+
+Reproduce: `uv run python -m physest.datasets.nerf2physics --fetch` then `uv run python -m eval.answer_keys.hardness` (prints every point).
+
+### B21: what EMMa is worth to us, from its metadata (partial download, 2026-12-20)
+
+EMMa (Standley et al., ICLR 2023) is 2.88 million Amazon listings with photos, mass, price, category & a 182-node material taxonomy. Terms, file format & record layout are in `docs/emma.md`. This section is the counts & a recommendation. Code: `eval/emma/stats.py`; mapping of the taxonomy onto our material table: `eval/emma/material_map.csv`.
+
+**Read this first: these are not counts of the whole dataset.** The 6.7 GB metadata file comes from a Stanford server that delivered 100 to 500 KB/s for half an hour & then 1 to 5 KB/s. 122 MB arrived. Because every record's position is in the index at the end of the file (which did arrive), the pieces that arrived can be read exactly, but they are three small, different places in the file:
+
+| sample | records | what it is |
+|---|---|---|
+| **front** | 14,941 (0.5%) | the first 32 MB. **Not representative** (see below); shown only to make that point |
+| **end** | 7,348 (0.3%) | the 16 MB just before the index |
+| **random** | 1,110 (0.04%) | ten 256 KB pieces at random places in the file. The only fair sample, & far too small: 10 clusters |
+
+The file is ordered by something (not by ASIN; probably by data source): the first 200,000 records are all from the Train split, & the front differs from the rest on almost every count. The random pieces & the end agree with each other & with the paper's own figures (paper: 77% with weight; random: 78%), so "end" & "random" are the best available estimate & "front" is a special block. Every percentage below should be read as roughly ±5 points; counts for individual materials are much less certain than that. To be rerun on the full file (`uv run python -m eval.emma.stats ...`, about 10 minutes).
+
+Exact results (from the complete index & splits file, no sampling) are marked **exact**.
+
+#### 1. Counts
+
+All 2,883,694 listings (**exact**) have a `mass` number, 182 material numbers & at least one image hash. That is misleading: many of those values were filled in by the authors' model, & the file marks which. Counting only values that came from a listing:
+
+| share of listings with | front | end | random | rough total (of 2.88 M) |
+|---|---|---|---|---|
+| a seller-listed mass | 99.8% | 67.9% | 77.6% | about 2.0 to 2.2 M |
+| mass filled in by the authors' model | 0.2% | 32.1% | 22.4% | about 0.65 to 0.9 M |
+| item dimensions | 29.2% | 69.0% | 64.2% | about 1.9 M |
+| package dimensions | 12.5% | 84.8% | 73.2% | |
+| listed mass + item dimensions | 29.1% | 62.0% | 59.4% | **about 1.7 M** |
+| a material label from the seller's text | 8.5% | 37.1% | 36.9% | about 1.1 M (paper: 30%) |
+| listed mass + item dimensions + seller material | 6.5% | 24.2% | 24.1% | about 0.7 M |
+| at least one image | 100% | 100% | 100% | 2.88 M; 2.3 to 2.8 images per listing (paper: 2.56; 7,389,213 images) |
+
+**EMMa does have dimensions**: `dimensions` (the item, three numbers in inches) & `package_dimensions` (the box). About 60% of listings have a listed mass & an item size, which is what our estimator needs: roughly 1.7 million, against 31,493 cleaned ABO rows.
+
+#### 2. Mass
+
+- **Units & origin.** Pounds. The paper: "Weight (Mass): 77% of our final dataset contains the product's weight"; its example listing reads "Weight 2.16 lbs". It is the listing's item-weight field, the same field ABO uses: on the 3 listings shared with ABO that had arrived, EMMa's mass equals ABO's `item_weight` to the gram. The paper also describes a package weight ("85% of our final dataset contains the package weight ... Sometimes the Package Weight listed is less than the listed Weight, which indicates an issue with one or both labels"), but **the released file has no package-weight field**.
+- **Cleaning.** The paper describes filtering listings (duplicates, missing fields) but no cleaning of the weight values themselves beyond that, & then filling the missing ones with a model. Nothing was weighed.
+- **Listed mass per band:**
+
+| band | front | end | random |
+|---|---|---|---|
+| under 10 g | 4.6% | 4.1% | 4.8% |
+| 10 to 100 g | 16.7% | 21.7% | 20.2% |
+| 100 g to 1 kg | 52.8% | 51.3% | 45.9% |
+| 1 to 10 kg | 17.1% | 18.1% | 22.5% |
+| over 10 kg | 8.8% | 4.7% | 6.6% |
+
+  Median listed mass 0.31 to 0.45 kg. About a quarter of listed masses are under 100 g: of the order of 500,000 light objects, the range where our estimator is weakest (B17). Over 90% of those at the end of the file also have an item size.
+- **Obvious junk.**
+  - **"1.0 lb" is a placeholder for many listings.** It is the most common listed mass everywhere: 13.7% of listed masses at the front, 5.4% at the end, 4.4% in the random pieces, two to five times its neighbours (2.0 lb: 2 to 3%). "0.02 lb" (9 g) is second, about 3%. There is no way to tell a true 1 lb item from a placeholder.
+  - Model-filled masses (22 to 32% outside the front) must not be used as truth; one of them reads 22,018,166,784 lb.
+  - Sizes: 2.4 to 2.7% of item sizes have three equal numbers (many are 1 x 1 x 1); 0.5 to 0.8% contain a zero.
+  - 3 to 5% of mass/size pairs give an effective density under 5 or over 11,500 kg/m3 (lighter than packing foam or denser than lead): wrong units, a pack, or a size for something else.
+  - 4.5 to 5.5% of listings are multi-packs (`quantity` over 1) outside the front; whether the mass is per item or per pack is not stated.
+
+#### 3. Materials
+
+- **How the labels were made** (paper, section 3.2): "The raw data for materials is simply a list of seller-entered strings. Sellers can put anything into the materials entry, and so it had to be heavily cleaned and processed. We developed a taxonomy of 182 material types ... We used heuristics to match seller-entered materials strings to nodes in the hierarchy when possible in order to create the final materials labels." Then "11% percent of the entries in the calibration set were manually labeled, focusing on the most difficult instances" (about 2,600 listings), & "we applied the smart-labeling process (Section 5) to 19 of the material nodes ... to refine the the labels for every object in the dataset". So: **seller text matched by string heuristics, not hand-curated & not read off the photo**; plus a classifier's output for 19 nodes (among them Metal, Plastic, Wood, Fabric, Leather); plus model-filled values for everything else. Only the first kind is counted as a label below. Nobody measured how often the seller's word matches what the photo shows; we can't either without the images.
+- **The taxonomy.** 182 nodes in a tree (Metal > Alloy > Steel > Stainless Steel > 18/8 Steel; Plastic > Thermoplastic > ABS; ...), listed in `physest/datasets/emma.py`. A listing is labelled with a node & all its ancestors; the paper counts 4.9 labels per object on average. 16 nodes had no seller label in either end sample (mostly "Other ..." leaves).
+- **Multi-material share.** Taking the most specific labels only (dropping ancestors), of the listings with seller materials: 28% name one material, 31% two, 24% three, 17% four or more (end sample; front & random within 4 points). **72% of labelled listings are multi-material**, & the label does not say which material is most of the object or which is visible.
+- **Label counts per node** (end sample, listings with seller materials, out of 7,348 listings): Metal 1,450; Plastic 1,267; Fabric 918; Synthetic Fabric 694; Thermoplastic 645; Alloy 596; Nylon 592; Steel 405; Leather 376; Electronics 287; Stainless Steel 266; Polyester 257; Wood 222; Rubber 194; Glass 192; Genuine Leather 191; Cotton 165; Aluminum 157; Faux Leather 112; Silicone 98; Polyurethane 98; Ceramic 93; PVC 92. Multiply by about 390 for a dataset-wide guess. The full per-node table is in the JSON the script writes (kept out of the repo).
+- **Mapping onto our material table** (`eval/emma/material_map.csv`, one hand-written row & reason per node): 67 nodes are one of our materials ("exact"), 41 are more specific than anything we have & are counted under our generic entry (Teak under wood, Polyester under fabric: "family"), 74 have no honest mapping (generic Metal & Plastic, gems, Electronics, Food ...).
+  - **41 of our 55 materials have at least one EMMa node.** The 14 with none: bamboo, particleboard, hardboard, borosilicate glass, granite, polystyrene, foam rubber, expanded polystyrene, corrugated cardboard, carpet, terry cloth, concrete, brick, painted metal.
+  - **How many get at least 1,000 labelled examples?** Estimated from the end sample (1 listing there stands for about 390), counting a listing when the material is among its most specific labels:
+    - **30 materials clearly yes** (10 or more in the sample, so several thousand in the dataset): fabric, stainless steel, rubber, leather, wood, cotton, aluminum, steel, glass, artificial leather, polyurethane, silicone, PVC, ceramic, brass, paper, polycarbonate, stone, ABS, acrylic, copper, nylon, polyurethane foam, polypropylene, silk, velvet, cardboard, linen, cast iron, oak;
+    - **10 uncertain** (2 to 9 in the sample, i.e. somewhere between a few hundred & a few thousand): MDF, polyethylene, walnut, pine, maple, marble, cork, laminate, plywood, beech;
+    - **PET: probably not** (1 in the sample, 0 elsewhere).
+  - Stricter, counting only listings whose **single** material is ours (the clean examples for a one-label head): about 6% of all listings, of the order of 170,000; **15 materials clearly reach 1,000** (stainless steel, cotton, wood, steel, ceramic, fabric, aluminum, silicone, glass, PVC, brass, paper, acrylic, polycarbonate, rubber) & 7 more are borderline (copper, nylon, ABS, cast iron, silk, leather, polyethylene).
+  - For comparison, ABO gave 4,150 single-material listings in total & 24 materials with 30 or more examples. EMMa is roughly 40 times that on the strict count.
+  - Cautions written into the mapping: "Acrylic" also means acrylic yarn, "Polyurethane" also PU leather & foam, "Rubber" any rubber, "Leather" (the parent node) includes faux leather & is left unmapped, "Foam" is counted as polyurethane foam because that is what our alias does.
+
+#### 4. Overlap (exact, by ASIN, from the full index)
+
+| with | shared |
+|---|---|
+| ABO, all 145,615 listings | 699 |
+| our cleaned ABO table (31,493 rows) | 463: 412 in EMMa's Train split, 22 Test, 21 Val, 8 Calibration |
+| ABO-500 (500 benchmark objects) | **13**: 5 of its train, 2 of its val, **6 of its test objects; all 6 are in EMMa's Train split** |
+| image2mass | not checkable: its records carry no ASIN or title (B20). The paper says EMMa was built partly from "the raw image2mass dataset, which has about 3 million listings" & that "listings from the image2mass Amazon test set were excluded from the training set", so heavy overlap should be assumed until an image look-alike check says otherwise (B20 part 2) |
+
+EMMa & ABO are almost disjoint by ASIN (0.5% of ABO), so EMMa is new data, not ABO again. The same product under another ASIN is not detected by this. `emma.iter_training_records` skips all 500 ABO-500 ids & everything outside EMMa's Train split; use it, not `iter_records`, for any training set.
+
+#### 5. Effective density: the same boxed-goods picture as ABO
+
+Listed mass divided by the item's bounding box, single items only:
+
+| | n | 25th | median | 75th | share under 100 kg/m3 |
+|---|---|---|---|---|---|
+| EMMa front | 4,296 | 53 | 119 | 300 | 43% |
+| EMMa end | 4,236 | 75 | 183 | 511 | 32% |
+| EMMa random | 630 | 76 | 199 | 470 | 33% |
+| EMMa, package box instead (end) | 4,461 | 63 | 131 | 283 | |
+| ABO (reported earlier in this file) | | | 142 | | |
+| Physics 101, weighed objects (reported earlier in this file) | | | 651 | | |
+
+**Yes, it shares the problem.** A median of 120 to 200 kg/m3 is ABO's regime (142), not that of bare weighed objects (651). The cause is the same: a seller's weight divided by a bounding box that is mostly air (or by a box). EMMa is somewhat denser than ABO because it is not mostly furniture, but a third of its items still come out lighter than cork. Training on EMMa will reinforce what ABO taught, not correct it; it can add small objects & material variety, not the missing "bare object" behaviour.
+
+#### 6. Recommendation
+
+**The binding limit is the server, not the laptop's disk.** All images are one 185 GB file on the same server. At its good rate (about 200 KB/s) that is 11 days; at tonight's rate it is not possible; a cloud machine got no more (about 70 KB/s). So "fetch all 185 GB to rented compute" is not a realistic plan. What is feasible is fetching chosen images one by one with byte-range requests, the way the metadata index was fetched: first the image file's index (the last few hundred MB of the file; size unknown until tried), then about 25 KB per image (185 GB / 7,389,213 images).
+
+(a) **Material-recognition head: worth doing, small.** Take listings from EMMa's Train split whose single most specific seller label maps to one of our materials, cap each material at 2,000 listings, main image only. With about 22 materials reaching the cap or close: **at most about 45,000 images, about 1.1 GB**. At 200 KB/s that is about 1.5 hours of download plus 45,000 small requests (to be spread out politely); embedding takes about 12 minutes on the laptop at the 65 images/s measured in B7. That is 10 times ABO's 3,990 labelled examples, with 15 to 22 materials at 1,000 or more instead of 24 materials at 30 or more. Expect noisy labels (seller text) & a head that is still a "listing photo" head.
+
+(b) **Mass: a targeted subset only, & with modest expectations.** Take listed-mass listings with an item size, quantity 1, mass not exactly 1.0 lb, density between 5 & 11,500 kg/m3, sampled evenly across the five mass bands: 10,000 per band = **50,000 images, about 1.25 GB**, same download time as (a), 13 minutes to embed. The point would be the light bands (under 100 g), where ABO is thin. It will not fix the bare-object failure (section 5), so it should be scored on Physics 101 & the other weighed sets before any more is fetched. The two subsets overlap & can share one fetch.
+
+**Can the provided features replace the images? No, not for a head we can use.**
+- `MTL_img_features` (4.9 GB) & `object_embedding_2048` (12.3 GB) are outputs of the authors' own network. Its weights are not released (the downloads page says "Model weights to come soon"), so the same features cannot be computed for a new photo of ours. A head trained on them could never be run on our objects.
+- They were trained multi-task on mass, materials & the rest, so a head on top of them partly reads back the labels: any accuracy measured that way is flattering.
+- They are still 4.9 to 12.3 GB from the same server (7 to 17 hours at its good rate).
+- The one honest use: a ceiling check ("how well can material be predicted from the best listing-photo features?") before spending effort on images. Not recommended ahead of subset (a), which costs less to download.
+
+What already arrived is useful without any images: titles, descriptions, listed mass, size & materials for every listing in the file are a text-to-mass & text-to-material resource (once the file completes).
+
+#### Limits
+
+- **Small, unevenly placed samples**, as stated at the top. The per-material counts in particular are from 7,348 listings scaled by 390; "clearly yes" means 10 or more in the sample.
+- The meaning of the "filled in" marks was inferred from the data, not documented: mass & price flags from the values' appearance, the material mask from its match with the paper's list of 19 smart-labelled nodes. The order of the 182 material numbers (alphabetical) was inferred the same way. If either inference is wrong, the material counts are wrong.
+- Label precision (does the seller's word match the object?) is not measured.
+- "Seller-listed mass" is still a seller's number; the 1.0 lb spike shows how much of it is habit.
+- Terms: non-commercial research & education only. Nothing from EMMa is in this repository.
 
 ## Part C
 

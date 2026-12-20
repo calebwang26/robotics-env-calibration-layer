@@ -255,3 +255,18 @@ def test_mass_bands():
         "under 10 g", "10-100 g", "100 g-1 kg", "1-10 kg", "1-10 kg", "over 10 kg", "over 10 kg"]
     with pytest.raises(emma.EmmaError):
         emma.mass_band(float("nan"))
+
+
+def test_training_records_skip_other_splits_benchmark_objects_and_filled_mass(tmp_path):
+    from physest.datasets import abo
+    benchmark_id = next(iter(abo.load_abo500()))          # a real ABO-500 id (ships with the repo)
+    path = write_fdd(tmp_path / "emma.fdd", {
+        "TRAIN00001": raw_record(mass=1.0),
+        "VAL0000001": raw_record(mass=1.0),                # EMMa's validation split
+        benchmark_id: raw_record(mass=1.0),                # in EMMa's Train split, but a benchmark object
+        "FILLED0001": raw_record(mass=1.0, mass_filled=True)})
+    splits = write_fdd(tmp_path / "splits.fdd", {
+        "Train": ["TRAIN00001", benchmark_id, "FILLED0001"], "Val": ["VAL0000001"]})
+    assert [r.asin for r in emma.iter_training_records(path, splits)] == ["TRAIN00001"]
+    kept = [r.asin for r in emma.iter_training_records(path, splits, listed_mass_only=False)]
+    assert kept == ["TRAIN00001", "FILLED0001"]

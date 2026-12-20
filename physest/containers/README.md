@@ -13,9 +13,11 @@ This folder answers, for one container: what does it weigh at a stated fill, whe
 | `sourcecheck.py` | Downloads the sources & checks that every quote in `contents.csv` is really on its page. |
 | `allowance.py`, `packaging_allowance.csv` | Typical shell mass for a kind of package, as a function of the net contents. Fitted to weighed packaging. |
 | `package_types.py` | Names the kind of package (glass jar, food can, plastic bottle, carton, ...) from a description of its parts. |
+| `extract.py` | Reads net contents, pack count, capacity, empty weight, rated load & the packaging's description out of a product page's text or a label the describer read. |
 | `estimate.py` | Converts a solved container into the project's shared estimate format (`estimates/`). |
 | `evals/fetch_off.py`, `evals/off.py`, `evals/fit_allowance.py` | Download the weighed-packaging slice of Open Food Facts, load it, & fit the allowance on half of it. |
 | `evals/ycb_containers.csv` | The fixed inputs for the YCB check (see the protocol below). |
+| `evals/rated_load_products.csv`, `evals/rated_load_readings.csv` | The 16 products chosen for the rated-load check, & my own reading of each page. |
 
 ## Using it
 
@@ -126,6 +128,40 @@ So the expectation, before any held-out score: about 73% of true shell masses in
 
 Contains information from [Open Food Facts](https://world.openfoodfacts.org), made available under the Open Database License (ODbL) 1.0. The raw download stays in the git-ignored `data/`; only the 13 fitted lines are committed.
 
+## Reading it from documentation
+
+```python
+from physest.containers import extract, solve, FULL
+
+facts = extract.extract_facts(page_text, title=page_title, url=url)   # one cheap model call, cached
+facts = extract.extract_facts_regex(page_text, title=page_title)      # no model, free, weaker
+facts = extract.facts_from_description(description)                   # a label the describer read
+
+facts.net_mass        # SpecValue(0.340 kg, quote="NET WT 12 OZ (340g)")
+facts.pack_count      # 12 for "Pack of 12", else None
+facts.max_load        # SpecValue(544 kg, quote="1,200 lb. total weight capacity ...", note="total; maker's rating")
+facts.stated()        # which fields the page states at all
+s = solve(fill_fraction=FULL, **extract.to_solve_kwargs(facts, package_type="food_can"))
+```
+
+It follows the project's rule for anything read by a model (`physest/search/extract.py`, whose checker it reuses): a value is kept only if its quote is in the text & the number can be parsed from that quote by `physest/search/units.py`. The stored value is the parsed one. What failed is listed in `facts.dropped`.
+
+Decisions made in code, not by the model:
+
+- **Weight or volume** is decided by which parser can read the quote: "oz" inside "23 fl oz" is a volume.
+- **Packs.** "Pack of 12", "6/Carton", "4 x 125 g" set `pack_count` (the count must be in its own quote). A net amount marked as the whole pack's is divided by the count; "4 x 125 g" settles whether 500 g is one item or four without asking the model.
+- **Several sizes on one page.** If the page lists 500 ml, 750 ml & 1 L, the one that also appears in the page title is used; otherwise none is, & all are kept in `net_options`.
+- **Rated load.** Every rating is kept in `max_load_options` with the page's words for what it covers. `max_load` is the rating for the whole product if there is one, else the first per-part rating, labelled as such. A rating is the maker's figure, with a safety margin of unknown size; it is not a measured failure load.
+- **Fill level is never set** by `to_solve_kwargs`: a page describes the product as sold & cannot know how full the object in front of the robot is.
+
+The model call goes through `physest.search.llm` (on-disk cache, usage ledger) & uses `claude-haiku-5-5`, the cheapest model the project uses; a page costs about a tenth of a cent. The prompt, the per-part rule & the regex reader's line handling were adjusted on 7 pages that are in none of the evaluation sets (4 pack listings from the durable-goods half of the YCB run, 3 maker pages for a shelf, a stool & a shelf unit).
+
+## Results
+
+In `RESULTS.md`, section B26. In one line each: the allowance cuts the median error of a full package's mass from 5.9% (net alone) to 2.0% on held-out Open Food Facts & from 10.2% to 3.4% on a 1999 US thesis that weighed everything; the stated std is honest on the first & too small on the second; net contents are on 9 product pages in 10 & are read correctly; a load rating is on 7 of 16 hardware pages & is read correctly; fill level, empty mass on its own & center of mass cannot be had from documentation.
+
+The scripts are in `evals/`: `run_off`, `run_ycb`, `run_thesis`, `run_pages`, `run_rated_load`, with `scoring.py` shared by the first three.
+
 ## Evaluation protocol (written before any scoring)
 
 This section was committed with the model, before the held-out half was read or any score computed. The evaluation code & its results come in a later pull request & must follow it. Rule: run once, report whatever comes out, change nothing afterwards. A bug in the scoring code may be fixed, & is then reported with the before & after.
@@ -147,5 +183,9 @@ This section was committed with the model, before the held-out half was read or 
 The kind of package for each object is my own reading of the YCB photo, written down in `evals/ycb_containers.csv` before scoring. Twelve objects at most: this set can show a gross failure, not measure a rate.
 
 **Set 3: Fitchko 1999, weighed on a scale, both halves.** A Michigan State thesis ("Reduced packaging analysis of consumer goods", https://d.lib.msu.edu/etd/28254) weighed the product & each packaging part of 252 US grocery products on a Mettler PM 2000 to 0.01 g. Its tables survive only as scanned text. A product is used if a parser recovers, from that text, a label weight in grams & ounces that agree within 3%, a measured product weight between 0.5 & 1.5 times the label, & a packaging total; the kind of package comes from `package_type_from_text` on the thesis's own description. True gross = measured product + measured packaging. Products sold by volume were measured in a graduated cylinder, not weighed, & are scored on shell mass only. If fewer than 50 products can be recovered, the set is reported as unusable rather than scored. This is the only set that is independent of the fit in place & time (United States, 1999).
+
+**Set 4: how often pages state each field, & how well it is read** (added with the extractor, before it was run on any of these pages). Pages: every page text the B9 part 2 run sent to its extractor for the ten packaged foods & two cleaners (`RESULTS.md`, B9 part 2), one copy per URL, at least 500 characters long. For each, `extract_facts` is run once. Reported: the share of pages on which each field is stated (net contents, pack count, package, capacity, empty weight, rated load), & for how many of the 12 objects at least one page gives net contents. Accuracy: for 20 of the pages, picked by a hash of the URL, I read the page myself & write down the net contents & pack count before the extractor runs; the extractor is then compared with my reading. "My reading" is one reader's, not a second measurement. These pages were found by a search for YCB's products, so this is not a random sample of the web.
+
+**Set 5: rated load.** The 16 products in `evals/rated_load_products.csv` (shelves, hooks, step stools, carts, storage bins from six makers whose sites answer a plain request), each picked as the first match in the maker's own catalogue order & not for what its page says. `evals/rated_load_readings.csv` holds my own reading of every page, written before the extractor was run on any of them: 7 of the 16 state a load rating (this line first said 8, a miscount of that same file; the file was not changed). Reported: whether the extractor agrees that a rating is or is not stated; whether every rating I read is among its options & nothing else is; & whether its `max_load` equals the one my reading gives under the same rule (whole product if stated, else the first per-part rating). No measured failure loads exist to compare with; this checks reading, not truth.
 
 **Not evaluated, & why.** Fill level from a photo: a search found no dataset of household containers with measured fill & photos (the CORSMAL set has nominal 0, 50 & 90% classes on 9 cups & boxes, & its site is offline; LabLiquidVolume measures lab glassware from above). Fill level of an opened container needs interaction (lifting or tilting), which is Part A's side. The center-of-mass model is not scored: no measured center of mass of filled containers was found.

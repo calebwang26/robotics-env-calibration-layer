@@ -1,0 +1,82 @@
+source_name,applies_to,property,low,high,unit,kind,condition,direction,temperature,foam_density,source,source_says,note
+"Polypropylene, homopolymer & copolymer",polypropylene,shore_d,75,75,shore_d,,sheet; homopolymer & copolymer columns both 75,,,,curbell_polypropylene,"Hardness, scale as noted, D785, D2240: Shore D 75 | Shore D 75",
+PP (Polypropylene) Homopolymer,polypropylene,shore_d,70,83,shore_d,,homopolymer,,,,omnexus,PP (Polypropylene) Homopolymer | 70.000 | 83.000,
+PP (Polypropylene) Copolymer,polypropylene,shore_d,70,80,shore_d,,copolymer,,,,omnexus,PP (Polypropylene) Copolymer | 70.000 | 80.000,
+HDPE,polyethylene,shore_d,69,69,shore_d,,HDPE sheet,,,,curbell_hdpe,"Hardness, scale as noted, D785, D2240: Shore D 69",
+HDPE - High Density Polyethylene,polyethylene,shore_d,60,70,shore_d,,HDPE,,,,omnexus,HDPE - High Density Polyethylene | 60.000 | 70.000,
+HDPE,polyethylene,shore_d,60,73,shore_d,,HDPE,,,,profplastics,HDPE - 0.29 - - - - D60-73 - Shore,
+Hard hat (typically HDPE),polyethylene,shore_d,75,75,shore_d,,"HDPE, an object",,,,wiki_shore,Hard hat (typically HDPE) | 75 | D,"an example object in a list, no method given"
+LDPE,polyethylene,shore_d,55,55,shore_d,,LDPE sheet,,,,curbell_ldpe,"Hardness, scale as noted, D785, D2240: Shore D 55",higher than the two compiled tables' LDPE ranges; kept
+LDPE - Low Density Polyethylene,polyethylene,shore_d,40,50,shore_d,,LDPE,,,,omnexus,LDPE - Low Density Polyethylene | 40.000 | 50.000,
+LDPE,polyethylene,shore_d,41,46,shore_d,,LDPE,,,,profplastics,LDPE - - - - - 400 D41-46 - Shore,
+UHMW,polyethylene,shore_d,64,64,shore_d,,UHMW-PE sheet,,,,curbell_uhmw,"Hardness, scale as noted, D785, D2240: Shore D 64",
+Polyethylene - Ultra High Molecular Weight,polyethylene,shore_d,60,70,shore_d,,UHMW-PE,,,,omnexus,Polyethylene -Ultra High Molecular Weight | 60.000 | 70.000,
+PET,pet,shore_d,87,87,shore_d,,semi-crystalline stock shape,,,,curbell_pet,"Hardness, scale as noted, D785, D2240: M93, R125, Shore D 87",
+PET - Polyethylene Terephthalate,pet,shore_d,85,95,shore_d,,,,,,omnexus,PET - Polyethylene Terephthalate | 85.000 | 95.000,
+PVC (rigid),pvc,shore_d,89,89,shore_d,,rigid,,,,curbell_pvc,"Hardness, scale as noted, D785, D2240: R115, Shore D 89",
+PVC Rigid,pvc,shore_d,65,90,shore_d,,rigid,,,,omnexus,PVC Rigid | 65.000 | 90.000,
+"PVC, Plasticized",,shore_d,15,70,shore_d,,plasticised (flexible),,,,omnexus,"PVC, Plasticized | 15.000 | 70.000",not used: the table's pvc entry is rigid PVC; flexible PVC has no entry
+PMMA - Polymethylmethacrylate/Acrylic,acrylic,shore_d,90,99,shore_d,,,,,,omnexus,PMMA - Polymethylmethacrylate/Acrylic | 90.000 | 99.000,the only Shore value found for acrylic
+"Nylon 6/6, extruded",nylon,shore_d,80,80,shore_d,,extruded nylon 6/6,,,,curbell_nylon,"M85, R121, Shore D 80",
+"Nylon 6, cast",nylon,shore_d,78,84,shore_d,,cast nylon 6,,,,curbell_nylon,"R115-125, Shore D 78-84",
+"Nylon 6, cast, oil-filled",,shore_d,74,80,shore_d,,oil-filled cast nylon 6,,,,curbell_nylon,"R110-115, Shore D 74-80","not used: a lubricant-filled grade, not plain nylon"
+PA 6 - Polyamide 6,nylon,shore_d,80,95,shore_d,,PA 6,,,,omnexus,PA 6 - Polyamide 6 | 80.000 | 95.000,
+PA 66 - Polyamide 6-6,nylon,shore_d,80,95,shore_d,,PA 66,,,,omnexus,PA 66 - Polyamide 6-6 | 80.000 | 95.000,
+Nylon,nylon,shore_d,80,80,shore_d,,,,,,wiki_shore,Nylon | 80 | D,"an example in a list, no method given"
+Polystyrene crystal,polystyrene,shore_d,85,90,shore_d,,general-purpose (crystal) polystyrene,,,,omnexus,Polystyrene crystal | 85.000 | 90.000,
+HIPS - High Impact Polystyrene,polystyrene,shore_d,60,75,shore_d,,high-impact (rubber-toughened) polystyrene,,,,omnexus,HIPS - High Impact Polystyrene | 60.000 | 75.000,a different grade from crystal polystyrene; both are sold as 'polystyrene'
+"Polycarbonate, unfilled",polycarbonate,shore_d,80,80,shore_d,,unfilled,,,,curbell_polycarbonate,"Hardness, scale as noted, D785, D2240: M70, R118, Shore D 80",
+"PC - Polycarbonate, high heat",polycarbonate,shore_d,90,95,shore_d,,high-heat grade,,,,omnexus,"PC - Polycarbonate, high heat | 90.000 | 95.000",the source has no plain polycarbonate row; kept as the only second source
+Acrylonitrile-Butadiene Styrene High Impact,abs,shore_d,75,85,shore_d,,high impact,,,,omnexus,Acrylonitrile-Butadiene Styrene High Impact | 75.000 | 85.000,
+ABS Flame Retardant,abs,shore_d,80,90,shore_d,,flame retardant,,,,omnexus,ABS Flame Retardant | 80.000 | 90.000,
+ABS - Acrylonitrile Butadiene Styrene,,shore_d,100,100,shore_d,,,,,,omnexus,ABS - Acrylonitrile Butadiene Styrene | 100.000 | 100.000,not used: 100 is the top of the scale & sits apart from the same table's other ABS rows (75 to 90); taken as an error in the source
+"untreated wood, 14 tropical species",wood,shore_d,35.3,77.2,shore_d,,untreated controls; lowest & highest species mean,,,,esteves2021,of untreated wood ranged between 35.3 for Limba wood and 77.2 for Santos wood,
+Strandzha oak (Quercus hartwissiana),oak;wood,shore_d,58.5,58.5,shore_d,,"untreated control, 10 readings (55 to 62)",,,,turk_ayata2021,Kontrol 10 58.50 - 3.34 G 55.00 62.00,
+maple (Acer trautvetteri),maple;wood,shore_d,68.2,68.2,shore_d,,"untreated control, 10 readings (67 to 69)",,,,turk_ayata2021,Kontrol 10 68.20 - 0.63 C 67.00 69.00,
+ash (Fraxinus),wood,shore_d,76.4,76.4,shore_d,,"untreated control, 10 readings",,,,turk_ayata2021,Kontrol 10 76.40 - 0.52 A* 76.00 77.00,
+fir (Abies),wood,shore_d,54.3,54.3,shore_d,,"untreated control, 10 readings",,,,turk_ayata2021,Kontrol 10 54.30 - 2.41 H 49.00 57.00,
+chestnut (Castanea sativa),wood,shore_d,59,59,shore_d,,"untreated control, 10 readings",,,,turk_ayata2021,Kontrol 10 59.00 - 2.26 G 55.00 61.00,
+beech (Fagus orientalis),beech;wood,shore_d,52.8,52.8,shore_d,,a literature value quoted in the paper's comparison table,,,,okan_ayata2020,Beech (Fagus orientalis L.) 52.80 Akcay (2020),second-hand: the paper it cites was not opened
+poplar (Populus alba),wood,shore_d,31.5,31.5,shore_d,,a literature value quoted in the paper's comparison table,,,,okan_ayata2020,Poplar (Populus alba L.) 31.50 Akcay (2020),second-hand; the softest wood value found
+black locust (Robinia pseudoacacia),wood,shore_d,79.35,79.35,shore_d,,a literature value quoted in the paper's comparison table,,,,okan_ayata2020,Black locust 79.35 Ayata & Bal (2020c),second-hand; the hardest wood value found
+peach wood,wood,shore_d,54.8,54.8,shore_d,,"10 readings (52 to 57), 5 kg load on a stand",,,,okan_ayata2020,10 54.80 1.87 52.00 57.00 3.42,
+Pinus sp.,pine;wood,shore_d,48.4,48.4,shore_d,,a literature value quoted in the paper's comparison table,,,,okan_ayata2020,Pinus sp. 48.40 Dos Santos et al. (2016),second-hand
+fig wood (Ficus carica),wood,shore_d,58.6,58.6,shore_d,,20 readings (53 to 62),,,,ayata_dilik2020,20 58.60 3.41 53.00 62.00 5.82,
+monkey pod wood,wood,shore_d,71.7,71.7,shore_d,,5 kg load on a stand,,,,camlibel_ayata2020,shore-D hardness value in monkey pod wood was determined as 71.70,
+Siberian pine (Pinus sibirica),pine;wood,shore_d,37.2,37.2,shore_d,,"untreated control, 10 readings (36 to 39)",,,,ayata2021_sibpine,Shore D Sertlik Kontrol 10 37.20,
+"Scots pine (Pinus sylvestris), earlier studies",pine;wood,shore_d,38.6,57,shore_d,,two earlier studies as listed by the paper,,,,gorgun2026,Han et al. (2017) 38.60; Sahin et al. (2020) 57.00,second-hand: the lowest & highest of the earlier Scots pine values the paper lists
+"Scots pine, rift-sawn",pine;wood,shore_d,45.71,45.71,shore_d,,"untreated, hand-held durometer",,,,gorgun2026,This study - Rift 45.71,
+"Scots pine, quarter-sawn",pine;wood,shore_d,46.49,46.49,shore_d,,"untreated, hand-held durometer",,,,gorgun2026,This study - Quartered 46.49,
+Wooden ruler,wood,shore_d,70,70,shore_d,,an example object,,,,essentra,Wooden ruler | 70 Shore D,an example in a supplier's chart; no species or method
+smooth glass,,shore_a,99,100,shore_a,,the maker's check of a Type A gauge,,,,rex,take a reading on smooth glass or steel ... The gauge should read no more than 100 and no less than 99,"not used: a check that a Type A gauge tops out on a rigid surface, not a hardness value for the material (100 means only: too hard for this scale); it supports the bound tier; the same sentence warns NOT to do this with a Type D gauge"
+smooth steel,,shore_a,99,100,shore_a,,the maker's check of a Type A gauge,,,,rex,take a reading on smooth glass or steel ... The gauge should read no more than 100 and no less than 99,"not used: a check that a Type A gauge tops out on a rigid surface, not a hardness value for the material (100 means only: too hard for this scale); it supports the bound tier; the same sentence warns NOT to do this with a Type D gauge"
+flat glass surface,,shore_a,100,100,shore_a,,practice check,,,,pleiger,holding your durometer gauge on a flat glass or steel surface; the durometer should indicate 100A,"not used: a check that a Type A gauge tops out on a rigid surface, not a hardness value for the material (100 means only: too hard for this scale); it supports the bound tier"
+flat steel surface,,shore_a,100,100,shore_a,,practice check,,,,pleiger,holding your durometer gauge on a flat glass or steel surface; the durometer should indicate 100A,"not used: a check that a Type A gauge tops out on a rigid surface, not a hardness value for the material (100 means only: too hard for this scale); it supports the bound tier"
+Natural rubber,rubber,shore_a,45,45,shore_a,,one catalogue grade,,,,misumi_us,"Natural rubber column: hardness, Shore A, 45",a single catalogue grade ('representative values')
+Rubber band,rubber,shore_a,25,25,shore_a,,an example object,,,,wiki_shore,Rubber band | 25 | A,
+Rubber Band,rubber,shore_a,20,20,shore_a,,an example object,,,,mykin,a. Shore 20A = Rubber Band,
+Pencil Eraser,rubber,shore_a,40,40,shore_a,,an example object,,,,mykin,b. Shore 40A = Pencil Eraser,
+Pencil erasers,rubber,shore_a,55,55,shore_a,,an example object,,,,essentra,Pencil erasers | 55 Shore A,disagrees with the 40 A of another chart; both kept
+Car Tire Tread,rubber,shore_a,60,60,shore_a,,an example object,,,,mykin,c. Shore 60A = Car Tire Tread,
+Car tyres,rubber,shore_a,65,65,shore_a,,an example object,,,,essentra,Car tyres | 65 Shore A,
+Automotive tire tread,rubber,shore_a,70,70,shore_a,,an example object,,,,wiki_shore,Automotive tire tread | 70 | A,
+rubber tire,rubber,shore_a,65,70,shore_a,,an example object,,,,xometry_a,A rubber tire has a hardness of about 65 to 70 A.,
+Running Shoe Sole,rubber,shore_a,70,70,shore_a,,an example object,,,,mykin,d. Shore 70A* = Running Shoe Sole,the chart does not say the sole is rubber; taken as such
+shoe sole,rubber,shore_a,70,70,shore_a,,an example object,,,,xometry_a,a shoe sole has a hardness of approximately 70 A,
+"Shoe heels, leather belt",rubber,shore_a,80,80,shore_a,,an example object,,,,essentra,"Shoe heels, leather belt | 80 Shore A",one chart row naming two objects; entered for rubber (shoe heel) & for leather (belt)
+Door seal,rubber,shore_a,55,55,shore_a,,an example object,,,,wiki_shore,Door seal | 55 | A,
+Hydraulic O-ring,rubber,shore_a,70,90,shore_a,,an example object,,,,wiki_shore,Hydraulic O-ring | 70-90 | A,
+Ebonite rubber,,shore_a,100,100,shore_a,,hard rubber,,,,wiki_shore,Ebonite rubber | 100 | A,"not used: ebonite is rubber vulcanised into a rigid solid, not what 'rubber' means here"
+Solid truck tires,rubber,shore_d,50,50,shore_d,,an example object,,,,wiki_shore,Solid truck tires | 50 | D,
+Leather Belt,leather,shore_a,80,80,shore_a,,an example object,,,,mykin,e. Shore 80A = Leather Belt,
+"Shoe heels, leather belt",leather,shore_a,80,80,shore_a,,an example object,,,,essentra,"Shoe heels, leather belt | 80 Shore A",
+leather belt,leather,shore_a,85,85,shore_a,,an example object,,,,xometry_a,a leather belt can have a hardness of 85 A,
+Silicone rubber,silicone,shore_a,10,90,shore_a,,,,,,wiki_silicone,"Hardness, shore A | 10-90","the article gives three ranges (10-90, 25-90, 10 to 100); all three entered"
+Silicone rubber,silicone,shore_a,25,90,shore_a,,,,,,wiki_silicone,"Hardness, Shore A | 25-90",
+Silicone rubber,silicone,shore_a,10,100,shore_a,,,,,,wiki_silicone,expressed as Shore A or IRHD between 10 and 100,
+"silicone specimens sold as 20, 25 & 30 Shore A",silicone,shore_a,21,29,shore_a,,measured by the authors,,,,mdpi_polymers2026,A scale 21 25 29 45 46 65 67.5 77 83.5 89.5,the table's first three columns
+silicone specimen sold as 60 Shore A,silicone,shore_a,65,65,shore_a,,measured by the authors,,,,mdpi_polymers2026,A scale 21 25 29 45 46 65 67.5 77 83.5 89.5,the table's sixth column
+thermoplastic polyurethane sold as 60 to 98 Shore A,polyurethane,shore_a,67.5,89.5,shore_a,,measured by the authors,,,,mdpi_polymers2026,A scale 21 25 29 45 46 65 67.5 77 83.5 89.5,the table's last four columns
+"standard urethane, five catalogue grades",polyurethane,shore_a,30,95,shore_a,,"catalogue grades Shore A 95, 90, 70, 50 & 30",,,,misumi_sg,Hardness | Shore A | 95 | 90 | 70 | 50 | 30,lowest & highest of the standard grades
+"polyurethane, hardest grades",,shore_d,75,75,shore_d,,the top of the maker's range,,,,gallagher,"to very hard, like a bowling ball (~75 Shore D)",not used: the top end of a range whose bottom is given on another scale
+Book cover,,shore_d,40,40,shore_d,,an example object,,,,essentra,Book cover | 40 Shore D,"not used: a book cover is not plain cardboard (cloth, coating or laminate); the nearest thing to cardboard that was found"
