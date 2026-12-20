@@ -9,6 +9,8 @@ dependencies = [
     "torch>=2.4",
     "cma>=3.3",
     "anthropic>=2.23.0",
+    "transformers>=5.27.1",
+    "pillow>=13.0.0",
 ]
 
 [tool.uv]

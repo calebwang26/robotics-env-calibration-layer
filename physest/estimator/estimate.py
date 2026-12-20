@@ -1,0 +1,111 @@
+"""From a predicted density distribution to a mass estimate in the shared format.
+
+Every model here predicts the natural log of effective density as a bell curve:
+a center `mu` & a spread `sigma`, both in log units. Working in logs fits the
+problem: densities span four orders of magnitude, & errors are naturally
+"a factor of 2 off", not "10 kg/m^3 off". A bell curve in log space is called
+a lognormal distribution in ordinary units.
+
+Mass follows from density with no extra uncertainty, because the bounding-box
+volume is measured:
+
+    mass = density * volume   =>   ln(mass) = ln(density) + ln(volume)
+
+so the mass distribution has center mu + ln(volume) & the same sigma.
+
+The estimate handed to Part A must cover everything Part A corrects: mass,
+friction & the center-of-mass offset. Only mass is learned here, because ABO
+has labels for nothing else. Friction comes from the material table
+(physest/materials) when the object's material is known, & is that table's
+wide default otherwise. The center of mass is a wide, clearly marked default.
+So Part A always gets a complete starting point & can see which parts of it
+are guesses.
+"""
+
+import math
+
+from estimates import ObjectEstimate, ParamEstimate
+from physest.materials import friction_estimate
+
+
+def bbox_volume(dims_m):
+    length, width, height = dims_m
+    return length * width * height
+
+
+def log_density_to_log_mass(mu_log_density, dims_m):
+    """Shift the center of a log-density prediction to log-mass (kg)."""
+    return mu_log_density + math.log(bbox_volume(dims_m))
+
+
+def lognormal_mean_std(mu, sigma):
+    """Mean & standard deviation, in ordinary units, of a quantity whose log is
+    a bell curve with center mu & spread sigma.
+
+    Note the mean is NOT exp(mu). exp(mu) is the median (the 50/50 point). The
+    mean is pulled upward by the long right tail: exp(mu + sigma^2 / 2).
+    """
+    mean = math.exp(mu + sigma**2 / 2)
+    std = mean * math.sqrt(math.expm1(sigma**2))
+    return mean, std
+
+
+# ---- the default for the center of mass ---------------------------------------
+# Part A lets the center of mass sit up to a quarter of the object's size away
+# from the geometric center along each axis (0.03 m on its 0.12 m box side,
+# 0.02 m on the 0.08 m side). The default says "we know nothing beyond that":
+# a flat (uniform) spread over +- size / 4. A flat spread from a to b has
+# std = (b - a) / sqrt(12), here (size / 2) / sqrt(12), about 14% of the size.
+# So: mean 0 (the geometric center), std = 0.144 * size. The hard limit (the
+# edge of the object, size / 2) is about 3.5 stds out.
+COM_STD_FRACTION = 0.5 / math.sqrt(12)
+_COM_NOTE = ("no evidence: geometric center, with the std of a flat spread over "
+             "+- a quarter of the object's {side} ({size:.3f} m), the range Part A calibrates over")
+
+
+def friction_for(material):
+    """Friction estimate for an object whose ABO material field is `material`.
+
+    One named material is looked up in the material table, which returns a
+    sourced value if it knows the material & its own labelled wide default if
+    not. No material, or several (ABO joins them with " | ", & we can't tell
+    which one touches the table), gives the wide default.
+    """
+    names = [m.strip() for m in (material or "").split("|") if m.strip()]
+    return friction_estimate(names[0] if len(names) == 1 else None)
+
+
+def object_estimate(item_id, dims_m, mu_log_density, sigma_log, label="", material=None):
+    """Build the ObjectEstimate that Part B hands to Part A.
+
+    mu_log_density, sigma_log  the model's prediction for ln(density in kg/m^3)
+    dims_m                     measured bounding box (length, width, height), meters
+    material                   the object's material as text, if known
+
+    What goes in:
+      mass      mean +- std in kg, source "learned_estimator". The shared format
+                stores a plain mean & std, so the lognormal is summarised by its
+                true mean & std (see lognormal_mean_std). For wide predictions
+                the mean sits noticeably above the median, exp(mu); the note
+                records the median.
+      friction  from the material table (see friction_for); its source & note
+                say whether it is a sourced value or the wide default.
+      com_x, com_y  0 +- 14% of the object's length (x) & width (y), source
+                "default". Length is taken as the x axis & width as y.
+    """
+    mu_mass = log_density_to_log_mass(mu_log_density, dims_m)
+    mean, std = lognormal_mean_std(mu_mass, sigma_log)
+    length, width, _ = dims_m
+    mass_note = (f"learned density model: ln(density) = {mu_log_density:.3f} +- {sigma_log:.3f}, "
+                 f"times the bounding-box volume; median mass {math.exp(mu_mass):.4g} kg. "
+                 "mean & std are those of the lognormal, so the mean is above the median")
+    return ObjectEstimate(
+        id=item_id, label=label, dimensions_m=tuple(dims_m),
+        params={
+            "mass": ParamEstimate(mean, std, "kg", "learned_estimator", note=mass_note),
+            "friction": friction_for(material),
+            "com_x": ParamEstimate(0.0, COM_STD_FRACTION * length, "m", "default",
+                                   note=_COM_NOTE.format(side="length", size=length)),
+            "com_y": ParamEstimate(0.0, COM_STD_FRACTION * width, "m", "default",
+                                   note=_COM_NOTE.format(side="width", size=width)),
+        })
