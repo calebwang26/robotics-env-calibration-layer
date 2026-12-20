@@ -79,7 +79,7 @@ def test_score_reports_bias_and_coverage():
     assert c["corr"] == 0.0
 
 
-def test_external_evaluate_uses_both_heads(checkpoint_dir):
+def test_external_evaluate_uses_both_heads(checkpoint_dir):  # noqa: F811 (the fixture above)
     folder, _, _, val, emb = checkpoint_dir
     predictor = Predictor(str(folder), encoder=FakeEncoder({}))
     some = val[:20]

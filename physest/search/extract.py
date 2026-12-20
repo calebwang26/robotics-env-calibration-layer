@@ -96,6 +96,7 @@ _ITEM_WORDS = ("item", "product", "net", "unit", "assembled", "without packaging
 # Notes written into SpecValue.note. Kept as constants because the estimate
 # builder (to_estimate.py) checks for UNLABELLED_NOTE to widen its uncertainty.
 UNLABELLED_NOTE = "page says only 'weight': unclear whether packaging is included"
+NET_NOTE = "net weight of the contents only: the can, box or bottle is not included"
 SHIPPING_NOTE = "shipping weight, not item weight"
 
 # ---- settings for the several-item-weights rule (see choose_item_weight) ----
@@ -112,6 +113,63 @@ VARIANT_MAX_RATIO = 2.0
 # Words in a variant label that carry no identity.
 _STOPWORDS = {"a", "an", "and", "the", "of", "for", "with", "without", "in", "to",
               "approx", "approximately", "weight", "model", "version", "size"}
+
+
+# ---- listings for several units -------------------------------------------------
+# A listing for 12 markers gives the weight of 12 markers. These patterns find
+# the count where it is stated outright. Deliberately NOT matched: "12 count"
+# or "100 ct" (tea bags & cotton buds are counted inside one pack) & a bare
+# "case" or "box" (a phone case, a box of crackers).
+_PACK_EXPLICIT = [re.compile(p, re.IGNORECASE) for p in (
+    r"\b(?:pack|packs|case|cases|box|set|lot|bundle|carton)\s+of\s+(\d{1,3})\b",
+    r"\b(\d{1,3})\s*[- ]?\s*(?:pack|packs|pk|pc\s+set|piece\s+set)\b",
+    r"\b(\d{1,3})\s*(?:/|per)\s*(?:case|pack|box|carton|pk|cs)\b",
+    r"\b(\d{1,3})\s*[x\u00d7]\s*\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|oz|ml|g|kg|lb|l)\b",
+    r"\b\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|oz|ml|g|kg|lb|l)\s*[x\u00d7]\s*(\d{1,3})\b",
+    r"\(\s*(\d{1,3})\s*(?:count|ct)\s*\)\s*$",
+)]
+_PACK_DOZEN = re.compile(r"\b(?:a|one|1|per|by the)?\s*dozen\b", re.IGNORECASE)
+# Words that say "several units" without saying how many.
+_PACK_VAGUE = re.compile(r"\b(?:multi-?pack|case\s+pack|by\s+the\s+case|per\s+case|full\s+case|"
+                         r"bulk\s+(?:case|pack|lot)|wholesale\s+(?:case|lot)|pallet)\b",
+                         re.IGNORECASE)
+# On OUR side (the describer's words) a count of any kind means the object
+# itself is that pack, so the looser "24 count" is accepted too.
+_COUNT_LOOSE = re.compile(r"\b(\d{1,3})\s*[- ]?\s*(?:count|ct|pack|pk|pieces|pcs)\b", re.IGNORECASE)
+
+
+def pack_count(*texts):
+    """How many units a listing is for, read from its title & weight quotes.
+
+    Returns (count, phrase):
+      (1, "")          nothing says it is more than one unit
+      (n, "pack of 12")  an explicit count, with the words that state it
+      (None, "multipack") it is several units but the count is not stated
+    """
+    for text in texts:
+        for pattern in _PACK_EXPLICIT:
+            m = pattern.search(text or "")
+            if m and int(m.group(1)) > 1:
+                return int(m.group(1)), " ".join(m.group(0).split())
+        m = _PACK_DOZEN.search(text or "")
+        if m:
+            return 12, " ".join(m.group(0).split())
+    for text in texts:
+        m = _PACK_VAGUE.search(text or "")
+        if m:
+            return None, " ".join(m.group(0).split())
+    return 1, ""
+
+
+def object_counts(*texts):
+    """Counts the describer mentioned for OUR object ("24 count", "12 pack")."""
+    found = set()
+    for text in texts:
+        for pattern in (*_PACK_EXPLICIT, _COUNT_LOOSE):
+            found.update(int(m.group(1)) for m in pattern.finditer(text or ""))
+        if _PACK_DOZEN.search(text or ""):
+            found.add(12)
+    return found
 
 
 # ---- quote verification -----------------------------------------------------------
@@ -229,6 +287,9 @@ SPEC_SCHEMA = {
             },
         },
         "shipping_weight": _claim_schema("weight of the boxed parcel (shipping / package / gross)"),
+        "net_content_weight": _claim_schema(
+            "for a packaged consumable only: the net weight of its contents as printed on "
+            "the pack or in the page title or size line"),
         "dimensions": {
             "type": "array",
             "description": "the product's own three dimensions (not the package's): exactly "
@@ -260,8 +321,8 @@ SPEC_SCHEMA = {
         "capacity": _claim_schema("how much the product holds, as a volume"),
         "max_load": _claim_schema("the heaviest load the product is rated to carry"),
     },
-    "required": ["item_weights", "shipping_weight", "dimensions", "materials",
-                 "capacity", "max_load"],
+    "required": ["item_weights", "shipping_weight", "net_content_weight", "dimensions",
+                 "materials", "capacity", "max_load"],
     "additionalProperties": False,
 }
 
@@ -275,6 +336,7 @@ Rules:
 - The unit is the unit alone ("in", "cm", "lb"), without an axis letter such as L, W or H.
 - item_weights are weights of the product itself with no packaging: labels like "item weight", "product weight", "net weight", or a plain "weight" in the product's specifications. Most pages give one. If the page gives several (different sizes or models of the product, or one product with & without its battery, lid or accessories), list every one, each with its own quote, & put the page's own words for which one it is in "variant" (for example "15 Plus", "Twin XL", "Including Battery And Memory Card"). Do not choose between them; that is done later. Do not list weights of separate accessories or of other products.
 - shipping_weight is the boxed parcel: labels like "shipping weight", "package weight", "packaged weight", "gross weight", or a weight listed under a "Packaging" heading. Never put a shipping or package weight in item_weights. If the page gives only a shipping weight, leave item_weights empty.
+- net_content_weight is only for a packaged consumable (food, drink, a cleaner, a cosmetic, paint: something sold by how much is inside): the net weight of the contents of ONE pack, which is what the label prints. It is often only in the page title or a size line: "Domino Sugar, 1 lb Box", "SPAM Classic, NET WT 12 OZ (340g)", "Size: 20 oz". Put it here & NOT in item_weights, because the can, box or bottle weighs extra. It must be a weight (oz, lb, g, kg); a volume such as "23 fl oz" or "750 ml" is capacity. For anything that is not a packaged consumable (a tool, a bottle sold empty, a device) answer null here, & a "net weight" on its page is an item weight as before.
 - dimensions are the product's own size (assembled, in use), not the package's. Give exactly three entries, one per side, each with a quote that contains that number; the three may share one quote such as "12 x 8.5 x 3 inches". If the page lists several sizes or variants & it is unclear which one this page is for, answer an empty list.
 - capacity is a volume the product holds (a bottle's 750 ml). max_load is a weight it can carry (a shelf rated for 50 lb). Neither is the product's own weight.
 - materials: each with a verbatim quote.
@@ -499,6 +561,9 @@ def specs_from_answer(answer, candidate, hints=()):
         variant = claim.get("variant") if isinstance(claim.get("variant"), str) else ""
         options.append(SpecValue(kg, "kg", quote, " ".join(variant.split())))
 
+    net_kg, net_quote = checked("net_content_weight", "weight")
+    net = SpecValue(net_kg, "kg", net_quote, NET_NOTE) if net_kg else None
+
     other = {}
     item, spread, rule = choose_item_weight(options, tuple(hints) + (candidate.title,))
     kept_options = ()
@@ -544,8 +609,8 @@ def specs_from_answer(answer, candidate, hints=()):
         other["max_load"] = SpecValue(load_kg, "kg", load_quote, "rated load, not the item's weight")
 
     specs = ProductSpecs(
-        url=candidate.url, item_weight=item, shipping_weight=shipping, dimensions_m=dims,
-        materials=tuple(materials),
+        url=candidate.url, item_weight=item, shipping_weight=shipping, net_weight=net,
+        dimensions_m=dims, materials=tuple(materials),
         capacity=SpecValue(cap_m3, "m^3", cap_quote) if cap_m3 else None,
         other=other, item_weight_options=kept_options,
         item_weight_spread=spread if (item is not None and spread > 0) else None,

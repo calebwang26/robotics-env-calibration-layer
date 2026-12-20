@@ -86,6 +86,97 @@ _SCORE_BONUS = 0.10  # exact with both model & brand; near with a strong signal
 
 
 # ---- evidence ---------------------------------------------------------------------
+# ---- quantities in product names ------------------------------------------------
+# A number & a unit: "40 oz", "1.5 qt", "NET WT 12 OZ (340g)". The look-behind
+# keeps "10 3/4 OZ" from being read as "4 oz".
+_QUANTITY = re.compile(
+    r"(?<![\d/.,])(\d+(?:\.\d+)?)\s*(fl\.?\s*oz|oz|ml|litres?|liters?|l|qt|quarts?|gal|"
+    r"gallons?|inch(?:es)?|in|cm|mm|lbs?|kg|g|gb|tb|\")(?![a-z])", re.IGNORECASE)
+_UNIT_NAMES = {"litre": "l", "litres": "l", "liter": "l", "liters": "l", "quart": "qt",
+               "quarts": "qt", "gallon": "gal", "gallons": "gal", "inch": "in",
+               "inches": "in", '"': "in", "lbs": "lb", "floz": "fl oz", "fl.oz": "fl oz"}
+# For comparing "12 oz" on the pack with "340 g" on the page: (kind, SI factor).
+_UNIT_SI = {"oz": ("mass", 28.3495), "lb": ("mass", 453.592), "g": ("mass", 1.0),
+            "kg": ("mass", 1000.0), "fl oz": ("volume", 29.5735), "ml": ("volume", 1.0),
+            "l": ("volume", 1000.0), "qt": ("volume", 946.353), "gal": ("volume", 3785.41)}
+# Two stated sizes are the same if within this fraction (12 oz is 340.2 g;
+# labels print 340 g).
+STATED_SIZE_TOL = 0.03
+
+
+def quantity_pairs(text):
+    """The quantities named in a text as (number, unit) pairs, unit normalised."""
+    out = []
+    for number, unit in _QUANTITY.findall(text or ""):
+        unit = "".join(unit.lower().split())
+        unit = _UNIT_NAMES.get(unit, unit)
+        out.append((float(number), unit))
+    return out
+
+
+def quantities(text):
+    """The quantities named in a text, as a set like {"40 oz", "1.5 qt"}."""
+    return {f"{number:g} {unit}" for number, unit in quantity_pairs(text)}
+
+
+def stated_size_match(ours_text, page_text):
+    """A size or amount stated on our object that the page states too, or "".
+
+    Only weights & volumes count ("12 oz" on the pack & "340 g" on the page
+    are the same statement). Returns the matching pair as text."""
+    ours = [(n, u) for n, u in quantity_pairs(ours_text) if u in _UNIT_SI]
+    theirs = [(n, u) for n, u in quantity_pairs(page_text) if u in _UNIT_SI]
+    for n1, u1 in ours:
+        kind1, f1 = _UNIT_SI[u1]
+        for n2, u2 in theirs:
+            kind2, f2 = _UNIT_SI[u2]
+            a, b = n1 * f1, n2 * f2
+            if kind1 == kind2 and a > 0 and abs(a - b) <= STATED_SIZE_TOL * a:
+                return f"{n1:g} {u1} on the object, {n2:g} {u2} on the page"
+    return ""
+
+
+def stated_size_conflict(ours_text, page_text):
+    """Both state a weight (or both a volume) & no pair agrees: the text
+    saying so, else "". "12 oz" against "340 g" is agreement, not conflict."""
+    if stated_size_match(ours_text, page_text):
+        return ""
+    ours = [(n, u) for n, u in quantity_pairs(ours_text) if u in _UNIT_SI]
+    theirs = [(n, u) for n, u in quantity_pairs(page_text) if u in _UNIT_SI]
+    for n1, u1 in ours:
+        for n2, u2 in theirs:
+            if _UNIT_SI[u1][0] == _UNIT_SI[u2][0]:
+                return f"{n1:g} {u1} on the object, {n2:g} {u2} on the page"
+    return ""
+
+
+def name_word_in_title(model_text, brand, title):
+    """True if at least one word of the product name printed on the object
+    (letters only, 4 or more, not the brand, not a unit) is in the page title."""
+    brand_words = set(_words(brand or ""))
+    title_words = set(_words(title or ""))
+    return any(w.isalpha() and len(w) >= 4 and w not in brand_words and w not in _NAME_STOP
+               and w in title_words for w in _words(model_text or ""))
+
+
+_NAME_STOP = {"net", "wt", "weight", "oz", "lb", "lbs", "fl", "ml", "the", "and", "with",
+              "for", "new", "made", "usa"}
+
+
+def name_words_in_title(model_text, brand, title):
+    """True if the product name printed on the object is in the page title:
+    at least two of its words (letters only, 3 or more, brand & unit words
+    left out), & at least two thirds of them. Conservative on purpose."""
+    brand_words = set(_words(brand or ""))
+    words = [w for w in dict.fromkeys(_words(model_text or ""))
+             if w.isalpha() and len(w) >= 3 and w not in brand_words and w not in _NAME_STOP]
+    if len(words) < 2:
+        return False
+    title_words = set(_words(title or ""))
+    hits = sum(w in title_words for w in words)
+    return hits >= 2 and hits * 3 >= len(words) * 2
+
+
 def dimension_error(ours, listed):
     """Relative size mismatch between two (x, y, z) sizes in meters.
 
@@ -238,6 +329,14 @@ def check_match(query: ObjectQuery, description: ObjectDescription, candidate: C
     of PHOTO_CHECKS, or None if it was not run. It can only lower the verdict:
     "sibling" or "unclear" caps an "exact" at "near", "different" gives "none".
 
+    One exception, for pages that list no dimensions at all (grocery pages
+    never do, so by the rule above they could never be exact). Such a page is
+    "exact" when ALL of these hold: the brand is on the page; the product
+    name printed on the object is in the page title (name_words_in_title);
+    a size or amount printed on the object ("NET WT 12 OZ") is stated on the
+    page too (stated_size_match, title or net weight); & the photo check
+    answered "same". Any one missing, & it stays "near".
+
     Every verdict carries `reasons`: one short line per piece of evidence, then
     the rule that decided the level.
     """
@@ -310,6 +409,12 @@ def check_match(query: ObjectQuery, description: ObjectDescription, candidate: C
     else:  # no dimensions to compare
         if model or (brand and category) or image_same:
             level, why = "near", "text matches, but with no size check it cannot be called exact"
+        elif brand and brand_found(description.brand, candidate.title) and name_word_in_title(
+                description.model_text, description.brand, candidate.title):
+            # A shop's page need not use our word for the category ("canned
+            # meat"); the brand & a word of the printed name in its TITLE do.
+            level, why = "near", ("the brand & part of the printed product name are in the "
+                                  "page title; no size check, so not exact")
         else:
             level, why = "none", "too little evidence: no size check & no model or brand-plus-category match"
 
@@ -328,6 +433,16 @@ def check_match(query: ObjectQuery, description: ObjectDescription, candidate: C
             why = ("size & text agree, but the photo check says this is a sibling variant"
                    if photo_check == "sibling" else
                    "size & text agree, but the photo cannot tell this model from its siblings")
+    # 6. The one way up: a page without dimensions (see the docstring).
+    if (level == "near" and not specs.dimensions_m and photo_check == "same" and brand
+            and name_words_in_title(description.model_text, description.brand, candidate.title)):
+        page_sizes = " ".join([candidate.title,
+                               specs.net_weight.quote if specs.net_weight else ""])
+        size = stated_size_match(description.model_text, page_sizes)
+        if size:
+            level = "exact"
+            why = ("the page lists no dimensions, but brand, product name & stated size "
+                   f"({size}) all match & the photo check says same")
     reasons.append(f"verdict {level}: {why}")
 
     score = _SCORE[level]
