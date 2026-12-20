@@ -7,11 +7,15 @@ NOT part of the test suite: it needs the network & an API key, & it costs
 money (about 4 to 8 US cents per product on the first run; a rerun is free
 because every call is cached). The unit tests in tests/ use fakes instead.
 
-Two product sets:
+Product sets:
 
   dev      the 12 products of the first live run (tracker item B13). The
            chain's rules were changed after looking at these results, so a
            score on this set says little.
+  heldout4 10 objects with no brand, logo or text in the photo, for the one
+           live test of reverse image search (B28). 5 ordinary photos & 5
+           catalogue photos. Fixed before any lookup; the scoring rule is in
+           the comment above the list.
   heldout3 10 packaged goods (9 foods & drinks, 1 battery), chosen before the
            rules for net weight, pack listings & dimension-less "exact" were
            run on any of them.
@@ -383,6 +387,135 @@ HELDOUT3 = [
       must_not=("lithium", "recharge"), tags=("packs",)),
 ]
 
+# ---- fourth list: objects with nothing to read in the photo (B28) ----------------
+# For the one live test of reverse image search. Chosen & committed 2026-12-20,
+# before any of the 10 was run through the chain or sent to Google. Only text
+# search, shop pages & the Wikimedia Commons search were used to choose them.
+# The rules are the README's ("Scoring protocol"); one difference: the list is
+# fixed by a pushed commit before the run, not by a merge.
+#
+# How they were picked. Kinds of object were written down first, then the first
+# product of each kind that met every condition was taken:
+#   ordinary photo   drinking glass, chair, stool, citrus squeezer, glass coffee
+#                    maker, vase; in reserve lamp, teapot, candle holder, pepper mill
+#   catalogue photo  robot wheel, cutting board, garden trowel, wire basket; in
+#                    reserve bookend, kettlebell, doorstop
+# Dropped: coffee maker (Chemex: the photos showed a logo, a hand or a full pot,
+# or a size with no published weight), vase (Aalto: logo sticker, or size
+# unknown), lamp (Tolomeo: several sizes, the photo doesn't say which). So teapot & bookend came in from the reserves.
+# Products passed over within a kind: Picardie glass (size in the photo unknown),
+# Butterfly stool (published weights run from 2.2 to 3.4 kg), Pololu wheels (sold
+# & shown as a pair), & boards & trowels with a name or other text on them.
+#
+# Ordinary photos: 5, as the rule asks. All 5 are by private photographers on
+# Wikimedia Commons. That is weaker than a phone photo of your own: they
+# are already online under the product's name, & they are mostly of well-known
+# designs, which a model may name with no logo in sight. Commons, Wikipedia (it
+# shows the same pictures) & Flickr (where some came from) are blocked.
+#
+# Blocked for each: the site the weight came from & the site the photo came from.
+#
+# THE RIGHT PAGE is any page, on a site that is not blocked, about this very
+# model: a shop, maker, review or second-hand listing. Another colour or finish
+# counts. Another size, another product of the series, a copy by another maker,
+# a category page or a page that only shows a similar object does not. `must` &
+# `must_not` are only the rough automatic version; the score comes from reading
+# the candidate lists by hand.
+#
+# SUCCESS (README rule 7), all three: with the photo, the right page is among
+# the candidates for at least 3 more of the 10 than with text search alone; at
+# least 1 of those has an ordinary photo; & the photo adds more masses within
+# 30% than masses off by more than 2x. Otherwise: "no clear gain".
+_COMMONS_BLOCK = ("wikimedia.org", "wikipedia.org", "flickr.com", "staticflickr.com")
+_COMMONS_FILE = "https://upload.wikimedia.org/wikipedia/commons/"
+_MANUFACTUM = "https://assets.manufactum.de/p/"
+# magazin.com is Manufactum's sister shop, with the same pages & article numbers.
+_MANUFACTUM_BLOCK = ("manufactum.com", "manufactum.de", "manufactum.dk", "manufactum.co.uk",
+                     "manufactum.at", "manufactum.ch", "manufactum.fr", "magazin.com")
+HELDOUT4 = [
+    # ---- ordinary photos ----
+    P("kartio_glass", "green drinking glass (Iittala Kartio tumbler, 21 cl)",
+      _COMMONS + "f/f8/Kartio_-_iittala_-_01.jpg/1280px-Kartio_-_iittala_-_01.jpg",
+      (0.08, 0.08, 0.08), 0.1945,
+      "iittala.com 'Kartio tumbler 21cl aqua 2pcs' (1024679): 'Weight 0.1945 kg' for one "
+      "glass (the pine green pair is 0.389 kg). Also sold by finnishdesignshop.com",
+      must=[("kartio",), ("tumbler", "glass", "21")], must_not=("40 cl", "40cl", "pitcher"),
+      block=("iittala.com",) + _COMMONS_BLOCK, tags=("unbranded", "ordinary photo")),
+    P("emeco_navy_chair", "aluminium chair (Emeco 1006 Navy Chair)",
+      _COMMONS_FILE + "e/e0/Emeco_1006_chair_on_carpet.jpg",
+      (15.5 * IN, 19.5 * IN, 34 * IN), 7 * LB,
+      "emeco.net/products/1006-navy-chair-hand-brushed: 'Weight 7lbs / 3kgs' (14 lb is "
+      "the boxed weight). Also at dwr.com, '7 lbs', where the size is from",
+      must=[("1006", "navy chair", "navy-chair")],
+      must_not=("111", "armchair", "counter stool", "counter-stool", "bar stool", "mini"),
+      block=("emeco.net",) + _COMMONS_BLOCK, tags=("unbranded", "ordinary photo")),
+    P("tolix_h45_stool", "steel stool (Tolix H45)",
+      _COMMONS + "3/3d/Tabouret_Tolix_1945_France.jpg/1280px-Tabouret_Tolix_1945_France.jpg",
+      (0.372, 0.372, 0.45), 3.4,
+      "tolix.com/en/products/tabouret-h45-interieur-bleu-noir: 'Weight 3.40 kg'. The one "
+      "in the photo is old. Also at finnishdesignshop.com & architonic.com, 3.4 kg",
+      must=[("tolix",), ("h45", "h 45", "h-45")],
+      block=("tolix.com",) + _COMMONS_BLOCK, tags=("unbranded", "ordinary photo")),
+    P("juicy_salif", "cast aluminium lemon squeezer (Alessi Juicy Salif)",
+      _COMMONS_FILE + "0/07/Juicy_salif.jpg",
+      (0.14, 0.14, 0.29), 0.595,
+      "connox.com .../juicers/juicy-salif.html: 'Weight 0.595 kg (without packaging)'. Also "
+      "at westwing.nl, 595 g; galaxus.de says 566 g or 0.62 kg",
+      must=[("juicy salif", "juicy-salif")], must_not=("xxl", "studio"),
+      block=("connox.com",) + _COMMONS_BLOCK, tags=("unbranded", "ordinary photo")),
+    P("tac_teapot", "white porcelain teapot (Rosenthal TAC by Gropius, 1.35 l)",
+      _COMMONS + "1/1d/TAC_teapot.jpg/1280px-TAC_teapot.jpg",
+      (0.238, 0.176, 0.122), 0.725,
+      "rosenthal.de/en-de/teapot-3/11280-800001-14230.html: 'Weight of article: 725 gr' "
+      "(1.59 kg is with packaging). Also at nordicnest.com (1.6 kg, gross) & connox.com "
+      "(1.661 kg 'without packaging', which can't be right). Flowers & cups in the background",
+      must=[("tac ", "tac-", "gropius"), ("teapot", "teekanne", "tea pot")],
+      must_not=("small", "0.6", "0,6"),
+      block=("rosenthal.de",) + _COMMONS_BLOCK, tags=("unbranded", "ordinary photo")),
+    # ---- catalogue photos ----
+    P("tt_skinny_wheel", "small black robot wheel (Adafruit 3757; no size given)",
+      "https://cdn-shop.adafruit.com/970x728/3757-00.jpg", None, 0.0117,
+      "adafruit.com/product/3757: 'Weight with rubber tire: 11.7g' (59.8 mm across; no "
+      "width is published). Also at thepihut.com & core-electronics.com.au",
+      must=[("skinny wheel", "skinny-wheel", "3757")],
+      block=("adafruit.com",), tags=("unbranded", "catalogue photo")),
+    P("woodstone_board", "ash end-grain cutting board, 20 x 20 cm (Woodstone)",
+      _MANUFACTUM + "211/211184/211184_01.jpg/woodstone-cutting-board.jpg?profile=opengraph_mf",
+      (0.20, 0.20, 0.05), 1.3,
+      "manufactum.com/woodstone-cutting-board-a211184: 'W 20 x D 20 x H 5 cm Weight: 1,3 "
+      "kg'. Also at avoca.com (listed as 6 cm high)",
+      must=[("woodstone",)], must_not=("40 x 30", "40x30", "40-x-30"),
+      block=_MANUFACTUM_BLOCK, tags=("unbranded", "catalogue photo")),
+    P("compost_scoop", "steel garden scoop (Burgon & Ball compost scoop; no size given)",
+      _MANUFACTUM + "076/076617/76617_01.jpg/hand-shovel-stainless-steel.jpg"
+      "?profile=opengraph_mf",
+      None, 0.190,
+      "manufactum.com/stainless-steel-trowel-a76617: 'Length 31 cm, width 8.5 cm. Weight "
+      "190 g' (no height). Also at burgonandball.com, 31 x 9 cm & 224 g, & "
+      "shop.longwoodgardens.org, 196 g: so the published weights differ by 18%",
+      must=[("burgon",), ("scoop",)], must_not=("sophie", "conran"),
+      block=_MANUFACTUM_BLOCK, tags=("unbranded", "catalogue photo")),
+    P("muji_wire_basket", "stainless steel wire basket (Muji, 26 x 18 x 18 cm)",
+      "https://cdn11.bigcommerce.com/s-4b0oh2xvlj/images/stencil/1280w/products/7040/1338277/"
+      "V-08572-H-999999__04174.1762368980.jpg?c=1",
+      (0.26, 0.18, 0.18), 0.55,
+      "uk.muji.eu/products/stainless-steel-wire-basket-18-x-26-x-18-cm-8572: 'Weight: "
+      "approx. 0.55kg'. Muji's shops for other regions (muji.us, muji.ca) are separate "
+      "sites & are not blocked: hardly anyone else sells it, so this one is easier",
+      must=[("muji",), ("wire basket", "wire-basket", "steel basket")],
+      must_not=("37 x 26", "37x26"),
+      block=("muji.eu",), tags=("unbranded", "siblings", "catalogue photo")),
+    P("compile_bookend", "folded steel bookend (Muuto Compile)",
+      "https://images.hermanmiller.group/m/9ebd2098b983884f/"
+      "W-MTO_compile_bookend_plum_high_res-tif.png",
+      (0.20, 0.15, 0.195), 0.8,
+      "connox.com .../muuto-compile-bookend.html: 'Weight 0.8 kg (without packaging)'. Photo "
+      "from dwr.com, which says 2 lbs. Also at remodelista.com (1.76 lbs) & nordicnest.com",
+      must=[("compile",), ("bookend", "book end", "book-end", "book rest", "book-rest")],
+      block=("connox.com", "dwr.com", "hermanmiller.com", "hermanmiller.group"),
+      tags=("unbranded", "catalogue photo")),
+]
+
 # The dev set in the same form. `must` is the product's plain name; nothing is blocked.
 _DEV_MUST = {
     "stanley_bottle": [("stanley",), ("1.5", "1-5", "1.4 l", "1.4l")],
@@ -400,7 +533,8 @@ _DEV_MUST_NOT = {"msr_pocketrocket2": ("deluxe",), "raspberry_pi_3b": ("b+", "pl
 DEV = [P(pid, name, photo, dims, kg, where, must=_DEV_MUST[pid],
          must_not=_DEV_MUST_NOT.get(pid, ()))
        for pid, name, photo, dims, kg, where in DEV]
-SETS = {"dev": DEV, "heldout": HELDOUT, "heldout2": HELDOUT2, "heldout3": HELDOUT3}
+SETS = {"dev": DEV, "heldout": HELDOUT, "heldout2": HELDOUT2, "heldout3": HELDOUT3,
+        "heldout4": HELDOUT4}
 
 
 def same_product(product, title, url):
