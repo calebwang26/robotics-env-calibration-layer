@@ -74,13 +74,13 @@ PUSHER_VEL = slice(16, 18)
 N_STATE = 18
 
 
-def box_scene():
-    """The scene description: one box at the origin of a big table.
+def box_scene(size=BOX_SIZE):
+    """The scene description: one box of this size at the origin of a big table.
 
     The estimate inside is a placeholder. Every model built here gets its
     numbers from `set_box_params`, so the placeholder is never simulated.
     """
-    placeholder = ObjectEstimate(id=BOX_ID, dimensions_m=BOX_SIZE, params={
+    placeholder = ObjectEstimate(id=BOX_ID, dimensions_m=size, params={
         "mass": ParamEstimate(1.0, 0.0, "kg", "default"),
         "friction": ParamEstimate(0.5, 0.0, "dimensionless", "default"),
         "com_x": ParamEstimate(0.0, 0.0, "m", "default"),
@@ -90,12 +90,12 @@ def box_scene():
                             table=TableSpec(TABLE_SIZE))
 
 
-def pushing_xml():
+def pushing_xml(size=BOX_SIZE):
     """The box scene's XML with the pusher, its motors & its contact pair added."""
-    root = ET.fromstring(scene_xml(box_scene()))
+    root = ET.fromstring(scene_xml(box_scene(size)))
     world = root.find("worldbody")
     # The pusher starts far from the box; every push moves it into place.
-    body = ET.SubElement(world, "body", name="pusher", pos=f"0 0 {BOX_SIZE[2] / 2}")
+    body = ET.SubElement(world, "body", name="pusher", pos=f"0 0 {size[2] / 2}")
     # Two slide joints: the pusher moves in x & y only, at a fixed height.
     ET.SubElement(body, "joint", name="pusher_x", type="slide", axis="1 0 0",
                   damping=str(PUSHER_DAMPING))
@@ -116,9 +116,9 @@ def pushing_xml():
     return ET.tostring(root, encoding="unicode")
 
 
-def make_model():
+def make_model(size=BOX_SIZE):
     """Compile the pushing world. Its box still has placeholder physics."""
-    model = mujoco.MjModel.from_xml_string(pushing_xml())
+    model = mujoco.MjModel.from_xml_string(pushing_xml(size))
     # When a simulation blows up, MuJoCo by default quietly puts everything
     # back at the start & carries on, which would look like "the box did not
     # move". Turn that off, so a blown-up run shows as NaN & is counted as lost.
@@ -126,14 +126,19 @@ def make_model():
     return model
 
 
-def box_error(states, target_xy):
+def size_of(model):
+    """The full (x, y, z) size of the box in a built pushing world, in meters."""
+    return tuple(2 * float(v) for v in model.geom_size[model.geom(BOX_ID).id])
+
+
+def box_error(states, target_xy, size=BOX_SIZE):
     """Distance of the box from the target, [n] meters, capped at LOST_DISTANCE.
 
     Blown-up simulations (NaN) & boxes that tipped over or left the table
     come out as LOST_DISTANCE too.
     """
     distance = np.linalg.norm(states[:, BOX_XY] - target_xy, axis=1)
-    flat = np.abs(states[:, 3] - BOX_SIZE[2] / 2) < 0.005  # column 3 is the box's height
+    flat = np.abs(states[:, 3] - size[2] / 2) < 0.005  # column 3 is the box's height
     ok = np.isfinite(states).all(axis=1) & flat & (distance < LOST_DISTANCE)
     return np.where(ok, distance, LOST_DISTANCE)
 
@@ -164,7 +169,7 @@ def initial_state(model, box_xy=(0.0, 0.0), box_yaw=0.0):
     return state
 
 
-def distance_to_box(states, points_xy):
+def distance_to_box(states, points_xy, size=BOX_SIZE):
     """Distance from points [n, 2] to the box's footprint (0 inside it).
 
     The point is moved into the box's own frame, where the footprint is a
@@ -174,11 +179,11 @@ def distance_to_box(states, points_xy):
     yaw = yaw_of(states[:, BOX_QUAT])
     c, s = np.cos(yaw), np.sin(yaw)
     local = np.stack([c * rel[:, 0] + s * rel[:, 1], -s * rel[:, 0] + c * rel[:, 1]], axis=1)
-    outside = np.maximum(np.abs(local) - np.array(BOX_SIZE[:2]) / 2, 0.0)
+    outside = np.maximum(np.abs(local) - np.array(size[:2]) / 2, 0.0)
     return np.linalg.norm(outside, axis=1)
 
 
-def pusher_start(states, along, offset):
+def pusher_start(states, along, offset, size=BOX_SIZE):
     """Where to put the pusher down so that it just about touches the box.
 
     The pusher will travel in direction `along` [n, 2] (unit vectors) on a line
@@ -188,23 +193,25 @@ def pusher_start(states, along, offset):
     """
     side = np.stack([-along[:, 1], along[:, 0]], axis=1)
     line = states[:, BOX_XY] + offset[:, None] * side
-    back = np.linspace(MAX_START_DISTANCE, 0.0, 66)  # 2 mm steps, far to near
+    # A long object needs the walk to begin further out than the usual box does.
+    reach = max(MAX_START_DISTANCE, float(np.hypot(*size[:2])) / 2 + PUSHER_RADIUS + 0.02)
+    back = np.linspace(reach, 0.0, round(reach / 0.002) + 1)  # 2 mm steps, far to near
     clear = np.ones(len(states), dtype=bool)
-    chosen = np.full(len(states), MAX_START_DISTANCE)
+    chosen = np.full(len(states), reach)
     for t in back:
-        gap = distance_to_box(states, line - t * along) - PUSHER_RADIUS
+        gap = distance_to_box(states, line - t * along, size) - PUSHER_RADIUS
         clear &= gap >= START_GAP  # once too close, stay stopped
         chosen = np.where(clear, t, chosen)
     return line - chosen[:, None] * along
 
 
-def pusher_blocked(states, pusher_xy):
+def pusher_blocked(states, pusher_xy, size=BOX_SIZE):
     """True where putting the pusher down at pusher_xy would land it on the box.
 
     states [n, N_STATE], pusher_xy [n, 2] -> [n] booleans: blocked if the
     puck's disc would overlap the box's rectangle.
     """
-    return distance_to_box(states, pusher_xy) < PUSHER_RADIUS
+    return distance_to_box(states, pusher_xy, size) < PUSHER_RADIUS
 
 
 def _ignore_warning(message):
@@ -219,12 +226,13 @@ class Simulator:
     own model, which is how one batch can cover several possible worlds.
     """
 
-    def __init__(self, nthread=None):
+    def __init__(self, nthread=None, size=BOX_SIZE):
         # A blown-up run makes MuJoCo print a warning per run; there can be
         # thousands & they are counted as lost anyway, so keep them quiet.
         # (This silences MuJoCo warnings for the whole process.)
         mujoco.set_mju_user_warning(_ignore_warning)
-        self.base = make_model()
+        self.base = make_model(size)
+        self.size = tuple(size)
         self.nthread = nthread or 1
         self._rollout = rollout.Rollout(nthread=self.nthread)
         self._datas = [mujoco.MjData(self.base) for _ in range(self.nthread)]
@@ -237,7 +245,7 @@ class Simulator:
         set_box_params(model, params)
         return model
 
-    def push(self, models, states, pusher_xy, force_xy):
+    def push(self, models, states, pusher_xy, force_xy, whole_path=False):
         """Do one push in each of n simulations. Returns the n states after it.
 
         models     one model, or a list of n (one world per simulation)
@@ -248,10 +256,13 @@ class Simulator:
         A simulation whose pusher would be put down on top of the box is not
         run: the box stays as it was, like a robot that finds its hand's spot
         taken & skips the move.
+
+        whole_path=True returns the state after every time step instead,
+        [n, n_total, N_STATE]: what a camera watching the push would see.
         """
         states = np.array(states, dtype=float)
         n = len(states)
-        blocked = pusher_blocked(states, pusher_xy)
+        blocked = pusher_blocked(states, pusher_xy, self.size)
         states[:, PUSHER_XY] = pusher_xy
         states[:, PUSHER_VEL] = 0.0
         states[blocked, PUSHER_XY] = [100.0, 100.0]
@@ -264,7 +275,7 @@ class Simulator:
         if not isinstance(models, (list, tuple)):
             models = [models] * n
         out, _ = self._rollout.rollout(list(models), self._datas, states, control)
-        return out[:, -1, :]
+        return out if whole_path else out[:, -1, :]
 
     def close(self):
         self._rollout.close()

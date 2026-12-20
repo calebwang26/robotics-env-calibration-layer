@@ -209,13 +209,13 @@ def make_belief(sim, condition, estimate, mass_log, rng, n_worlds=N_SAMPLED_WORL
     return Belief(reference, tuple(models), central["mass"] * G, central["friction"]), n_clipped
 
 
-def final_errors(state, target):
+def final_errors(state, target, size=BOX_SIZE):
     """(distance to the target in m, |turn away from the target yaw| in rad, lost).
 
     A lost box (see LOST_DISTANCE) gets the capped distance & a yaw error of
     half a turn, the worst there is.
     """
-    distance = float(box_error(state[None, :], target)[0])
+    distance = float(box_error(state[None, :], target, size)[0])
     lost = distance >= LOST_DISTANCE
     yaw = math.pi if lost else float(abs(wrap_angle(yaw_of(state[BOX_QUAT]) - TARGET_YAW)))
     return distance, yaw, bool(lost)

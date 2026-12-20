@@ -32,7 +32,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from payoff.env import BOX_QUAT, BOX_XY, PUSHER_MASS, box_error, pusher_start, yaw_of
+from payoff.env import (BOX_QUAT, BOX_SIZE, BOX_XY, PUSHER_MASS, box_error, pusher_start,
+                        size_of, yaw_of)
 
 G = 9.81
 N_PUSH_PARAMS = 3  # turn, offset, drive
@@ -80,11 +81,11 @@ def wrap_angle(a):
     return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi
 
 
-def cost_of(states, target_xy, target_yaw, yaw_weight):
+def cost_of(states, target_xy, target_yaw, yaw_weight, size=BOX_SIZE):
     """Cost of each state [n, N_STATE]: distance to target + weighted yaw error."""
     yaw_error = np.abs(wrap_angle(yaw_of(states[:, BOX_QUAT]) - target_yaw))
     yaw_error = np.where(np.isfinite(yaw_error), yaw_error, np.pi)
-    return box_error(states, target_xy) + yaw_weight * yaw_error
+    return box_error(states, target_xy, size) + yaw_weight * yaw_error
 
 
 def commands_from(push_params, states, target_xy, belief):
@@ -96,7 +97,7 @@ def commands_from(push_params, states, target_xy, belief):
     to_target = target_xy - states[:, BOX_XY]
     angle = np.arctan2(to_target[:, 1], to_target[:, 0]) + turn
     along = np.stack([np.cos(angle), np.sin(angle)], axis=1)    # push direction
-    pusher_xy = pusher_start(states, along, offset)
+    pusher_xy = pusher_start(states, along, offset, size_of(belief.reference))
     # Enough force to beat the friction the planner believes in, plus `drive`
     # g's of acceleration for box & pusher together.
     force = belief.weight * belief.friction + (belief.weight + PUSHER_MASS * G) * drive
@@ -126,8 +127,9 @@ def evaluate(sim, belief, state, target_xy, target_yaw, plans, config):
             worlds = sim.push(world_models, worlds, np.tile(pusher_xy, (n_worlds, 1)),
                               np.tile(force_xy, (n_worlds, 1)))
     if single:
-        return cost_of(expected, target_xy, target_yaw, config.yaw_weight), commands
-    cost = cost_of(worlds, target_xy, target_yaw, config.yaw_weight)
+        cost = cost_of(expected, target_xy, target_yaw, config.yaw_weight, sim.size)
+        return cost, commands
+    cost = cost_of(worlds, target_xy, target_yaw, config.yaw_weight, sim.size)
     return cost.reshape(n_worlds, n).mean(axis=0), commands
 
 

@@ -32,6 +32,8 @@ It prints Markdown tables & saves the raw per-episode numbers to `data/payoff/re
 | `planner.py` | The planner (cross-entropy method: try many push sequences in simulation, keep the best, repeat) & the open-loop & closed-loop ways of executing a plan. |
 | `experiment.py` | The prior over true boxes, the conditions (what the planner is told), & the episode loop. |
 | `metrics.py` | Mean, median, success rate & paired differences, each with a bootstrap confidence interval. |
+| `calibrate.py` | Calibration by pushing: test pushes, a noisy camera & CMA-ES (C6). |
+| `real_objects.py` | Part B's real estimates + calibration on 18 real objects' mass & size (C6). |
 | `run.py` | The command-line entry point; prints the tables. |
 
 ## Choices that shape the result
@@ -54,6 +56,22 @@ uv run python -m payoff.shape_com        # 300 episodes, about 5 minutes on 7 co
 ```
 
 Result (RESULTS.md, section B23): the shape-based center of mass made no measurable difference to where pushes land.
+
+## The whole pipeline on real objects (tracker item C6)
+
+`payoff/real_objects.py` links the parts for the first time: photos of a real product -> Part B's estimate -> a few test pushes & calibration -> a push plan -> how close the object lands. It uses the 18 YCB objects somebody weighed. The rules of the experiment, & what in it is real & what is simulated, are in the file's docstring; results are in `RESULTS.md`, section C6.
+
+```
+uv run python -m payoff.real_objects --replay --checkpoints <estimator heads>   # once, from Part B's cache
+uv run python -m payoff.real_objects                                            # the experiment
+uv run python -m payoff.real_objects --only 004_sugar_box --draws 5             # a quick look
+```
+
+`--replay` needs Part B's cached answers & the YCB photos in `data/ycb/` (ignored by git). It makes no paid calls: a cache miss stops the run.
+
+`payoff/calibrate.py` holds the calibration. A calibrator is any function `(estimate, pushes) -> estimate`; today that is CMA-ES. To plug in Part A's trained editor, return it from `make_calibrator` in `real_objects.py`. Note that Part A's editor was trained on its own scene (one box size, a heavier pusher, 3 pushes of 30 frames that include the pusher's position), so it needs an adapter or retraining on this one.
+
+The pushing world now takes the box's size (`Simulator(size=...)`); the default is C3's box, & C3's numbers do not change.
 
 ## Not in this slice
 

@@ -2762,3 +2762,138 @@ Neither is a bug in the scene builder, which does what the format says. Both say
 2. Feed Part B's actual estimates (with their real error tails) instead of synthetic errors.
 3. Add Part A's calibrated estimates as a condition: they are the only source of a center of mass.
 4. Train a policy with randomisation centred on each estimate, the experiment the tracker's C3 describes in full.
+
+### C6: the whole pipeline linked, on 18 real objects' mass & size (2026-12-20)
+
+**Yes. Part B's estimate plus a few test pushes makes planned pushes land far closer than defaults do: 9.0 cm from the target with 2 test pushes & 5.4 cm with 5, against 43.7 cm with defaults (open-loop means).** Most of what Part B brings, it brings when you cannot push first: alone it cuts 43.7 cm to 18.8 cm. Once you can push, calibration does most of the work from either starting point, & Part B's extra help is small: 1.8 cm with 2 test pushes (interval includes 0) & 0.9 cm with 5 (interval just excludes 0).
+
+This is the first run of the full chain: photos of a product -> Part B -> test pushes & calibration -> a push plan -> where the object lands.
+
+**Read this before the numbers.**
+
+- **Only mass & size are real measurements** (YCB, weighed on a scale). The "real" world is a simulated box with that mass & size. Friction & center of mass were never measured for these objects, so their true values are drawn from stated distributions.
+- **Part B looks better here than it would on new objects.** Its search was tuned on these same YCB objects.
+- **Calibration has it easy.** It fits the same simulator that plays reality, so nothing is wrong except the four numbers & the camera noise. On a real robot expect worse.
+
+#### Setup
+
+Rules were fixed in the docstring of `payoff/real_objects.py` before the run (commit `0b3a5f5`), after a smoke run of 4 draws on 3 objects that changed no setting. One run, 15.4 minutes on an M1 Pro, nothing tuned afterwards.
+
+- **Objects:** the 18 weighed YCB products, 8 g to 1.1 kg, each lying on its largest face. 30 draws each, 540 episodes: friction uniform in 0.2 to 0.8, center of mass from a bell curve with a std of 7% of the side (B23's spread for real X-rayed objects), target 15 to 35 cm away. Every condition gets the same draws, targets & planner randomness.
+- **Part B:** replayed from its cache, 0 API requests, $0. Search gave a mass for 15 objects. For the **padlock, timer & Rubik's cube** it gave none, so the learned estimator (ABO + image2mass heads) answered.
+- **Defaults:** C3's, 0.65 kg & friction 0.38, centered, whatever the object's size.
+- **Calibration:** CMA-ES on the box's recorded path (2 mm & 1 degree of camera noise), starting from the estimate, with test pushes sized from it. Small budget: 2 pushes, 104 simulated worlds. Large: 5 pushes, 304 worlds. Each world plays all the pushes.
+- **Task, planner & scores:** C3's. Lost boxes count as 1 m. Brackets are 95% bootstrap intervals that resample the 18 objects, not the episodes.
+
+#### Final distance from the target
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth | 1.1 [0.9, 1.2] | 0.9 [0.8, 1.1] | 89% | 0% | 0.5 [0.4, 0.6] | 0.3 [0.3, 0.4] | 97% | 0% |
+| defaults | 43.7 [31.8, 56.8] | 28.7 [21.6, 51.8] | 1% | 20% | 44.5 [29.8, 61.3] | 23.7 [13.0, 81.7] | 7% | 29% |
+| Part B | 18.8 [14.7, 24.1] | 15.1 [13.3, 18.5] | 4% | 1% | 13.1 [8.3, 19.2] | 7.5 [5.1, 11.1] | 17% | 2% |
+| defaults + small calibration | 10.8 [9.8, 11.9] | 8.8 [7.6, 9.8] | 12% | 0% | 4.7 [3.7, 5.9] | 2.5 [1.9, 3.1] | 44% | 0% |
+| Part B + small calibration | 9.0 [7.2, 11.6] | 6.0 [4.6, 7.4] | 20% | 0% | 3.1 [2.0, 4.9] | 1.5 [1.3, 1.9] | 61% | 0% |
+| defaults + large calibration | 6.3 [5.2, 7.6] | 3.0 [2.5, 3.9] | 37% | 0% | 1.9 [1.2, 2.7] | 0.8 [0.7, 1.0] | 79% | 0% |
+| Part B + large calibration | 5.4 [4.6, 6.4] | 2.5 [2.0, 3.1] | 42% | 0% | 1.3 [1.0, 1.7] | 0.8 [0.6, 0.9] | 86% | 0% |
+| (not pushing at all) | 25.3 | 25.4 | 0% | 0% | 25.3 | 25.4 | 0% | 0% |
+
+Paired by episode:
+
+| first | second | open-loop: first minus second, cm | closed-loop |
+|---|---|---|---|
+| defaults | Part B | 24.9 [12.4, 38.9] | 31.4 [15.4, 49.5] |
+| defaults + small calibration | Part B + small calibration | 1.8 [-0.4, 3.5] | 1.6 [-0.0, 3.0] |
+| defaults + large calibration | Part B + large calibration | 0.9 [0.1, 1.7] | 0.6 [0.2, 1.1] |
+| defaults | Part B + small calibration | 34.7 [22.2, 48.5] | 41.4 [26.1, 58.4] |
+| Part B | Part B + small calibration | 9.8 [5.9, 14.8] | 9.9 [5.6, 16.0] |
+| Part B + small calibration | Part B + large calibration | 3.5 [2.1, 5.5] | 1.8 [0.8, 3.3] |
+| Part B + large calibration | truth | 4.4 [3.6, 5.2] | 0.8 [0.5, 1.2] |
+
+#### Parameter error, before & after calibration
+
+Medians over the 540 episodes:
+
+| numbers | mass error | mass, worst tenth above | friction error | center of mass, mm | worlds simulated |
+|---|---|---|---|---|---|
+| defaults | 100% | 4014% | 34% | 8.6 | 0 |
+| Part B | 14% | 107% | 34% | 8.6 | 0 |
+| defaults + small calibration | 29% | 146% | 31% | 9.3 | 104 |
+| Part B + small calibration | 22% | 75% | 26% | 6.0 | 104 |
+| defaults + large calibration | 8% | 64% | 9% | 1.7 | 304 |
+| Part B + large calibration | 8% | 37% | 9% | 1.6 | 304 |
+
+#### Split by how good Part B's mass was
+
+"Good" = within a factor of 1.3 of the scale. Open-loop mean error, cm:
+
+| planned with | mass good (11 objects) | mass bad (7 objects) | without the 2 markers (16 objects) |
+|---|---|---|---|
+| truth | 1.1 [0.9, 1.2] | 1.1 [0.8, 1.4] | 1.0 [0.9, 1.2] |
+| defaults | 37.9 [24.4, 53.0] | 52.8 [33.2, 72.2] | 38.5 [27.8, 50.0] |
+| Part B | 15.6 [12.6, 19.4] | 23.8 [16.1, 35.3] | 19.8 [15.5, 25.6] |
+| defaults + small calibration | 10.6 [9.4, 12.1] | 11.1 [9.4, 12.7] | 10.7 [9.6, 11.9] |
+| Part B + small calibration | 8.7 [6.5, 12.3] | 9.4 [7.5, 11.3] | 9.0 [7.1, 11.7] |
+| defaults + large calibration | 6.1 [4.8, 7.7] | 6.6 [4.8, 8.7] | 6.2 [5.0, 7.4] |
+| Part B + large calibration | 5.5 [4.4, 6.8] | 5.4 [4.3, 6.3] | 5.4 [4.5, 6.4] |
+| **A. defaults minus Part B** | 22.3 [6.6, 39.6] | 29.0 [10.8, 48.3] | 18.7 [8.3, 30.5] |
+| **B. small budget: defaults minus Part B** | 1.9 [-1.4, 4.3] | 1.8 [0.3, 3.2] | 1.7 [-0.7, 3.6] |
+| **B. large budget: defaults minus Part B** | 0.6 [-0.1, 1.3] | 1.3 [-0.1, 3.1] | 0.8 [-0.0, 1.6] |
+
+Median mass error in the same split:
+
+| numbers | mass error, Part B good | mass error, Part B bad |
+|---|---|---|
+| defaults | 76% | 248% |
+| Part B | 7% | 66% |
+| defaults + small calibration | 26% | 38% |
+| Part B + small calibration | 21% | 23% |
+| defaults + large calibration | 8% | 8% |
+| Part B + large calibration | 7% | 10% |
+
+#### Every object
+
+Open-loop mean error in cm, 30 draws each:
+
+| object | measured, g | Part B, g | truth | defaults | Part B | defaults + small calibration | Part B + small calibration | defaults + large calibration | Part B + large calibration |
+|---|---|---|---|---|---|---|---|---|---|
+| Chips can | 205 | 165 | 1.2 | 49.0 | 13.4 | 9.2 | 6.0 | 4.0 | 4.4 |
+| Master chef can | 414 | 350 | 1.0 | 19.9 | 16.8 | 10.9 | 7.7 | 6.2 | 5.2 |
+| Cracker box | 411 | 645 | 0.7 | 25.1 | 26.3 | 6.9 | 6.7 | 3.6 | 2.8 |
+| Sugar box | 514 | 499 | 1.0 | 16.4 | 15.7 | 8.9 | 5.9 | 5.1 | 2.8 |
+| Tomato soup can | 349 | 358 | 1.1 | 25.9 | 12.6 | 8.9 | 8.6 | 6.4 | 4.7 |
+| Mustard bottle | 603 | 596 | 1.0 | 14.3 | 14.7 | 9.6 | 6.5 | 4.8 | 5.4 |
+| Tuna fish can | 171 | 175 | 0.8 | 57.3 | 12.6 | 11.6 | 5.0 | 3.2 | 5.1 |
+| Pudding box | 187 | 136 | 0.8 | 55.7 | 18.1 | 9.3 | 5.6 | 5.2 | 4.6 |
+| Gelatin box | 97 | 108 | 0.6 | 78.2 | 9.8 | 10.1 | 6.5 | 4.4 | 3.5 |
+| Potted meat can | 370 | 397 | 1.2 | 21.4 | 13.4 | 8.3 | 9.0 | 6.5 | 4.7 |
+| Bleach cleanser | 1131 | 1056 | 1.4 | 24.2 | 24.1 | 12.6 | 25.2 | 10.5 | 9.4 |
+| Windex bottle | 1022 | 757 | 1.4 | 20.7 | 16.1 | 14.0 | 9.2 | 10.6 | 5.1 |
+| Power drill | 895 | 989 | 1.5 | 20.5 | 29.2 | 16.5 | 9.7 | 11.4 | 10.0 |
+| Padlock | 304 | 103 | 1.3 | 27.4 | 21.7 | 12.3 | 13.9 | 6.3 | 7.0 |
+| Large marker | 16 | 16 | 1.0 | 89.5 | 9.0 | 10.1 | 6.2 | 4.9 | 5.1 |
+| Small marker | 8 | 16 | 1.9 | 81.4 | 12.4 | 13.2 | 11.6 | 10.0 | 6.2 |
+| Timer | 102 | 267 | 0.7 | 84.3 | 55.6 | 11.2 | 10.7 | 3.4 | 4.6 |
+| Rubik’s Cube | 94 | 195 | 0.9 | 75.0 | 16.2 | 11.2 | 8.1 | 7.4 | 7.1 |
+
+#### What it says
+
+- **You cannot push first: use Part B.** 24.9 cm better than defaults [12.4, 38.9], still 18.7 cm [8.3, 30.5] without the two markers, & better for 15 of 18 objects. But 18.8 cm is not a working push: only 4% land within 2 cm, & not pushing at all leaves the object 25.3 cm away.
+- **You can push first: calibrate, whatever you start from.** Two test pushes take Part B from 18.8 to 9.0 cm & defaults from 43.7 to 10.8 cm. Five take them to 5.4 & 6.3 cm.
+- **Part B's extra help after calibration is small & not firmly shown.** Open-loop it is 1.8 cm [-0.4, 3.5] at the small budget & 0.9 cm [0.1, 1.7] at the large one, & the second interval touches 0 without the markers. Closed-loop points the same way (1.6 & 0.6 cm). All the point estimates favour Part B. Its clearest gain is in the worst cases: the worst-tenth mass error after calibration is 75% against 146% (small) & 37% against 64% (large).
+- **Two pushes are too few to pin down the numbers.** Where Part B's mass was already good, the small calibration made it worse (median error 7% to 21%), because the search ignores how sure Part B was & noise can be explained by several combinations of mass, friction & center of mass. The pushes still landed closer, 15.6 to 8.7 cm: the fitted numbers reproduce the motion together even when each is off. Weighing the fit by the estimate's std is the obvious thing to try; it was not tried here.
+- **Part B's mass being bad does not break the chain.** For those 7 objects, large calibration ends at the same 5.4 cm.
+- **A bad friction guess can waste the test pushes.** For the bleach cleanser Part B says friction 0.14, far below every value drawn here. Checked after the run: 30 of its 60 small-budget pushes moved the box less than 1 cm, & the small calibration did not help (24.1 to 25.2 cm). Choosing each push after seeing the last would avoid this.
+- **There is a gap left.** The best row is still 4.4 cm from the truth open-loop (0.8 cm closed-loop), with a perfect simulator. More pushes or a longer search would shrink it; how much was not tested.
+
+#### Limits
+
+- Nothing was pushed for real. Cans, bottles & markers are boxes here: they do not roll, & their contents do not slosh.
+- The defaults do not use the object's size, which every condition knows. A default of "size x a typical density" would be harder to beat, above all for the markers, where 0.65 kg is absurd. Comparison A is against C3's default only.
+- The comparison is only as good as the drawn friction & center of mass. Part B's friction cannot be scored here, since the true value is made up.
+- 18 objects, so the intervals on 11 & 7 objects are rough.
+- The calibrator is CMA-ES. Part A's trained editor was not run: its checkpoint is on another machine & it was trained on another scene, so it needs an adapter or retraining. The calibrator is one swappable function for that purpose.
+- Planning uses the estimates' means, as the pipeline does today. C3 found that means overshoot when the mass is very uncertain (the timer, 267 ± 400 g, is the worst Part B row).
+- Every condition used one planner setting & one kind of task, & the force-driven pusher makes it sensitive to physics on purpose (see C3).
+
+Reproduce (needs B27's caches & photos in `data/ycb/`, & the estimator's heads): the commands are in `payoff/README.md`.
