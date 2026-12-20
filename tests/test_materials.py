@@ -315,16 +315,16 @@ def test_state_combined_uses_every_row():
 
 
 def test_tier_4_family_derived_is_labelled_and_graded_d(table):
-    r = friction_lookup("MDF")
+    r = friction_lookup("hardboard")
     assert r.tier == 4 and r.grade == "D" and r.family == "engineered_wood_boards"
-    assert r.members == ("plywood",)
-    ply = lookup("plywood")
-    assert (r.low, r.high) == (ply.friction_kinetic_low, ply.friction_kinetic_high)
+    assert set(r.members) == {"plywood", "mdf", "particleboard"}
+    assert r.low == min(lookup(n).friction_kinetic_low for n in r.members)
+    assert r.high == max(lookup(n).friction_kinetic_high for n in r.members)
     ref = r.estimate.reference
     assert ref.startswith("tier 4 of 5") and "DERIVED, not sourced" in ref
     assert "plywood" in ref and "grade D" in ref and table.families[r.family].justification in ref
-    # Wider than the member it was derived from: same range, lower grade.
-    assert r.estimate.std > friction_estimate("plywood").std
+    # Wider than any member it was derived from.
+    assert all(r.estimate.std > friction_estimate(n).std for n in r.members)
     assert r.estimate.std == pytest.approx(
         GRADE_STD_FACTOR["D"] * max((r.high - r.low) / (2 * RANGE_Z), FRICTION_MIN_REL_STD * r.estimate.mean))
     # Several members: the envelope of all of them, each listed.
@@ -338,7 +338,7 @@ def test_derived_values_are_never_written_into_the_sourced_columns(table):
     """Sourced & derived stay separate: a material that only has a derived
     value still has EMPTY sourced cells & no pair rows of its own."""
     derived = [m for m in table.materials.values() if friction_lookup(m.name).tier == 4]
-    assert {"mdf", "particleboard", "hardboard", "silicone", "bamboo"} <= {m.name for m in derived}
+    assert {m.name for m in derived} == {"hardboard", "silicone", "bamboo"}
     for m in derived:
         assert not m.has_friction and not m.has_kinetic_friction and not m.has_static_friction, m.name
         assert not m.friction_sources and not table.pairs_for(m.name), m.name
@@ -350,9 +350,9 @@ def test_derived_values_are_never_written_into_the_sourced_columns(table):
 
 
 def test_tier_5_default(table):
-    # Unknown material; a known one with no source & no family; a family
-    # with no sourced member (foams).
-    for name in ("unobtainium", None, "cork", "foam"):
+    # Unknown material; no name at all; a known one with no source & no
+    # family; one whose family has no sourced member (soft foams).
+    for name in ("unobtainium", None, "cork", "foam rubber"):
         r = friction_lookup(name)
         assert r.tier == 5 and r.grade is None and r.pairs == () and r.low is None
         assert r.estimate.source == "default"
@@ -460,7 +460,7 @@ def test_spread_between_independent_sources_is_reported():
 
 def test_std_widens_as_the_grade_drops():
     assert GRADE_STD_FACTOR["A"] < GRADE_STD_FACTOR["B"] < GRADE_STD_FACTOR["C"] < GRADE_STD_FACTOR["D"]
-    for name, state in (("wood", "kinetic"), ("brass", "kinetic"), ("cast iron", "static"), ("mdf", "kinetic")):
+    for name, state in (("wood", "kinetic"), ("brass", "kinetic"), ("cast iron", "static"), ("hardboard", "kinetic")):
         r = friction_lookup(name, state=state)
         base = max((r.high - r.low) / (2 * RANGE_Z), FRICTION_MIN_REL_STD * r.estimate.mean)
         assert r.estimate.std == pytest.approx(GRADE_STD_FACTOR[r.grade] * base), name
@@ -477,11 +477,45 @@ def test_std_floor_when_the_source_gives_one_value():
     assert d.std == pytest.approx(GRADE_STD_FACTOR["C"] * DENSITY_MIN_REL_STD * d.mean) and d.std > 0
 
 
+# ---- rows added from the wider search ---------------------------------------
+
+
+def test_polypropylene_now_has_independent_sources(table):
+    ev = table.evidence("PP", "kinetic")
+    # A conference paper (primary) & a resin maker's sheet: grade A.
+    assert {"villacorta2013", "ineos"} <= {g[0] for g in ev.by_group} and ev.grade == "A"
+    r = friction_lookup("polypropylene", against="steel")
+    assert r.tier == 1 and (r.low, r.high) == (0.28, 0.28)
+
+
+def test_context_columns_separate_laminated_from_raw_board(table):
+    rows = table.exact_pairs("MDF", "steel", "kinetic")
+    by_finish = {p.surface_finish.split(";")[0]: p.low for p in rows}
+    assert by_finish["laminated external surface"] == 0.25
+    assert by_finish["non-laminated external surface"] == 0.68
+    assert all(p.sliding_speed == "22 mm/s" and p.load for p in rows)
+
+
+def test_foam_on_foam_and_design_values_stay_out_of_the_general_ranges(table):
+    eps = lookup("styrofoam")
+    # Foam on foam reaches 1.16, but only an exact-pair lookup sees it.
+    assert eps.friction_high < 0.8
+    r = friction_lookup("EPS", against="EPS", state="static")
+    assert r.tier == 1 and r.high == 1.16 and r.evidence.n_independent == 1
+    # The cargo-securing code's recommended values feed no range at all.
+    code = [p for p in table.pairs if p.source.key == "ctu_code_2014"]
+    assert code and all(not p.applies_to and p.source.type == "design_standard" for p in code)
+    # ...but an exact-pair lookup does see them, next to the measured rows,
+    # & reports both sources.
+    r = friction_lookup("cardboard", against="cardboard", state="static")
+    assert r.tier == 1 and r.high == 0.5 and r.evidence.n_independent == 2
+
+
 # ---- families ---------------------------------------------------------------
 
 
 def test_families_file(table):
-    assert {"polyolefins", "styrenics", "engineered_wood_boards", "elastomers", "foams"} <= set(table.families)
+    assert {"polyolefins", "styrenics", "engineered_wood_boards", "elastomers", "soft_foams"} <= set(table.families)
     seen = set()
     for f in table.families.values():
         assert f.justification and len(f.members) >= 2
@@ -532,7 +566,7 @@ def test_unknown_material_density_gets_the_labelled_default(table):
 
 def test_estimates_pass_the_shared_format_checks(tmp_path):
     """Put the estimates in an ObjectEstimate & round-trip it through JSON."""
-    for name in ("oak", "silicone", "mdf", "unobtainium"):
+    for name in ("oak", "silicone", "hardboard", "unobtainium"):
         est = ObjectEstimate(
             id="obj_1", label=f"{name} block", dimensions_m=(0.1, 0.1, 0.05),
             # "friction" is one of the four fixed-unit parameters, so this

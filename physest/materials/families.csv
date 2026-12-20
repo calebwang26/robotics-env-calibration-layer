@@ -4,7 +4,7 @@ styrenics,polystyrene;abs,"ABS is a styrene copolymer; both are hard, glassy, am
 engineered_wood_boards,plywood;mdf;particleboard;hardboard,"All are flat boards of wood veneer, fibre or chips bonded with resin, with a pressed wood surface."
 solid_wood,wood;oak;pine;maple;beech;walnut;bamboo,"Bamboo is a woody, lignocellulosic material used like hardwood; the others are solid timber."
 elastomers,rubber;silicone;polyurethane,"All are soft, rubbery polymers whose friction is dominated by surface deformation & adhesion."
-foams,polyurethane_foam;foam_rubber;expanded_polystyrene,"All are low-density cellular polymers. No member has a sourced friction value yet, so the family derives nothing."
+soft_foams,polyurethane_foam;foam_rubber,"Both are soft, flexible foams. Rigid expanded polystyrene is deliberately left out: it is a stiff bead foam, & its only friction data are against smooth plastic sheet. No member has a sourced friction value yet, so this family derives nothing."
 glasses,glass;borosilicate_glass,Both are smooth silicate glasses.
 stones,stone;marble;granite,Marble & granite are both polished natural stone.
 woven_fabrics,fabric;cotton;linen;velvet;silk,All are woven textile surfaces.

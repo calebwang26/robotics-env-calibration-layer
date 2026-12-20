@@ -110,7 +110,13 @@ GRADES = ("A", "B", "C", "D")
 GRADE_STD_FACTOR = {"A": 1.0, "B": 1.25, "C": 1.5, "D": 2.0}
 
 # What kind of publication a source is (sources.csv `type` column).
-SOURCE_TYPES = ("primary_measurement", "supplier_datasheet", "compiled_table", "encyclopedia")
+#   primary_measurement  the authors measured it themselves (a paper, a test report)
+#   supplier_datasheet   a maker's or distributor's "typical value" sheet
+#   compiled_table       a handbook table gathered from elsewhere
+#   design_standard      a recommended value in a code of practice (chosen to be safe, not measured)
+#   encyclopedia         an encyclopedia article
+SOURCE_TYPES = ("primary_measurement", "supplier_datasheet", "compiled_table",
+                "design_standard", "encyclopedia")
 
 # ---- The context of a friction value ---------------------------------------
 #
