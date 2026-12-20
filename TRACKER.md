@@ -108,12 +108,11 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Answer keys: measured friction totals only 28 + 6 + 8 values across three datasets. Center of mass has no measured key at all; XDen-1K's is derived from X-ray reconstruction & 54 of 882 objects fail a consistency check. IPE-Real is unreleased (recheck later). VisPhysQuant images (13 GB) & XDen-1K meshes (14.5 GB) not downloaded.
 
-- Center of mass: the only answer key (XDen-1K) is computed from X-ray scans, not measured on a scale. Does that satisfy "numbers need to be based on ground truth", or should center of mass be scored only inside the simulator?
-- The only real pushing datasets (MIT Push, Omnipush) can't be downloaded. Emailing the MIT Push authors for a copy would be on the owner's behalf; want to do that?
-
 ## Waiting on the owner
 
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
+- Center of mass: the only answer key (XDen-1K) is computed from X-ray scans, not measured on a scale. Does that satisfy "numbers need to be based on ground truth", or should center of mass be scored only inside the simulator?
+- The only real pushing datasets (MIT Push, Omnipush) can't be downloaded. Emailing the MIT Push authors for a copy would be on the owner's behalf; want to do that?
 
 ## Owner decisions
 
