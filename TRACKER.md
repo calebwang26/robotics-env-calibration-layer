@@ -46,7 +46,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
-| B11 | Joints from manuals: first slice (verify answer keys such as Real-IKEA, extract joint type, axis & limits from product pages & manuals, test on about 5 products) | in progress | coding agent 3 | |
+| B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
 | B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
 | B13 | Join the search layer end to end (describe, search, extract, match, estimate) behind the shared cache & run it on about 10 well-documented products | in progress | coding agent 4 | |
 
@@ -98,6 +98,9 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Material table after the wider search: 32 of 50 default friction answers still rest on a single evidence group (grade C); cork & the soft foams still fall back to the default; seven materials have no kinetic row. Grade-to-uncertainty multipliers are a judgement, not calibrated.
 - Most published friction measurements use loads far above a tabletop object, & real measurements for wood on steel (0.10 to 0.30) sit below the handbook range (0.2 to 0.6). Table values need scoring against the measured answer keys (B9).
 
+- Joints: no public dataset gives measured joint limits, friction or damping for named furniture. Real-IKEA has no public release; ArtVIP's 37 IKEA assets are usable for type, count & axis only (its limits are round defaults, & its licence is unclear, so nothing from it is committed).
+- Joints: documentation stated a range for only 2 of 12 joints; axis direction is always inferred from the part name; position of the axis on the object is unknown. Possible next steps: look up the hinge's own page for a door's angle; restrict sources to the maker's domain; fix the hinge 2-pack count.
+
 ## Waiting on the owner
 
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
@@ -123,9 +126,10 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.21 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 & up to $4 for coding agent 3 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.64 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
 | 2026-12-19 | B2 & B3 development & a 5-product smoke test (17 requests, 11 web searches) | up to $3 | about $0.18 (ledger estimate) |
 | 2026-12-19 | B4 & B5 development & a 12-page extraction check (two runs) | up to $3 | about $0.033 |
+| 2026-12-19 | B11 joints: development & an 11-product run (45 requests, 23 web searches, 10 PDF manuals) | up to $4 | about $0.43 |
