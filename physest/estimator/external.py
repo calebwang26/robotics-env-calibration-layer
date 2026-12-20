@@ -46,7 +46,7 @@ import numpy as np
 from physest.datasets import phys101, visphysquant
 from physest.datasets.remote import HEADERS, fetch_zip_members, open_remote_zip
 from physest.estimator import metrics
-from physest.estimator.predict import DEFAULT_DIR, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
+from physest.estimator.predict import ABO_DIR, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
 
 VISPHYSQUANT_ZIP = ("https://drive.usercontent.google.com/download"
                     "?id=1WXYOrB4HMEPkNWG3MQMnCn2PP_3gwG33&export=download&confirm=t")
@@ -223,7 +223,7 @@ def print_results(title, results):
 def main():
     from physest.estimator import crops
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--checkpoints", default=DEFAULT_DIR)
+    ap.add_argument("--checkpoints", default=ABO_DIR)
     ap.add_argument("--skip-visphysquant", action="store_true")
     a = ap.parse_args()
     predictor = Predictor(a.checkpoints)

@@ -48,13 +48,13 @@ from physest.estimator.external import constant_guess, cube_dims, fetch_phys101_
 from physest.estimator.familiarity import Familiarity
 from physest.estimator.families import build_families, split_by_family
 from physest.estimator.head import HeadConfig, train_head
-from physest.estimator.predict import DEFAULT_DIR, FAMILIARITY, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
+from physest.estimator.predict import ABO_DIR, COMBINED_DIR, FAMILIARITY, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
 
 LOOKALIKE = 0.9          # photo similarity at or above which two photos count as look-alikes
 WITH_SIZE = dict(use_dims=True, use_type=False, use_image=True)                    # as run_v2's "image + dims"
 WITHOUT_SIZE = dict(use_dims=False, use_type=False, use_image=True, target="mass")  # as "image only"
 I2M_DIR = "checkpoints/physest_estimator_image2mass"
-BOTH_DIR = "checkpoints/physest_estimator_abo_image2mass"
+BOTH_DIR = COMBINED_DIR   # the bundle predict() loads by default
 RESTRICTION = "trained on image2mass: non-commercial research use only; never commit or upload"
 
 
@@ -315,7 +315,7 @@ def main():
                      f"{len(i2m_train)} image2mass products (family-split, seed 0)")
         train_bundle(a.out_both, abo_train + i2m_train, abo_val + i2m_val, embeddings, densest,
                      f"{len(abo_train)} ABO + {len(i2m_train)} image2mass products (family-split, seed 0)")
-    bundles = {"ABO (B15/B17)": Predictor(DEFAULT_DIR), "image2mass": Predictor(a.out_image2mass),
+    bundles = {"ABO (B15/B17)": Predictor(ABO_DIR), "image2mass": Predictor(a.out_image2mass),
                "ABO + image2mass": Predictor(a.out_both)}
 
     # ---- 2. the held-out tables
