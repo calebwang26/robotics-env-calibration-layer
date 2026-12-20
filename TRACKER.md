@@ -177,7 +177,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $4.24 on the API, $0 on AWS. Allowed for work in progress: up to $3 each for coding agents 4, 7 & 9 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $4.24 on the API, under $0.05 on AWS. Allowed for work in progress: up to $3 each for coding agents 4, 7 & 9 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -188,3 +188,4 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-19 | B14 part 1: search hardening development & dev-set runs (223 requests, 36 web searches) | up to $4 (shared with part 2) | about $0.69 |
 | 2026-12-19 | B14 part 2: held-out 20-product run (B14 total 443 requests, 80 web searches, about $1.50) | up to $4 (shared with part 1) | about $0.81 |
 | 2026-12-19 | B9 part 2: search chain on 18 weighed YCB products, two chain versions (370 requests, 88 web searches) | up to $3 | about $1.66 |
+| 2026-12-20 | AWS: one t3.medium for about 10 minutes to test the EMMa download speed from a cloud machine (no faster: Stanford's server is the limit). Machine, firewall rule & key deleted afterwards | under $0.20 | under $0.05 (estimate; billing lags) |
