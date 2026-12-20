@@ -61,6 +61,7 @@ from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
 from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
 from physest.search.fetch import FetchError, fetch_page
 from physest.search.extract import object_counts, pack_count
+from physest.search.fallback import learned_mass
 from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
                                   stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
@@ -224,6 +225,7 @@ class PipelineTrace:
     revised_description: ObjectDescription | None = None  # set if it changed anything
     extra_query: str = ""              # the one extra search that was run, if any
     blocked_mass: ParamEstimate | None = None  # a mass the sanity check refused, if any
+    fallback: str = ""         # set when search gave no mass: why, & what the estimator did
     candidates: list = field(default_factory=list)  # CandidateTrace, in reading order
     chosen: int | None = None          # index into `candidates`
     chosen_why: str = ""
@@ -543,7 +545,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                  fetch=None, complete=None, check=None, revise=None, against=None,
                  photo_checks=DEFAULT_PHOTO_CHECKS, second_reading=True, model=DEFAULT_MODEL,
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
-                 max_candidates=DEFAULT_MAX_CANDIDATES):
+                 max_candidates=DEFAULT_MAX_CANDIDATES, estimator=None,
+                 estimator_checkpoints=None):
     """Run one object through the whole search layer.
 
     query            photos & (optionally) the measured size
@@ -568,11 +571,24 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      the friction lookup; None means unknown
     max_candidates   how many candidate pages are read (pages that cannot be
                      fetched at all are skipped & do not count)
+    estimator        what to do when search gives no mass. None (the default):
+                     ask the learned estimator (fallback.learned_mass). False:
+                     ask nothing, so a missing mass means "search found none"
+                     (the evaluation scripts that score search alone want
+                     this). A function: a stand-in for
+                     physest.estimator.predict.predict, for tests.
+    estimator_checkpoints  folder with the estimator's trained heads; None
+                     for its default (checkpoints/physest_estimator)
 
     Returns (estimate, trace). The estimate always validates against the
-    shared format. It has "mass" only if search found a matching page with a
-    weight: when "mass" is absent the caller should fall back to the learned
-    estimator. "friction", "com_x" & "com_y" are always present; their
+    shared format. "mass" comes from search when a matching page lists a
+    weight (source `exact_match` or `near_match`). When search gives none, it
+    is the learned estimator's own answer, passed through untouched: source
+    `learned_estimator`, or `default` when the estimator itself declined
+    because the photo is unlike its training photos. `trace.fallback` then
+    says why search failed. "mass" is absent only when the estimator is
+    turned off, has no trained heads on disk, or failed; `trace.fallback`
+    says which. "friction", "com_x" & "com_y" are always present; their
     `source` says whether they came from the material table (`material_table`,
     or `similar_material` when derived from related materials) or are defaults.
     """
@@ -614,8 +630,24 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                     note="; ".join(n for n in (
                         mass.note, "the data sanity check failed (see the flags), so this "
                                    "is a rough guide only & its std was widened") if n))
+        if mass is None and estimator is not False:
+            # Search has no mass: ask the learned estimator, & record why
+            # search failed next to whatever it answers.
+            blocked = trace.blocked_mass is not None
+            why = ("the weight found failed the data sanity check" if blocked else
+                   trace.chosen_why or "; ".join(trace.errors) or "no page was chosen")
+            names = [n for n in material_names if n]
+            mass, problem = learned_mass(
+                query, material=names[0] if names else None,
+                checkpoint_dir=estimator_checkpoints,
+                predict_fn=estimator if callable(estimator) else None)
             if mass is not None:
-                params = {"mass": mass, **params}
+                trace.fallback = (f"search gave no mass ({why}); the mass is the learned "
+                                  f"estimator's answer, source '{mass.source}', unchanged")
+            else:
+                trace.fallback = f"search gave no mass ({why}); {problem}, so there is no mass"
+        if mass is not None:
+            params = {"mass": mass, **params}
         params.update(default_center_of_mass(query.dimensions_m))
         trace.notes.append("center of mass is the project's wide default (no evidence)")
         trace.cost = ledger.total(cache.root, since=spent_before)
@@ -982,7 +1014,9 @@ def format_trace(estimate, trace):
             if p.note:
                 out.append(f"            note: {p.note}")
     if "mass" not in estimate.params:
-        out.append("  mass      (none from search: fall back to the learned estimator)")
+        out.append("  mass      (none)")
+    if trace.fallback:
+        out.append(f"  FALLBACK: {trace.fallback}")
     for note in trace.notes:
         out.append(f"  note: {note}")
     for flag in trace.flags:
@@ -1027,6 +1061,10 @@ def main(argv=None):
                     help="candidates compared with the photo per round (0 = off)")
     ap.add_argument("--no-second-reading", action="store_true",
                     help="don't re-read the photo & search again when nothing is exact")
+    ap.add_argument("--no-estimator", action="store_true",
+                    help="when search gives no mass, do not ask the learned estimator")
+    ap.add_argument("--checkpoints", default=None, metavar="DIR",
+                    help="folder with the estimator's trained heads (default: its own)")
     ap.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
     ap.add_argument("--no-cache", action="store_true",
                     help="ignore saved results & call the API again (costs money)")
@@ -1046,7 +1084,9 @@ def main(argv=None):
             query, blocked_domains=blocked, cache=cache, against=a.against, model=a.model,
             max_queries=a.max_queries, fetch_pages=a.fetch_pages,
             photo_checks=a.photo_checks, second_reading=not a.no_second_reading,
-            max_candidates=a.max_candidates)
+            max_candidates=a.max_candidates,
+            estimator=False if a.no_estimator else None,
+            estimator_checkpoints=a.checkpoints)
     except CacheMiss as e:
         raise SystemExit(str(e))
     print(format_trace(estimate, trace))
