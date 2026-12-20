@@ -221,3 +221,146 @@ Choices behind the defaults:
 - Deduplicate product families before splitting (group by photo similarity or shared name), so validation & early stopping see genuinely new products. This should also repair most of the overconfidence.
 - Re-check calibration on that split, & widen sigma after the fact if it is still too narrow.
 - Test on objects outside ABO before trusting the numbers for real scenes.
+
+### B15: estimator second version, part 1: family split, calibration, saved head (2026-12-19)
+
+B7 found that copies of benchmark objects sit in the training data & that the model's uncertainty was too narrow for objects it had not seen the like of. This part fixes the split, checks the uncertainty again, & makes the model usable on one object at a time. The B7 tables above are kept as they were; nothing in them was re-run.
+
+#### What changed
+
+1. **Product families.** Before splitting, products are grouped into families (`physest/estimator/families.py`). Two products are in the same family if any of these holds, & links are followed transitively (A~B & B~C puts all three together):
+   - they use the same main photo (same ABO image id);
+   - their photo embeddings have cosine similarity of 0.95 or more;
+   - their titles start with the same 6 words after lower-casing & dropping punctuation (ABO titles lead with brand & product line & end with colour or size).
+
+   ABO has no field naming a product's variants or parent listing (checked), so the grouping has to be inferred. Placeholder photos are excluded from the two photo rules: 780 listings show a brand logo or an "Image Coming Soon" card instead of the product (one logo is the main photo of 569 products of 65 product types), & linking on those would weld unrelated products together. A photo counts as a placeholder when 10 or more products of 4 or more product types share it, or when it is 0.95-similar to one that does (20 distinct images in all).
+
+   Result: **31,980 products fall into 12,260 families**; 7,817 are single products, the largest has 1,751 members, & 5,994 products sit in families of 50 or more. The largest families are loose mixtures (the 1,751 are sofas & chairs chained together by similar photos). That errs in the safe direction: merging too much can only make held-out data less like training data.
+2. **Train / validation split by family** (10% of families to validation, by a hash of the family id): 28,872 training & 2,608 validation products, with no family on both sides. Early stopping & calibration now see products the model has no copy of.
+3. **Three training sets, side by side**, each scored on the same ABO-500 objects:
+   - *standard*: all 28,872 (comparable to B7 & to published numbers, but copies of benchmark objects are in training);
+   - *families removed*: minus every family that contains any of the 500 benchmark objects (25,226 left);
+   - *look-alikes 0.9*: minus every product whose photo is 0.9-similar to a benchmark object's, the stricter B7 test (25,746 left).
+
+   The same removal is applied to validation.
+4. **Calibration** (`physest/estimator/calibration.py`): one number that multiplies every sigma, fitted on the family-held-out validation set so that errors divided by sigma have spread 1. The best guess is not changed.
+
+Reproduce (about 6 minutes on the M1 Pro, CPU, after B7's `embed` step):
+
+```
+uv run python -m physest.estimator.run_v2 --save checkpoints/physest_estimator
+```
+
+#### Table 3: ABO-500 test split (100 objects), family-split training
+
+Mean of 3 seeds. "As trained" & "calibrated" are the share of true masses inside the model's 68% / 95% bands before & after the sigma scale.
+
+| method | training data | ADE (kg) | ALDE | APE | MnRE | as trained | sigma scale | calibrated |
+|---|---|---|---|---|---|---|---|---|
+| per-type median density | standard | 193.00 | 1.065 | 12.57 | 0.528 | 66% / 91% | 1.32 | 80% / 93% |
+|  | families removed | 220.13 | 1.178 | 14.18 | 0.480 | 66% / 85% | 1.33 | 77% / 91% |
+|  | look-alikes 0.9 | 213.84 | 1.166 | 13.78 | 0.482 | 64% / 86% | 1.31 | 77% / 93% |
+| MLP: dims + type | standard | 9.53 | 0.557 | 0.80 | 0.636 | 68% / 95% | 1.19 | 78% / 96% |
+|  | families removed | 8.23 | 0.644 | 0.68 | 0.601 | 67% / 93% | 1.12 | 74% / 95% |
+|  | look-alikes 0.9 | 10.05 | 0.655 | 0.81 | 0.601 | 64% / 92% | 1.16 | 70% / 96% |
+| MLP: image only, no sizes | standard | 4.86 | 0.482 | 0.53 | 0.672 | 73% / 91% | 1.08 | 76% / 93% |
+|  | families removed | 5.32 | 0.548 | 0.58 | 0.634 | 61% / 90% | 1.10 | 66% / 92% |
+|  | look-alikes 0.9 | 5.90 | 0.639 | 0.63 | 0.602 | 59% / 83% | 1.12 | 62% / 86% |
+| MLP: image + dims | standard | 4.27 | 0.374 | 0.41 | 0.716 | 74% / 99% | 1.16 | 81% / 99% |
+|  | families removed | 5.03 | 0.462 | 0.46 | 0.664 | 56% / 89% | 1.19 | 65% / 96% |
+|  | look-alikes 0.9 | 5.81 | 0.485 | 0.50 | 0.655 | 60% / 90% | 1.14 | 65% / 93% |
+| **MLP: image + dims + type** | standard | 4.73 | 0.357 | 0.41 | 0.729 | 78% / 98% | 1.17 | 83% / 99% |
+|  | families removed | 4.66 | 0.437 | 0.46 | 0.678 | 67% / 93% | 1.16 | 74% / 96% |
+|  | look-alikes 0.9 | 5.41 | 0.443 | 0.45 | 0.676 | 65% / 91% | 1.14 | 73% / 95% |
+
+For reference, from B7's tables: NeRF2Physics reports ALDE 0.771 & MnRE 0.552 on this split; the B7 full model scored ALDE 0.297 (standard) & 0.428 (look-alikes 0.9, coverage 52% / 79%).
+
+#### Table 4: all 500 ABO-500 objects
+
+| method | training data | ADE (kg) | ALDE | APE | MnRE | as trained | sigma scale | calibrated |
+|---|---|---|---|---|---|---|---|---|
+| per-type median density | standard | 105.61 | 1.133 | 8.66 | 0.521 | 65% / 91% | 1.32 | 79% / 94% |
+|  | families removed | 119.09 | 1.221 | 9.73 | 0.486 | 63% / 87% | 1.33 | 75% / 93% |
+|  | look-alikes 0.9 | 116.20 | 1.218 | 9.47 | 0.486 | 62% / 87% | 1.31 | 73% / 94% |
+| MLP: dims + type | standard | 9.07 | 0.683 | 0.86 | 0.622 | 68% / 94% | 1.19 | 76% / 96% |
+|  | families removed | 9.29 | 0.777 | 0.76 | 0.582 | 64% / 90% | 1.12 | 70% / 93% |
+|  | look-alikes 0.9 | 10.05 | 0.778 | 0.86 | 0.580 | 62% / 90% | 1.16 | 69% / 93% |
+| MLP: image only, no sizes | standard | 4.98 | 0.427 | 0.43 | 0.696 | 78% / 96% | 1.08 | 80% / 97% |
+|  | families removed | 5.92 | 0.492 | 0.52 | 0.662 | 67% / 92% | 1.10 | 70% / 95% |
+|  | look-alikes 0.9 | 6.73 | 0.574 | 0.54 | 0.628 | 63% / 89% | 1.12 | 69% / 92% |
+| MLP: image + dims | standard | 4.29 | 0.434 | 0.46 | 0.734 | 77% / 96% | 1.16 | 82% / 97% |
+|  | families removed | 5.15 | 0.507 | 0.51 | 0.688 | 65% / 90% | 1.19 | 72% / 93% |
+|  | look-alikes 0.9 | 5.83 | 0.533 | 0.54 | 0.677 | 67% / 91% | 1.14 | 72% / 93% |
+| **MLP: image + dims + type** | standard | 4.52 | 0.431 | 0.45 | 0.738 | 79% / 96% | 1.17 | 84% / 98% |
+|  | families removed | 5.16 | 0.498 | 0.50 | 0.694 | 69% / 92% | 1.16 | 74% / 94% |
+|  | look-alikes 0.9 | 5.43 | 0.509 | 0.51 | 0.689 | 68% / 92% | 1.14 | 74% / 94% |
+
+For reference: PUGS reports ALDE 0.661 & MnRE 0.576 on all 500 (see B7 for the caveat that their numbers come from a different pipeline with different inputs).
+
+#### Family-held-out validation (our own data, products with no relative in training)
+
+| method (standard training data) | objects | ALDE | MnRE | as trained | sigma scale | calibrated |
+|---|---|---|---|---|---|---|
+| per-type median density | 2,608 | 0.861 | 0.548 | 72% / 93% | 1.32 | 82% / 96% |
+| MLP: dims + type | 2,608 | 0.646 | 0.613 | 67% / 91% | 1.19 | 75% / 95% |
+| MLP: image only, no sizes | 2,608 | 0.600 | 0.626 | 69% / 93% | 1.08 | 73% / 95% |
+| MLP: image + dims | 2,608 | 0.537 | 0.656 | 69% / 92% | 1.16 | 75% / 95% |
+| MLP: image + dims + type | 2,608 | 0.553 | 0.649 | 69% / 92% | 1.17 | 76% / 94% |
+
+#### What the numbers say
+
+- **The honest accuracy on a product the model has no copy of is ALDE of about 0.44 to 0.55**, not B7's 0.30. The two removal protocols agree with each other (0.437 & 0.443 on the test split; 0.498 & 0.509 on all 500), & our own family-held-out validation says 0.55. B7's validation score of about 0.31 was inflated by variants on both sides of the split.
+- **The model still beats the published baselines with every copy removed** (ALDE 0.44 against 0.771 on the test split, 0.50 against 0.661 on all 500), with the same caveat as B7: we are given measured dimensions, they are not.
+- **The "standard" number got worse, 0.297 to 0.357, & that is expected.** The training data is nearly the same; what changed is that early stopping now watches unfamiliar products, so training stops before the model has finished memorising variants. Part of B7's 0.297 was memory.
+- **Under the look-alike test the model is no better than B7** (0.443 against 0.428; seed-to-seed spread is about 0.03). The family split makes the evaluation honest; it does not make the model more accurate on new objects.
+- **Sizes still matter most, type still adds little.** Image + dims beats image only at every protocol; adding type changes ALDE by 0.02 to 0.04, about the seed noise.
+
+#### Is the uncertainty honest now?
+
+Mostly, & much more than in B7.
+
+- **As trained, on family-held-out validation**, the 68% band holds (66% to 69% for the image models) & the 95% band is slightly narrow (91% to 93%).
+- **On the benchmark with look-alikes removed**, the full model as trained covers 65% / 91% on the test split & 68% / 92% on all 500. B7 had 52% / 79% on the same test. So the family split alone repaired most of the overconfidence, as B7 guessed it would.
+- **After the single sigma scale** (about 1.15, so sigmas grow by 15%): 73% / 95% on the look-alike-removed test split, 74% / 94% on all 500, 76% / 94% on validation. The 95% band is now right; the 68% band is now a little too wide.
+- **Why one number can't fix both bands:** the errors have heavier tails than a bell curve. Most errors are smaller than sigma suggests & a few are much larger. The scale that gives unit spread is pulled up by the few large ones (1.14 to 1.19); the scale that puts exactly 68% in the band would be 0.93 to 1.09. We use the first, because for Part A a band that is slightly too wide is the safer mistake.
+- **Still not honest: image + dims & image only without type**, on the 100-object test split with look-alikes removed (60% / 90% & 59% / 83% as trained; 65% / 93% & 62% / 86% calibrated). On all 500 the same models are fine (72% / 93% & 69% / 92% calibrated), so some of this is the small test split, but the photo-only model's bands should be read as somewhat too narrow for unfamiliar objects.
+- **Widening sigma with distance from the training data: checked, not added.** Splitting validation into quarters by distance to the nearest training photo, the error does rise in the farthest quarter (mean absolute log error 0.49, 0.48, 0.50, 0.62) but the model's own sigma already rises with it (0.68, 0.61, 0.63, 0.73), so the spread of error / sigma is nearly flat (1.08, 1.09, 1.07, 1.13). There is nothing substantial left for a distance term to correct.
+
+This replaces B7's advice ("treat the mass std as too small by a factor of about 1.5"): the saved heads below already include their fitted scale.
+
+#### Saved heads & predicting one object
+
+`run_v2 --save` writes two heads into `checkpoints/physest_estimator/` (git-ignored, about 1 MB each: a torch state dict plus a JSON file with settings, normalisation numbers & the sigma scale). Both are trained on the standard set, seed 0:
+
+| file | inputs | used when | validation ALDE | sigma scale (this seed) |
+|---|---|---|---|---|
+| `image_dims` | photo + measured size | size is known | 0.54 | 1.09 |
+| `image_only` | photo | size is not known | 0.60 | 1.00 |
+
+The shipped head leaves product type out: it adds about the seed noise, & a caller outside ABO has no ABO product type to give.
+
+```python
+from physest.estimator.predict import predict
+est = predict(image_path, dimensions_m, product_type=None)   # -> ObjectEstimate
+```
+
+- `dimensions_m` is (length, width, height) in meters, or `None`. With sizes the estimate has mass, friction, com_x & com_y; without, mass & friction only (the center-of-mass default is a fraction of the size, & there is no size).
+- `product_type` is accepted & currently ignored.
+- Keyword extras: `item_id`, `label`, `material` (used for the friction lookup), `embedding` (skip the encoder), `checkpoint_dir`.
+- First call loads the image encoder (about 5 s here); later calls reuse it.
+
+From the command line:
+
+```
+uv run python -m physest.estimator.predict --image chair.jpg --dims 0.5 0.5 0.9 --material Wood
+```
+
+Example, the same chest of drawers as in B7 (true weight 40.0 kg, a test object; note the standard training set contains its look-alikes): with sizes, mass 39.1 ± 11.1 kg (median 37.6); photo only, 38.5 ± 16.3 kg (median 35.4).
+
+#### Caveats added by this part
+
+- **The family rule is a heuristic.** It over-merges (safe) & can still miss a variant whose title & photo both differ. The look-alike test is kept alongside it for that reason.
+- **The saved heads are trained on the standard set**, so they have seen copies of benchmark objects. That is right for use (more data) but means they must not be re-scored on ABO-500 as if they were clean; use the tables above.
+- **One seed is saved**, & its sigma scale differs from the 3-seed mean in the tables (1.09 & 1.00 against 1.16 & 1.08).
+- **780 training listings have a logo or "coming soon" card instead of a photo.** They are still in the training data; the image model can learn nothing from them. Dropping them is a possible small improvement, not tried.
+- Everything here is still ABO catalog photos with seller-entered weights. The first test on other data is the next part.

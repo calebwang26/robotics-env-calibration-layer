@@ -94,18 +94,38 @@ def object_estimate(item_id, dims_m, mu_log_density, sigma_log, label="", materi
                 "default". Length is taken as the x axis & width as y.
     """
     mu_mass = log_density_to_log_mass(mu_log_density, dims_m)
-    mean, std = lognormal_mean_std(mu_mass, sigma_log)
+    how = (f"learned density model: ln(density) = {mu_log_density:.3f} +- {sigma_log:.3f}, "
+           "times the bounding-box volume")
+    params = {"mass": _mass_param(mu_mass, sigma_log, how), "friction": friction_for(material)}
+    params.update(center_of_mass_default(dims_m))
+    return ObjectEstimate(id=item_id, label=label, dimensions_m=tuple(dims_m), params=params)
+
+
+def object_estimate_without_size(item_id, mu_log_mass, sigma_log, label="", material=None):
+    """The same, for an object whose size is not known: the model predicted
+    ln(mass) straight from the photo. Mass & friction are filled in; the center
+    of mass is left out, because its default is a fraction of the object's size
+    & there is no size to take a fraction of."""
+    how = f"learned mass model, photo only, no size: ln(mass) = {mu_log_mass:.3f} +- {sigma_log:.3f}"
+    return ObjectEstimate(id=item_id, label=label, dimensions_m=None, params={
+        "mass": _mass_param(mu_log_mass, sigma_log, how), "friction": friction_for(material)})
+
+
+def _mass_param(mu_log_mass, sigma_log, how):
+    mean, std = lognormal_mean_std(mu_log_mass, sigma_log)
+    note = (f"{how}; median mass {math.exp(mu_log_mass):.4g} kg. "
+            "mean & std are those of the lognormal, so the mean is above the median")
+    return ParamEstimate(mean, std, "kg", "learned_estimator", note=note)
+
+
+def center_of_mass_default(dims_m):
+    """{"com_x", "com_y"}: the wide, centred default described above. A public
+    function so other code (e.g. the search pipeline) can use the same default
+    instead of keeping its own copy."""
     length, width, _ = dims_m
-    mass_note = (f"learned density model: ln(density) = {mu_log_density:.3f} +- {sigma_log:.3f}, "
-                 f"times the bounding-box volume; median mass {math.exp(mu_mass):.4g} kg. "
-                 "mean & std are those of the lognormal, so the mean is above the median")
-    return ObjectEstimate(
-        id=item_id, label=label, dimensions_m=tuple(dims_m),
-        params={
-            "mass": ParamEstimate(mean, std, "kg", "learned_estimator", note=mass_note),
-            "friction": friction_for(material),
-            "com_x": ParamEstimate(0.0, COM_STD_FRACTION * length, "m", "default",
-                                   note=_COM_NOTE.format(side="length", size=length)),
-            "com_y": ParamEstimate(0.0, COM_STD_FRACTION * width, "m", "default",
-                                   note=_COM_NOTE.format(side="width", size=width)),
-        })
+    return {
+        "com_x": ParamEstimate(0.0, COM_STD_FRACTION * length, "m", "default",
+                               note=_COM_NOTE.format(side="length", size=length)),
+        "com_y": ParamEstimate(0.0, COM_STD_FRACTION * width, "m", "default",
+                               note=_COM_NOTE.format(side="width", size=width)),
+    }
