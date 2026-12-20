@@ -37,17 +37,17 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
 | B1 | Data: ABO listings loader. 31,493 usable training products (weight & all three dimensions), ABO-500 benchmark objects excluded. No hand-weighed objects (owner's decision) | done | coding agent | [#5](https://github.com/calebwang26/robotics-env-calibration-layer/pull/5) |
-| B2 | Object describer | todo | calebwang26 (with coding agent) | |
-| B3 | Search with cache | todo | calebwang26 (with coding agent) | |
-| B4 | Match checker | todo | calebwang26 (with coding agent) | |
-| B5 | Spec extractor | todo | calebwang26 (with coding agent) | |
-| B6 | Estimate builder & material tables: every Part B output covers mass, friction & center of mass, each with uncertainty. Material table (friction & density ranges, every number sourced) being built first | in progress | second coding agent | |
-| B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent | |
+| B2 | Object describer | in progress | coding agent 3 | |
+| B3 | Search with cache | in progress | coding agent 3 | |
+| B4 | Match checker | in progress | coding agent 4 | |
+| B5 | Spec extractor | in progress | coding agent 4 | |
+| B6 | Estimate builder & material tables: every Part B output covers mass, friction & center of mass, each with uncertainty. Material table (friction & density ranges, every number sourced) being built first | in progress | coding agent 2 (table); coding agent 4 (search half) | |
+| B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent 1 | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals | todo | calebwang26 (with coding agent) | |
-| B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | todo | coding agent (after B7) | |
+| B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
 
 ## Part C: joining the two & showing the payoff
 
@@ -97,6 +97,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
 | 2026-12-19 | Tracker lives in `TRACKER.md` | |
+| 2026-12-19 | Use several coding agents in parallel where it makes work faster, not for its own sake | how work is routed |
 | 2026-12-19 | AWS: up to $200 of rented compute at the master agent's discretion, when it speeds work up; needs a dedicated limited AWS user first | rented compute only; separate from the $300 API budget |
 | 2026-12-19 | Every number used as a right answer must come from measured ground truth | Part B evaluation; choice of datasets |
 | 2026-12-19 | Part B predicts every quantity Part A covers (mass, friction, center of mass), not mass alone | B6, B7 & later Part B outputs |
@@ -109,7 +110,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: $0 on each.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: $0 on each. Allowed for development tests in progress: up to $3 each for coding agents 3 & 4 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
