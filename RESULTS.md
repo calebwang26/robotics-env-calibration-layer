@@ -845,6 +845,57 @@ Reading of this, as a recommendation only:
 - Physics 101's size is its measured volume, not a bounding box, so the with-size result is somewhat kind to the model; VisPhysQuant has no size at all. There is still no test of the with-size path on real, cluttered scenes with real bounding boxes.
 - Similarity to the training photos catches "this photo is unlike ABO". It cannot catch an object that looks like an ABO product but is not one (a foam prop shaped like a brick).
 
+### B20, part 1: what the image2mass dataset is (2026-12-19)
+
+**Question.** B17 found that the estimator fails outside the ABO catalogue because it cannot tell a dense object from a light one, & that ABO's products are mostly light for their box (median 142 kg/m3). The owner obtained the image2mass Amazon dataset (Standley et al., CoRL 2017) through its request form. Before training on it: what is in it, & is it a different kind of data from ABO?
+
+**Terms.** The dataset is for "non-commercial research and educational purposes" only. No image2mass data, photo, embedding or trained weight is committed or uploaded; **any head trained on it carries the same non-commercial restriction.** Details & the safe way the files are read: `docs/image2mass.md`.
+
+**Method.** `uv run python -m physest.datasets.image2mass --zip <archive> --compare <photo folders>` reads every record straight from the zip through a restricted reader (the records are pickles from outside, so plain unpickling is never used), converts pounds & inches to SI, applies the same sanity limits as the ABO loader, & prints the statistics below. Effective density = weight / bounding-box volume, as for ABO.
+
+**Counts.** 149,914 records read, 149,914 kept (0 dropped by our limits, 0 refused by the safe reader): 141,950 train, 6,529 validation, 1,435 test. The paper's hand-cleaned test set is 924 items, so the test folder holds 511 more than they scored on.
+
+**Mass per band, next to ABO** (ABO = the 31,493 clean products of B1):
+
+| Band | image2mass | share | median density | ABO | share | median density |
+|---|---|---|---|---|---|---|
+| under 10 g | 2,111 | 1.4% | 101 | 656 | 2.1% | 32 |
+| 10 to 100 g | 22,494 | 15.0% | 280 | 3,376 | 10.7% | 181 |
+| 100 g to 1 kg | 84,429 | 56.3% | 239 | 12,536 | 39.8% | 228 |
+| 1 to 10 kg | 40,880 | 27.3% | 189 | 8,970 | 28.5% | 140 |
+| over 10 kg | 0 | 0% | n/a | 5,955 | 18.9% | 46 |
+
+image2mass is a tabletop-object dataset: 4.5 g to 6.35 kg, median 408 g, nothing over 6.35 kg (a hard cut-off at 14 lb; sizes are cut at 30 inches). It has 24,605 products under 100 g against ABO's 4,032.
+
+**Effective density (kg/m3 of bounding box).**
+
+| Set | What it is | 2.5% | 25% | median | 75% | 97.5% |
+|---|---|---|---|---|---|---|
+| ABO | catalogue listings, includes furniture | 7 | 47 | 143 | 354 | 2,208 |
+| image2mass | filtered listings | 26 | 107 | 225 | 472 | 1,640 |
+| image2mass household set (56) | weighed by the authors, bare | n/a | 106 | 347 | 575 | n/a |
+| HILO (253; from the dataset survey, not re-derived here) | bare household objects | | | 216 | | |
+
+Physics 101's 651 kg/m3 is mass over the object's true volume, not its box, so it is not comparable with this column; HILO shows the gap (656 over mesh volume, 216 over its box).
+
+- image2mass's median is 1.6 times ABO's, & its spread is narrower (standard deviation of ln density 1.06 against 1.45). Its densities are cut at exactly 10 & 2,500 kg/m3, so the lightest & densest listings were removed by the authors; solid steel or lead objects (over 2,500 per box volume) are absent by construction.
+- 16.1% of image2mass is above 651 kg/m3 & 7.7% above 1,000, against 12.3% above 651 for ABO. So dense objects are a little more common, not a lot.
+- **Item weight or shipping weight, bare or boxed?** The paper says only "listed weights and dimensions" & the field is named `weight`; neither says which Amazon field it was. What can be said: listings whose photo shows the box were filtered out; the median density (225) sits next to bare household objects measured over their boxes (HILO 216, the authors' own weighed set 347) rather than next to ABO (143); & 60% of weights are round multiples of 0.05 lb, so they are seller-entered listing values, not scale readings. That is consistent with mostly bare-item weights, & does not prove it.
+
+**Categories.** There is no category field. The file name carries the search phrase that found the product (78% of records: a noun plus an adjective, 16,637 distinct nouns, at most 93 products each: suitcase, coffee mug, soap dispenser, pillbox, figurine, wall clock, wiper motor ...) or an Amazon category path (22%: Tools & Home Improvement 8,149; Electronics 8,066; Sports & Outdoors 4,385; Toys & Games 3,319; Health & Personal Care 3,217; Beauty 2,452; Baby 2,099; Office Products 1,529). The mix is far wider than ABO's furniture, phone cases & home goods: car parts, tools, kitchenware, toys, cosmetics. The phrase is a search query, not a label: it is often wrong about what the product is.
+
+**Photos.** WebP, 512 x 512, RGB, white background in all 2,000 sampled; one photo per product; no two records share a photo.
+
+**Thickness mask.** A 32 x 32 map of how thick the object is at each pixel, **predicted by the authors' own network** (trained on ShapeNet renders), not measured. Not useful to us: it is another model's guess, would not exist for a new photo, & its mean has no relation to listed density (correlation -0.06 in log space).
+
+**Overlap, by exact photo bytes.** 0 of ABO's 27,750 downloaded photos, 0 of Physics 101's 101, 0 of VisPhysQuant's 221. This only rules out identical files (image2mass re-encoded everything to WebP, so identical files were unlikely anyway); look-alike products are checked with embeddings in part 2. The records carry no ASIN or title, so overlap with ABO cannot be checked by product id.
+
+**The 56-object household test set** is not in the archive. It is public in the authors' GitHub repository (photos) & a Google Sheet (weights & sizes): 12 g to 1.2 kg, median 167 g.
+
+**What this means for part 2.** image2mass is the right *kind* of data (small, bare-looking, varied tabletop objects, five times ABO's size) & its density distribution is shifted toward real objects. But its density range was clipped to 10 to 2,500, the weights are still listing values, & the labels are still "weight over a box of unknown orientation". Whether a head trained on it learns to tell foam from steel is an experiment, not something these statistics settle.
+
+**Not checked.** Which 924 of the 1,435 test records the paper used. Whether weights include packaging (not determinable from the data). Near-duplicate overlap (part 2). Label noise rate: the paper itself shows a "nine-inch alarm clock" listed at 0.07 lb.
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
