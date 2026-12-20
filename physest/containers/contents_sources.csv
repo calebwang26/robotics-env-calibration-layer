@@ -1,0 +1,6 @@
+key,url,title,type,unit,saved_as,what_it_is,accessed
+fao_density,https://www.fao.org/4/ap815e/ap815e.pdf,FAO/INFOODS Density Database Version 2.0 (2012),compiled_table,g/ml,pdf,"FAO's table of food densities & bulk densities, compiled from food composition tables & handbooks; each row names the table it came from (USDA, UK 6th, ASI, ...)",2026-12-20
+et_food_bulk,https://www.engineeringtoolbox.com/foods-materials-bulk-density-d_1819.html,Engineering ToolBox: Food Products - Bulk Densities,compiled_table,kg/m^3,html,online handbook table (compiled; primary sources not given per row),2026-12-20
+et_liquids,https://www.engineeringtoolbox.com/liquids-densities-d_743.html,Engineering ToolBox: Liquid Densities,compiled_table,kg/m^3,html,online handbook table (compiled; a temperature is given per row),2026-12-20
+sds_clorox_bleach,https://www.thecloroxcompany.com/wp-content/uploads/2020/12/US001153-Clorox-Regular-Bleach2_3.pdf,Clorox Regular-Bleach2 safety data sheet (revision of 2020),supplier_datasheet,g/ml,pdf,the maker's safety data sheet for one household bleach; specific gravity is relative to water,2026-12-20
+sds_mmcd_laundry,https://www.webstaurantstore.com/documents/sds/mmcd_laundry_lavender.pdf,MMCD Laundry Detergent Lavender safety data sheet (2024),supplier_datasheet,g/ml,pdf,the maker's safety data sheet for one liquid laundry detergent,2026-12-20
