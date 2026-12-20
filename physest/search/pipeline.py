@@ -647,11 +647,14 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             mass = dataclasses.replace(mass, std=max(mass.std, gap),
                                        note="; ".join(n for n in (mass.note, text) if n))
 
-    # 6. Materials. The first name is the describer's contact material: the
-    # surface that touches the table, which is what friction is about. After
-    # it, an exact page describes this very product, so its materials come
-    # before the photo's other materials; for a near match the other way round.
-    contact, others = description.materials[:1], description.materials[1:]
+    # 6. Materials. The describer's contact material comes first: the surface
+    # that touches the table, which is what friction is about (if it gave
+    # none, its main material stands in). After it, an exact page describes
+    # this very product, so its materials come before the photo's other
+    # materials; for a near match the other way round.
+    contact = ((description.contact_material,) if description.contact_material
+               else description.materials[:1])
+    others = tuple(m for m in description.materials if m not in contact)
     page_materials = chosen.specs.materials if chosen.verdict.level != "none" else ()
     if chosen.verdict.level == "exact":
         names = (*contact, *page_materials, *others)
