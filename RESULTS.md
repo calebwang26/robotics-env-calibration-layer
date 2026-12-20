@@ -3156,6 +3156,35 @@ Open-loop mean error in cm, 30 draws each:
 
 Reproduce (needs B27's caches & photos in `data/ycb/`, & the estimator's heads): the commands are in `payoff/README.md`.
 
+### C6 with Part A's editor: Part B -> editor -> pushing task (2026-12-20)
+
+**Run.** `uv run python -m payoff.real_objects --editor checkpoints/c6_editor_300k.pt --processes 7`, C6's exact design (18 weighed YCB objects x 30 draws, same seeds), with Titanicspike's editor trained in C6's world (A17, #58; checkpoint sent by Titanicspike, not in git, loaded as plain weights). One run, 28 minutes on the M1 Pro, no API calls. The CMA-ES rows reproduce C6's published numbers exactly.
+
+**Open-loop mean distance from the target, cm** (closed-loop in brackets), all 18 objects:
+
+| start | no calibration | CMA-ES, 2 pushes (104 worlds) | editor, 2 pushes (6 worlds) | CMA-ES, 5 pushes (304) | editor, 5 pushes (6) |
+|---|---|---|---|---|---|
+| defaults | 43.7 (44.5) | 10.8 (4.7) | 7.7 (2.4) | 6.3 (1.9) | 6.4 (2.1) |
+| Part B | 18.8 (13.1) | 9.0 (3.1) | 7.1 (2.0) | 5.4 (1.3) | 5.6 (1.4) |
+
+Truth: 1.1 (0.5). Not pushing: 25.3.
+
+**Paired differences, open-loop, intervals over objects** (positive: the second lands closer):
+
+| first | second | all 18 | without the 2 markers |
+|---|---|---|---|
+| Part B + CMA-ES, 2 pushes | Part B + editor, 2 pushes | 1.9 [0.9, 2.9] | |
+| defaults + editor, 2 pushes | Part B + editor, 2 pushes | 0.6 [-0.4, 1.6] (closed-loop 0.4 [0.1, 0.8]) | 0.2 [-0.7, 1.2] |
+| defaults + editor, 5 pushes | Part B + editor, 5 pushes | 0.8 [-0.3, 2.2] | 0.5 [-0.6, 1.9] |
+
+(The defaults-vs-Part B editor rows were computed by the master agent from the raw results after the run, with the same bootstrap over objects; the rest are the script's own tables.)
+
+**Mass error after calibration (median):** editor 4% (2 pushes) & 2 to 3% (5 pushes) from either start, against 22 to 29% & 8% for CMA-ES.
+
+**Verdict.** The whole pipeline works with the editor, & the editor is the better calibrator at 2 pushes: closer landings & far better numbers with 6 simulations instead of 104; at 5 pushes it ties CMA-ES. Once the editor calibrates, Part B's starting guess adds little: 0.2 to 0.8 cm open-loop, not shown with confidence; a small closed-loop gain at 2 pushes. Part B's clear value remains the case where nothing can be pushed first (18.8 vs 43.7 cm).
+
+**Limits.** Same as C6: the simulator plays reality (no model mismatch, the easy case for a learned editor), only mass & size are measured, Part B's search was tuned on these objects, & C3's default ignores size. The editor was trained on a broad range around defaults, so starting from defaults is in-distribution for it.
+
 ### C7: calibration with Part B's estimate as a prior (MAP) against plain fitting (2026-12-20)
 
 **No. With 2 test pushes, calibrating by maximum a posteriori does not beat C6's plain fit, from Part B or from defaults, & it does not keep good Part B masses from getting worse (median error 7% before, 19% after plain fit, 20% after MAP).** Part B + MAP against Part B + plain fit: 0.2 cm [-0.9, 1.3] open-loop. Part B + MAP against defaults + MAP: 0.8 cm [-1.1, 2.5]. Neither interval excludes 0. The one clear gain is small & goes to defaults: 1.1 cm [0.3, 1.9] with 2 pushes. A check after the run shows why: in 32 of 32 episodes looked at, the 2-push answer scores worse on its own objective than the true numbers do, so the bottleneck is the search (104 simulated worlds), not what it scores.
