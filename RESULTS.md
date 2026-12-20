@@ -896,6 +896,157 @@ Physics 101's 651 kg/m3 is mass over the object's true volume, not its box, so i
 
 **Not checked.** Which 924 of the 1,435 test records the paper used. Whether weights include packaging (not determinable from the data). Near-duplicate overlap (part 2). Label noise rate: the paper itself shows a "nine-inch alarm clock" listed at 0.07 lb.
 
+### B20, part 2: does training on image2mass fix the estimator outside ABO? (2026-12-20)
+
+**Question.** B17: outside the ABO catalogue the estimator could not tell dense objects from light ones, & was no better than guessing one mass for everything. Does adding image2mass's 150,000 small-object listings to the training data fix that? What is the honest error for an unfamiliar tabletop object now?
+
+**Short answer: partly.** With a measured size, the new heads are clearly better on every outside test & now beat the fixed-density yardstick everywhere (typical error about 1.5–1.8x on ordinary household objects, about 2.4x on Physics 101). Without a size they are better but still at about the level of a constant guess on phone photos. The density problem itself is **not** fixed: the new heads are better centred, but still give foam & steel nearly the same density.
+
+**Licence.** The two new bundles are trained on image2mass, which is for non-commercial research only. They are in git-ignored checkpoint folders, are not committed or uploaded, & **carry the non-commercial restriction** (it is also written into each saved head's info). The default bundle that `predict.py` loads is unchanged (ABO only).
+
+**Setup.** `uv run python -m physest.estimator.embed_image2mass --zip <archive>` (149,914 photos through the frozen SigLIP 2 encoder, 41 minutes on the laptop GPU, read from the zip in memory), then `uv run python -m physest.estimator.run_image2mass`. Three bundles (a bundle = a head given the size + a head not given it + the familiarity check built from that bundle's own training photos):
+
+| Bundle | Training data | Validation ALDE, with size / photo only | Familiarity thresholds (decline / full trust) |
+|---|---|---|---|
+| ABO (B15/B17) | 28,872 ABO products | 0.524 / (see B15) | 0.706 / 0.782 |
+| image2mass | 128,958 image2mass products | 0.409 / 0.557 | 0.683 / 0.749 |
+| ABO + image2mass | both | 0.430 / 0.549 | 0.685 / 0.754 |
+
+Same head, same settings as B15's "image + dims" & "image only", one seed (differences of about 0.02 ALDE are noise). image2mass was split into families by photo similarity (>= 0.95; 120,612 families for 143,149 products) so validation products have no near-copy in training. Before training, every image2mass photo with similarity >= 0.9 to any test photo was removed: 5,330 photos (5,129 of them look-alikes of image2mass's own test folder, 200 of the household set, 9 of VisPhysQuant & Physics 101, none of HILO).
+
+**Look-alikes found with embeddings** (PR 1 could only check exact copies): 87 of 31,480 ABO products have an image2mass photo at >= 0.95 & 2,189 at >= 0.9; of the ABO-500 test split's 100 objects, 1 & 12. So the two Amazon sets overlap by a few percent at most. For ABO-500 nothing was removed (B15's "standard" protocol, kept so the numbers compare).
+
+**Test sets.** All held out; none was used to fit or choose anything.
+
+| Set | Objects | Size given to the head | What it is |
+|---|---|---|---|
+| Physics 101 | 101 | a cube of the measured volume | bare objects incl. foam & metal; tiny catalogue photos |
+| VisPhysQuant | 221 | none available | weighed objects, one phone frame each |
+| HILO (new) | 237 with a photo, of 253 | real bounding box | bare household objects, **all coated matte white for scanning**; each photo is a crop from a scene of ten objects |
+| image2mass household set (new) | 56 objects, 423 photos | hand-measured L, W, H | weighed by the paper's authors; photos on white, like shop photos |
+| image2mass test folder | 1,435 | listed | held-out listings (not the paper's 924) |
+| ABO-500 test split | 100 | listed | the B7/B15 benchmark |
+
+**The table that matters: ALDE (share of truths inside the 68% / 95% band), heads as trained.** ALDE is the mean absolute error in ln(mass): 0.4 is a typical factor of 1.5, 0.7 a factor of 2, 1.1 a factor of 3. The yardsticks need the answers: one mass for every object (the set's median), & one density for every object times its box.
+
+Photo + size:
+
+| Test set | Constant mass | Constant density | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|---|---|
+| Physics 101, full photo | 1.128 | 1.123 | 1.232 (55% / 85%) | 0.925 (56% / 81%) | **0.918** (56% / 83%) |
+| Physics 101, object crop | 1.128 | 1.123 | 1.410 (47% / 82%) | 0.928 (55% / 79%) | **0.872** (59% / 83%) |
+| HILO, 237 | 0.791 | 0.681 | 0.683 (69% / 89%) | 0.611 (67% / 91%) | **0.592** (68% / 91%) |
+| HILO, no multi-pack rows, 213 | 0.776 | 0.668 | 0.667 (69% / 90%) | 0.595 (67% / 92%) | **0.578** (68% / 91%) |
+| Household set, 423 photos | 0.729 | 0.965 | 0.517 (76% / 100%) | 0.409 (82% / 98%) | **0.388** (86% / 99%) |
+| image2mass test folder | 1.094 | 0.829 | 0.550 (72% / 96%) | **0.391** (73% / 95%) | 0.393 (74% / 95%) |
+| ABO-500 test split | 1.473 | 1.291 | 0.394 (81% / 99%) | 0.715 (39% / 59%) | **0.373** (71% / 96%) |
+
+Photo only:
+
+| Test set | Constant mass | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|---|
+| Physics 101, full photo | 1.128 | 2.519 (14% / 42%) | **1.547** (54% / 85%) | 1.609 (48% / 81%) |
+| Physics 101, object crop | 1.128 | 2.666 (19% / 53%) | 1.701 (47% / 78%) | **1.624** (51% / 85%) |
+| VisPhysQuant, full frame | 1.205 | 1.835 (52% / 77%) | **1.233** (58% / 80%) | 1.396 (51% / 79%) |
+| VisPhysQuant, centre 60% | 1.205 | 1.406 (57% / 82%) | **1.052** (62% / 86%) | 1.260 (53% / 83%) |
+| HILO, 237 | 0.791 | 0.864 (76% / 93%) | **0.719** (78% / 96%) | 0.826 (71% / 94%) |
+| Household set, 423 photos | 0.729 | 0.751 (75% / 95%) | **0.525** (83% / 99%) | 0.613 (79% / 96%) |
+| image2mass test folder | 1.094 | 0.770 (67% / 93%) | **0.537** (73% / 95%) | 0.539 (73% / 96%) |
+| ABO-500 test split | 1.473 | 0.524 (72% / 90%) | 1.426 (33% / 48%) | **0.399** (79% / 95%) |
+
+**The same, after the familiarity check** (what `predict()` would return with each bundle; last pair = share declined / widened):
+
+| Test set, photo + size | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|
+| Physics 101, full photo | 1.367 (80% / 93%; 78% / 21%) | 1.002 (63% / 85%; 17% / 24%) | 0.988 (64% / 86%; 17% / 25%) |
+| Physics 101, object crop | 1.200 (81% / 93%; 54% / 42%) | 0.954 (58% / 80%; 4% / 18%) | 0.904 (65% / 83%; 4% / 19%) |
+| HILO, 237 | 0.680 (89% / 99%; 44% / 51%) | 0.662 (73% / 95%; 3% / 37%) | 0.645 (73% / 95%; 4% / 37%) |
+| Household set | 0.621 (88% / 100%; 26% / 38%) | 0.440 (82% / 98%; 2% / 3%) | 0.420 (85% / 99%; 2% / 3%) |
+| image2mass test folder | 0.694 (87% / 99%; 42% / 32%) | 0.403 (74% / 95%; 1% / 4%) | 0.404 (75% / 96%; 1% / 5%) |
+| ABO-500 test split | 0.453 (81% / 100%; 1% / 6%) | 0.710 (51% / 71%; 5% / 15%) | 0.374 (72% / 96%; 0% / 1%) |
+
+| Test set, photo only | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|
+| Physics 101, full photo | 2.173 (64% / 93%) | 1.727 (58% / 88%) | 1.770 (55% / 87%) |
+| Physics 101, object crop | 2.280 (63% / 88%) | 1.767 (50% / 80%) | 1.696 (54% / 89%) |
+| VisPhysQuant, full frame | 1.355 (79% / 97%) | 1.240 (65% / 86%) | 1.364 (62% / 86%) |
+| VisPhysQuant, centre 60% | 1.300 (80% / 95%) | 1.093 (66% / 88%) | 1.277 (58% / 86%) |
+| HILO, 237 | 0.820 (95% / 100%) | 0.710 (86% / 97%) | 0.783 (80% / 97%) |
+| Household set | 0.683 (89% / 99%) | 0.513 (84% / 99%) | 0.598 (81% / 96%) |
+| image2mass test folder | 1.037 (83% / 98%) | 0.549 (74% / 95%) | 0.546 (75% / 96%) |
+| ABO-500 test split | 0.565 (73% / 95%) | 1.646 (34% / 55%) | 0.423 (79% / 95%) |
+
+**What the tables say.**
+
+1. **With a size, image2mass helps everywhere outside ABO**, & the combined bundle is best or tied on every set. Physics 101: 1.23 to 0.92 (object crop 1.41 to 0.87), now under the fixed-density yardstick (1.12) for the first time. HILO: 0.68 to 0.59 (yardstick 0.68). Household set: 0.52 to 0.39 (yardsticks 0.73 & 0.97).
+2. **Nothing was lost on ABO.** The combined bundle is slightly better on ABO-500 with size (0.394 to 0.373) & much better photo-only (0.524 to 0.399). The image2mass-only bundle is poor on ABO-500 (0.715; photo-only 1.43, guessing 3.5x too light): it has never seen anything over 6.35 kg, & ABO-500 is mostly furniture.
+3. **Without a size it is better but still not good outside shop-style photos.** Physics 101 photo-only fell from 2.5 to 1.5–1.7, still worse than the constant guess (1.13). VisPhysQuant fell from 1.84 to 1.23 (full frame) & from 1.41 to 1.05 (centre crop): only the image2mass-only head on the centre crop beats the constant guess (1.21), & not by much. Photo-only, image2mass alone beats the combined bundle on every outside set (ABO's furniture pulls small-object guesses up).
+4. **The household set is the friendliest test, & the result there is in the range of the paper's.** The paper reports 0.465 for its best single-photo model on these photos, 0.459 for the median person & 0.323 for the median of four people's guesses (we recompute 0.328 from their sheet; single people 0.45 to 0.50). Ours: 0.39 to 0.41. Caveats: one seed; 134 of the 423 photos had an image2mass look-alike (removed from training, but it shows these objects are the kind of thing the training data is full of); photos are on white like shop photos.
+5. **HILO is a shape-only test.** Its objects are painted white, so no head can see material. The gain there (0.68 to 0.59) is from shape & size alone, & the fixed-density yardstick (0.68) is close behind.
+6. **The familiarity check does less with the new bundles, & honesty outside suffers a little.** Far fewer outside photos count as unfamiliar now (Physics 101 object crops: 54% declined with the ABO bundle, 4% with the new ones), because image2mass photos look more like them. But the head is still overconfident on Physics 101: 56–59% / 81–83% of truths inside the bands as trained, 58–65% / 80–86% after the check, against 80–81% / 93% for the ABO bundle with the check. On HILO & the household set the bands are honest (67–86% / 91–99%). So: more accurate, but the 95% band on odd-density objects is too narrow again. Not fixed here (it would mean changing the decline rule, which was accepted as-is in B17).
+
+**Does it tell foam from steel? No.** Predicted against true ln(density), with-size head: correlation / slope (slope 1 = follows the truth, 0 = one density for everything).
+
+| Test set | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|
+| Physics 101, full photo | 0.55 / 0.24 | 0.59 / 0.21 | 0.64 / 0.23 |
+| Physics 101, object crop | 0.51 / 0.25 | 0.59 / 0.21 | 0.66 / 0.27 |
+| HILO, 237 | 0.57 / 0.43 | 0.60 / 0.39 | 0.61 / 0.34 |
+| Household set | 0.85 / 0.77 | 0.92 / 0.74 | 0.94 / 0.75 |
+| image2mass test folder | 0.74 / 0.66 | 0.86 / 0.72 | 0.85 / 0.71 |
+| ABO-500 test split | 0.96 / 0.85 | 0.87 / 0.70 | 0.97 / 0.88 |
+
+Physics 101 by material, median density in kg/m3 (object crops):
+
+| Material | Objects | True | ABO (B15/B17) | image2mass | ABO + image2mass |
+|---|---|---|---|---|---|
+| foam | 7 | 6 | 851 | 542 | 511 |
+| cardboard | 9 | 70 | 745 | 259 | 239 |
+| plastic ring | 5 | 154 | 500 | 419 | 355 |
+| plastic doll | 6 | 243 | 927 | 463 | 587 |
+| hollow rubber | 10 | 365 | 535 | 464 | 472 |
+| hollow wood | 7 | 529 | 3,780 | 1,301 | 1,284 |
+| plastic toy | 4 | 618 | 1,517 | 1,099 | 1,039 |
+| wooden block | 10 | 684 | 2,011 | 425 | 638 |
+| wooden pole | 7 | 731 | 1,807 | 662 | 808 |
+| plastic block | 12 | 863 | 1,882 | 705 | 621 |
+| porcelain | 4 | 1,060 | 1,967 | 1,003 | 987 |
+| rubber | 5 | 1,231 | 2,030 | 1,039 | 1,149 |
+| dough | 4 | 1,380 | 1,604 | 997 | 1,190 |
+| metal coin | 4 | 5,833 | 12,946 | 1,885 | 3,711 |
+| metal pole | 7 | 7,763 | 1,474 | 1,299 | 1,240 |
+
+The ABO head's guesses were about 2x too dense across the board; the new heads are centred correctly for the middle of the range (wood, plastic, porcelain, rubber within about 1.5x). That is where the accuracy gain comes from. But the range of answers is still squeezed: true densities run from 6 to 7,763 (1,300x), the new heads' from about 240 to 3,700 (15x). Foam still comes out at about 500 (true 6) & a steel pole at about 1,250 (true 7,763), i.e. nearly the same. The slope on Physics 101 did not move (0.25 to 0.21–0.27). This fits what PR 1 found in the data: image2mass has nothing under 10 or over 2,500 kg/m3, & its weights are listing values, so it cannot teach the extremes.
+
+**Separate experiment: a small correction fitted on bare objects (not part of the held-out numbers above).** The dataset survey suggested fitting a density correction on a pool of bare objects. Pool: HILO 181 (without the 40 YCB look-alikes by name & the 25 multi-pack rows), household 56 (one photo each), Physics 101 101. Base: the combined bundle's with-size head. Each correction was tested with one whole dataset left out, & with 5 folds by object.
+
+| Method (ALDE; 68% / 95% band) | Test: HILO (fit on other two) | Test: household | Test: Physics 101 | 5 folds by object, pooled |
+|---|---|---|---|---|
+| constant density of the fitting objects | 1.077 | 1.012 | 1.465 | 0.969 |
+| head as it is | 0.614 (65% / 91%) | **0.387** (84% / 98%) | 0.872 (59% / 83%) | 0.653 (66% / 90%) |
+| head + one fitted shift | **0.549** (87% / 99%) | 0.447 (89% / 100%) | **0.849** (65% / 83%) | 0.621 (81% / 95%) |
+| head + a fitted straight line | 0.556 (87% / 100%) | 0.451 (88% / 100%) | 0.883 (56% / 81%) | 0.610 (79% / 96%) |
+| head, fine-tuned | 0.593 (36% / 62%) | 0.394 (59% / 82%) | 0.895 (18% / 41%) | **0.437** (49% / 78%) |
+| new linear head on the embeddings | 1.152 | 0.948 | 1.227 | 0.660 (69% / 95%) |
+
+- **Nothing fitted on the pool transfers reliably to a dataset it has not seen.** One fitted shift helps HILO (0.61 to 0.55) & Physics 101 (0.87 to 0.85) but hurts the household set (0.39 to 0.45). The three sets disagree about the shift because "size" means three different things in them (scan bounding box, hand-measured L x W x H, a cube of the true volume).
+- **Fine-tuning looks good only when it has seen the same dataset** (0.65 to 0.44 by object, pooled) & does nothing with a dataset left out (0.59 / 0.39 / 0.90), while wrecking the bands (18–59% inside the 68% band). This is B17's finding again: in-domain data helps look-alikes, not new kinds of object.
+- What a fitted shift does reliably is widen the bands to honest (81–89% / 95–100% in three of four columns). A few hundred bare objects are enough to calibrate, not to teach density. **Recommendation: do not ship a pooled correction;** keep these sets as tests.
+
+**HILO notes.** Loader `physest/datasets/hilo.py` (CC BY 4.0; views cut by range requests, about 0.17 GB transferred of the 3 GB budget). (1) Every object is coated white, as above. (2) There is no single-object photo: each view is the object's box, projected from its 3D model & pose into the cleanest scene photo (median crop about 230 x 245 px; 234 of 237 crops are fully in frame with under 30% of their box overlapped by a neighbour's). 16 objects are in no scene. (3) The "(Npk)" rows look like per-item masses (a 10.75 oz soup can at 351 g, a ceramic mug at 358 g), but the table does not say; excluding them changes ALDE by 0.01 to 0.04. (4) How mass was measured is not stated.
+
+**Blunt verdict.**
+
+- Does image2mass fix the density problem? **Partly: it fixes the centre, not the spread.** Guesses are no longer 2x too dense, so everyday objects of ordinary density come out much better. Light-for-size & heavy-for-size objects (foam, hollow things, solid metal) are still pulled to the middle.
+- Honest error for an unfamiliar tabletop object now, best bundle:
+  - **photo + measured size:** typically 1.5–1.8x off for ordinary household objects (ALDE 0.39 on the household set, 0.59 on white-painted HILO), about 2.4x off when unusual materials are in the mix (0.87–0.92 on Physics 101, where foam is 80x & steel 6x off). The 68% band is honest on household objects & too narrow for unusual materials.
+  - **photo only:** about 1.7–2x off on clean, shop-like photos of single objects (0.53–0.72), about 3–4x off on phone photos of real scenes (1.05–1.4, about what guessing one mass gives), 5x off on Physics 101.
+- For a robot that must not be surprised by a steel block or a foam block, the estimator still needs either a measured mass, a material label from somewhere else, or an interaction (a push); a photo & a size are not enough.
+
+**Decision needed (not taken here).** Whether to make "ABO + image2mass" the bundle `predict.py` loads by default. It is better on every test with a size, but it is non-commercial-only & its 95% band is less honest on unusual materials. The default is unchanged in this PR.
+
+**Not tested.** More than one seed. A head trained with a density-range prior or a material input. The paper's exact 924-item test set & its 8-rotation test-time averaging. HILO's other viewpoints (only one view per object was fetched). The 16 HILO objects without a scene photo.
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.

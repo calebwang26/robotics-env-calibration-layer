@@ -38,7 +38,9 @@ Files written under data/hilo/ (git-ignored):
     views/views.json         which scene each crop came from & how clean it is
 
 The archive is one 39.5 GB zip. Nothing here downloads it: single files are
-read out of it with HTTP range requests (about 0.2 GB in total for all views).
+read out of it with HTTP range requests (about 30 MB for its table of
+contents, then about 0.15 GB for the simplified 3D models & scene photos). 237 of the 253 objects appear in
+a scene; the other 16 have labels & a 3D model but no photo.
 
 Usage:
     uv run python -m physest.datasets.hilo --fetch          # labels
@@ -283,8 +285,7 @@ def fetch_views(root=DEFAULT_DIR, log=print, workers=4):
         with open(record_path, encoding="utf-8") as f:
             return {oid: os.path.join(views_dir, oid + ".jpg") for oid in json.load(f)}
     index = needed_index(root)
-    raw = HttpRangeFile(ZIP_URL)
-    fetch = retrying(raw._fetch)
+    fetch = retrying(HttpRangeFile(ZIP_URL)._fetch)
     fetch_labels(root, index, fetch)
     cache = os.path.join(root, "cache")   # so an interrupted run picks up where it stopped
 
@@ -333,8 +334,8 @@ def fetch_views(root=DEFAULT_DIR, log=print, workers=4):
         record[oid] = {"scene": scene, "box": [round(v, 1) for v in box], "cleanliness": round(clean, 3)}
     with open(record_path, "w", encoding="utf-8") as f:
         json.dump(record, f, indent=1)
-    log(f"wrote {len(record)} crops from {len(photos)} scene photos; "
-        f"{raw.bytes_fetched / 1e6:.0f} MB transferred after the index")
+    log(f"wrote {len(record)} crops from {len(photos)} scene photos "
+        f"({len(ids) - len(record)} objects appear in no scene)")
     return {oid: os.path.join(views_dir, oid + ".jpg") for oid in record}
 
 

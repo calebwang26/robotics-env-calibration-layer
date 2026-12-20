@@ -211,6 +211,8 @@ def main():
     ap.add_argument("--abo", default="data/abo")
     ap.add_argument("--image2mass", default=image2mass.DEFAULT_DIR)
     ap.add_argument("--retrain", action="store_true", help="train the image2mass bundles even if saved")
+    ap.add_argument("--out-image2mass", default=I2M_DIR, help="where the image2mass-only bundle is saved")
+    ap.add_argument("--out-both", default=BOTH_DIR, help="where the ABO + image2mass bundle is saved")
     a = ap.parse_args()
     t0 = time.time()
     densest = default_table().density_range()[1]
@@ -281,13 +283,17 @@ def main():
     print("|---|---|---|---|---|---|")
     drop = set()
     ref = stack(i2m_pool, embeddings)
-    for name, (rows, emb, _) in tests.items():
+    # ABO rows are listed for information only: nothing is removed for them,
+    # so ABO-500 keeps B15's "standard" protocol (look-alikes left in).
+    compared = {**tests, "ABO-500, all 500 (for information)": (bench, embeddings, True),
+                "ABO training & validation products (for information)": (abo_pool, embeddings, True)}
+    for name, (rows, emb, _) in compared.items():
         q = stack(rows, emb)
         best, close = np.zeros(len(q)), set()
         for i in range(0, len(ref), 20000):
             sims = q @ ref[i:i + 20000].T
             best = np.maximum(best, sims.max(axis=1))
-            if not name.startswith("ABO-500"):   # ABO-500 keeps B15's "standard" protocol: nothing removed
+            if not name.startswith("ABO"):
                 close.update(i2m_pool[i + int(j)]["item_id"] for j in np.nonzero((sims >= LOOKALIKE).any(axis=0))[0])
         drop |= close
         print(f"| {name} | {len(q)} | {np.median(best):.3f} | {int((best >= 0.95).sum())} | "
@@ -298,19 +304,19 @@ def main():
           f"{len(i2m_pool)} remain.")
 
     # ---- training
-    if a.retrain or not os.path.exists(os.path.join(BOTH_DIR, FAMILIARITY + ".json")):
+    if a.retrain or not os.path.exists(os.path.join(a.out_both, FAMILIARITY + ".json")):
         t1 = time.time()
         i2m_family = build_families(i2m_pool, embeddings, block=1000)
         i2m_train, i2m_val = split_by_family(i2m_pool, i2m_family)
         print(f"image2mass families (photo similarity >= 0.95): {len(set(i2m_family.values()))} for "
               f"{len(i2m_pool)} products; train {len(i2m_train)}, validation {len(i2m_val)} "
               f"[{time.time() - t1:.0f}s]")
-        train_bundle(I2M_DIR, i2m_train, i2m_val, embeddings, densest,
+        train_bundle(a.out_image2mass, i2m_train, i2m_val, embeddings, densest,
                      f"{len(i2m_train)} image2mass products (family-split, seed 0)")
-        train_bundle(BOTH_DIR, abo_train + i2m_train, abo_val + i2m_val, embeddings, densest,
+        train_bundle(a.out_both, abo_train + i2m_train, abo_val + i2m_val, embeddings, densest,
                      f"{len(abo_train)} ABO + {len(i2m_train)} image2mass products (family-split, seed 0)")
-    bundles = {"ABO (B15/B17)": Predictor(DEFAULT_DIR), "image2mass": Predictor(I2M_DIR),
-               "ABO + image2mass": Predictor(BOTH_DIR)}
+    bundles = {"ABO (B15/B17)": Predictor(DEFAULT_DIR), "image2mass": Predictor(a.out_image2mass),
+               "ABO + image2mass": Predictor(a.out_both)}
 
     # ---- 2. the held-out tables
     for name, (rows, emb, has_size) in tests.items():
@@ -324,7 +330,7 @@ def main():
     print(f"\nHousehold set, people (from the authors' sheet, 56 objects, given photo & size): "
           f"median of four guesses ALDE {np.mean(np.abs(human - np.log(true))):.3f}; "
           f"single people {', '.join(f'{np.mean(np.abs(np.log(g) - np.log(true))):.3f}' for g in guesses.T)}. "
-          "Paper, Table 1: their best single-photo model 0.465, human median 0.459, human ensemble 0.323.")
+          "Paper, Table 1: their best single-photo model 0.465, 'human median' 0.459, 'human ensemble' 0.323.")
 
     # ---- 3. foam or steel?
     print("\n**Does predicted density follow true density? (with-size head, before the familiarity check)**\n")
@@ -353,6 +359,8 @@ def main():
             ("phys101", [dict(r, dataset="phys101") for r in tests["Physics 101, object photo"][0]],
              tests["Physics 101, object photo"][1])):
         for r in rows:
+            if r["item_id"] not in emb:     # 16 HILO objects appear in no scene photo
+                continue
             key = f"{dataset}:{r['item_id']}"
             pool.append({**r, "item_id": key, "dataset": dataset, "category": f"{dataset}:{r.get('category', '')}"})
             pool_emb[key] = emb[r["item_id"]]
