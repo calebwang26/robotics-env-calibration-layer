@@ -69,7 +69,7 @@ def make_model():
     return model, mujoco.MjData(model)
 
 
-def set_params(model, theta):
+def set_params(model, data, theta):
     """Write theta = [friction, mass, com_x, com_y] into the MuJoCo model."""
     friction, mass, com_x, com_y = theta
     box = model.body("box").id
@@ -78,6 +78,9 @@ def set_params(model, theta):
     model.body_mass[box] = mass
     model.body_inertia[box] = _UNIT_INERTIA * mass
     model.body_ipos[box] = [com_x, com_y, 0.0]
+    # MuJoCo caches numbers derived from mass (used to scale contact forces).
+    # Recompute them, or contacts keep behaving as if the box weighed 1 kg.
+    mujoco.mj_setConst(model, data)
 
 
 def sample_theta(rng, n=None):
@@ -111,7 +114,7 @@ def sample_pushes(rng, n_push=N_PUSH):
 
 def rollout(model, data, theta, start, actions):
     """Simulate the pushes with physics theta. Returns obs [n_push, T, OBS_DIM]."""
-    set_params(model, theta)
+    set_params(model, data, theta)
     obs = np.zeros((len(start), T, OBS_DIM))
     for i in range(len(start)):
         mujoco.mj_resetData(model, data)

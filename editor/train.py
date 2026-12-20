@@ -36,6 +36,7 @@ def main():
     n = len(ds["theta_nom"])
     n_val = max(n // 20, 1)  # hold out 5% to watch for overfitting
     n_train = n - n_val
+    assert n_train >= a.batch, "dataset is smaller than one batch"
     print(f"device={device}  train={n_train}  val={n_val}")
 
     torch.manual_seed(0)

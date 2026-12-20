@@ -13,8 +13,14 @@ import numpy as np
 from envs.push_box import PARAM_HIGH, PARAM_LOW, rollout
 
 
+# Positions are in meters but sin/cos of yaw are order 1, so unweighted they
+# would drown out position. 0.05 m turns a yaw error into roughly how far a
+# box corner is displaced, putting every term in the same units.
+_WEIGHTS = np.array([1, 1, 0.05, 0.05, 1, 1])
+
+
 def traj_loss(obs_a, obs_b):
-    return float(np.mean((obs_a - obs_b) ** 2))
+    return float(np.mean(((obs_a - obs_b) * _WEIGHTS) ** 2))
 
 
 def cmaes_sysid(model, data, start, actions, obs_real, budget=300, seed=0):

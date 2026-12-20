@@ -62,7 +62,7 @@ class Editor(nn.Module):
     @torch.no_grad()
     def predict_theta(self, ds, device="cpu", batch=512):
         """ds: dict of numpy arrays. Returns predicted theta_real & its std,
-        both in physical units."""
+        both in physical units. Not clipped to the parameter ranges."""
         self.eval().to(device)
         means, stds = [], []
         for i in range(0, len(ds["theta_nom"]), batch):
@@ -72,8 +72,7 @@ class Editor(nn.Module):
             r = _RANGE.to(device)
             means.append((b["theta_nom"] + mean * r).cpu().numpy())
             stds.append(((0.5 * logvar).exp() * r).cpu().numpy())
-        theta = np.clip(np.concatenate(means), PARAM_LOW, PARAM_HIGH)
-        return theta, np.concatenate(stds)
+        return np.concatenate(means), np.concatenate(stds)
 
 
 def gaussian_nll(mean, logvar, target):

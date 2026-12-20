@@ -20,10 +20,14 @@ import numpy as np
 from envs.push_box import make_model, rollout, sample_pushes, sample_theta
 
 
+CHUNK = 500  # pairs per job. Fixed, so the data never depends on the core count.
+SPLITS = {"train": 0, "test": 1}  # separate random streams, so they can't overlap
+
+
 def make_pairs(args):
-    """Worker: generate n pairs with its own seed (so workers don't repeat each other)."""
-    seed, n = args
-    rng = np.random.default_rng(seed)
+    """Worker: generate n pairs from its own random stream."""
+    split, seed, job, n = args
+    rng = np.random.default_rng([SPLITS[split], seed, job])
     model, data = make_model()
     out = {k: [] for k in ["theta_nom", "theta_real", "actions", "obs_nom", "obs_real"]}
     for _ in range(n):
@@ -37,12 +41,12 @@ def make_pairs(args):
     return {k: np.array(v, dtype=np.float32) for k, v in out.items()}
 
 
-def generate(n, seed=0, workers=None):
-    workers = workers or os.cpu_count()
-    chunk = int(np.ceil(n / workers))
-    jobs = [(seed * 1000 + i, chunk) for i in range(workers)]
+def generate(n, seed=0, split="train", workers=None):
+    """Same (n, seed, split) gives the same data on any machine."""
+    jobs = [(split, seed, j, CHUNK) for j in range(int(np.ceil(n / CHUNK)))]
+    workers = min(workers or os.cpu_count(), len(jobs))
     if workers == 1:
-        parts = [make_pairs(jobs[0])]
+        parts = [make_pairs(j) for j in jobs]
     else:
         with mp.Pool(workers) as pool:
             parts = pool.map(make_pairs, jobs)
