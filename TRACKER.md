@@ -40,8 +40,8 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B3 | Search with cache | todo | calebwang26 (with coding agent) | |
 | B4 | Match checker | todo | calebwang26 (with coding agent) | |
 | B5 | Spec extractor | todo | calebwang26 (with coding agent) | |
-| B6 | Estimate builder & material tables | todo | calebwang26 (with coding agent) | |
-| B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline | in progress | coding agent | |
+| B6 | Estimate builder & material tables: every Part B output covers mass, friction & center of mass (everything Part A corrects), each with uncertainty | todo | calebwang26 (with coding agent) | |
+| B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation (four setups) | todo | calebwang26 (with coding agent) | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
@@ -85,7 +85,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Waiting on the owner
 
-- Nothing right now.
+- Should B11 (joints from manuals) move ahead of the search layer, & should Part A gain a "calibrate a drawer or door" item?
 
 ## Owner decisions
 
@@ -95,6 +95,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
 | 2026-12-19 | Tracker lives in `TRACKER.md` | |
+| 2026-12-19 | Part B predicts every quantity Part A covers (mass, friction, center of mass), not mass alone | B6, B7 & later Part B outputs |
 | 2026-12-19 | Budget of $300 for the Anthropic API, spent at the master agent's discretion ("don't spend unwisely"). Read as a one-time total, not monthly | Anthropic API calls only (not AWS or other services); coding agents still ask the master agent first |
 | 2026-12-19 | Automate as much as possible: the master agent merges reviewed work without waiting for human sign-off; teammates are told after, not asked before | all PRs; not spending, deletions, secrets or public releases |
 | 2026-12-19 | No hand-weighed or physically measured objects; use online datasets only | Part B data & evaluation |
