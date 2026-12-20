@@ -52,3 +52,22 @@ def test_pairs_and_calibrator_run(tmp_path):
     assert calibrate.worlds_used == 3 and out.params["mass"].source == "calibration"
     assert SPACE.low[1] <= out.params["mass"].mean <= SPACE.high[1]
     sim.close()
+
+
+def test_c6_runs_with_editor_rows(tmp_path):
+    from payoff import real_objects as ro
+    rows, comparisons = ro.with_editor(str(tmp_path / "e.pt"))
+    names = [r.name for r in rows]
+    assert names[:len(ro.ROWS)] == [r.name for r in ro.ROWS]
+    assert "Part B + small editor" in names and "defaults + large editor" in names
+    assert ("Part B + large calibration", "Part B + large editor") in comparisons
+    save_editor(Editor(SPACE, **DIMS), tmp_path / "e.pt")
+    from eval.answer_keys import ycb_mass
+    obj = next(o for o in ycb_mass.selected() if o["scan"] == "009_gelatin_box")
+    obj = {**obj, "size": tuple(sorted(obj["dimensions_m"], reverse=True))}
+    mine = [r for r in rows if r.start != "part_b" and r.pushes in (0, 2)]
+    sim = Simulator(nthread=1, size=obj["size"])
+    episode = ro.run_episode(sim, 9000, obj, mine)
+    sim.close()
+    assert episode["rows"]["defaults + small editor"]["worlds"] == 6
+    assert "defaults + small editor" in ro.error_table([episode], mine)
