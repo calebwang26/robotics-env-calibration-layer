@@ -76,7 +76,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C3 | Payoff experiment, first slice (planning, no policy training; simulated "real"): mean error 1.3 cm with true parameters, 11.7 cm with the best estimate level, 22.2 cm at predictor level, 30.9 cm with defaults. Mass error hurts most; a centred-mass assumption alone costs about 10 cm | done (first slice) | coding agent 6 | [#28](https://github.com/calebwang26/robotics-env-calibration-layer/pull/28) |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
-| C4 | Link the whole pipeline: Part B's real estimates for real objects -> scene -> calibration by pushing (CMA-ES first; the trained editor slots in when its checkpoint is available) -> the C3 pushing task, against defaults, Part B alone & the truth | in progress | coding agent 12 | |
+| C6 | Link the whole pipeline: Part B's real estimates for real objects -> scene -> calibration by pushing (CMA-ES first; the trained editor slots in when its checkpoint is available) -> the C3 pushing task, against defaults, Part B alone & the truth | in progress | coding agent 12 | |
 
 ## Setup & tooling
 
