@@ -47,6 +47,11 @@ PART_B = {
     "everyday": (PartBGuess(0.95, 1.18),),
     # Each object is one or the other, with equal chance.
     "mixed": (PartBGuess(0.0, 0.63), PartBGuess(0.95, 1.18)),
+    # After B16 (revised friction table: the same 28 questions put to it) & B17
+    # part 2 (the estimator falls back to a wide prior for unfamiliar photos:
+    # Physics 101, photo + size, ALDE 1.37, 1.6x too light on average).
+    "catalog_b16": (PartBGuess(0.0, 0.63, -0.71, 0.36, 0.49),),
+    "everyday_b17": (PartBGuess(-0.49, 1.64, -0.71, 0.36, 0.49),),
 }
 
 

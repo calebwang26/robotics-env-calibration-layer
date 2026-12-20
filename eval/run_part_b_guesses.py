@@ -38,7 +38,10 @@ from eval.run_wide_mass import MIN_MASS
 CATALOG = replace(PART_B_GUESSES, part_b="catalog")
 EVERYDAY = replace(PART_B_GUESSES, part_b="everyday")
 TRAIN = {"assumed": WIDE_FRICTION, "catalog": CATALOG, "mixed": PART_B_GUESSES}
-TEST = {"assumed": WIDE_FRICTION, "catalog": CATALOG, "everyday": EVERYDAY}
+TEST = {"assumed": WIDE_FRICTION, "catalog": CATALOG, "everyday": EVERYDAY,
+        # Part B's errors after B16 & B17 part 2, which landed while this ran.
+        "catalog_b16": replace(PART_B_GUESSES, part_b="catalog_b16"),
+        "everyday_b17": replace(PART_B_GUESSES, part_b="everyday_b17")}
 
 
 def get_editor(name, setup, a):
@@ -87,13 +90,15 @@ def main():
     ap.add_argument("--n_push", type=int, default=400, help="objects for new-push error")
     ap.add_argument("--n_cma", type=int, default=60, help="objects for CMA-ES")
     ap.add_argument("--ckpt-dir", default="checkpoints")
+    ap.add_argument("--tests", nargs="+", choices=TEST, default=list(TEST), help="which guesses to test with")
     a = ap.parse_args()
     print(f"device: {pick_device()}", flush=True)
 
     editors = {k: get_editor(k, s, a) for k, s in TRAIN.items()}
     editors = {k: e for k, e in editors.items() if e is not None}
     device, reference = pick_device(), None
-    for kind, setup in TEST.items():
+    for kind in a.tests:
+        setup = TEST[kind]
         test = generate(a.n, split="test", setup=setup)
         true = test["theta_real"]
         assert reference is None or np.array_equal(reference, true)  # same real objects

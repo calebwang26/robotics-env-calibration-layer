@@ -264,6 +264,30 @@ uv run python -m eval.run_part_b_guesses   # ~20 min on the RTX 5060 Ti; resumes
 - **Friction is limited by the guess.** With guesses that follow the truth, the editor gets 9%; with Part B's, 12%. CMA-ES, which doesn't use the guess, gets about 6%, so the information is in the pushes & the editor isn't extracting it all.
 - **CMA-ES has a worse worst tenth than the mixed editor on mass** (30 to 31% against 17 to 20%), though the CMA-ES rows cover only 60 objects.
 
+### Part B changed while this ran
+
+Two Part B results landed during the run (B16, B17 part 2), so the error profiles above are already a little out of date:
+
+- **Friction (B16):** putting the same 28 B9 questions to the revised table gives ln(guess) = −0.71 + 0.36 ln(true) ± 0.49. It follows the truth a little more (correlation 0.34, was 0.20).
+- **Mass for everyday objects (B17 part 2):** the estimator now falls back to a wide prior for unfamiliar photos. On Physics 101 with a size that gives ALDE 1.37 & 1.6 times too light on average: ln(guess / true) = −0.49 ± 1.64 by the same bell-curve working.
+
+The saved editors, scored with these profiles (no retraining; `--no-train --tests catalog_b16 everyday_b17`):
+
+| tested with | method | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | the guess itself | 38 | 114 | 44 | 25 | 11.5 | |
+| | editor, kind guesses | 4.6 | 17 | 9.1 | 6.6 | 2.1 | 59% / 61% |
+| | editor, catalog | 4.6 | 16 | 8.3 | 6.0 | 2.1 | 61% / 63% |
+| | editor, mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | CMA-ES, 60 objects | 4.1 | 30 | 5.3 | 6.0 | 2.0 | |
+| everyday, after B17 | the guess itself | 70 | 298 | 44 | 25 | 22.1 | |
+| | editor, kind guesses | 7.6 | 40 | 12.8 | 9.2 | 3.3 | 49% / 55% |
+| | editor, catalog | 7.0 | 32 | 11.2 | 8.3 | 2.9 | 55% / 57% |
+| | **editor, mixed** | 6.8 | **27** | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | CMA-ES, 60 objects | 7.2 | 56 | 8.2 | 8.4 | 2.1 | |
+
+The mixed editor is still the best of the three on everyday objects, but by less, & no editor is honest about its uncertainty there. None was trained on guesses that are too light, which also make pushes too weak (CMA-ES suffers from that too: its worst tenth is above 56%). Retraining the mixed editor on the B17 profile is the obvious next run.
+
 ### Limits
 
 - One seed per editor. The everyday mass error comes from 101 small objects (Physics 101) & the friction line from 28 measurements, so the error profiles are rough.
@@ -273,7 +297,7 @@ uv run python -m eval.run_part_b_guesses   # ~20 min on the RTX 5060 Ti; resumes
 
 ### What this suggests next
 
-1. Use `--setup part_b` (the mixed editor) for anything fed by Part B.
+1. Retrain the mixed editor with the B16 & B17 profiles (about 8 minutes), then use `--setup part_b` for anything fed by Part B.
 2. Cap push force, or start each object with a gentle probing push & size later pushes to what it shows (A8).
 3. Rerun this whenever Part B's measured errors change.
 
