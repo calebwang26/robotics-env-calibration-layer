@@ -57,3 +57,4 @@ __all__ = [
     "friction_estimate", "friction_lookup", "load_table", "lookup", "normalise",
     "summarise",
 ]
+from physest.materials.restitution import restitution_estimate, restitution_lookup  # noqa: E402,F401  (B25: bounciness; one line on purpose, see RESTITUTION.md)
