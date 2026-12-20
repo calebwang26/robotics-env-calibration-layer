@@ -58,6 +58,22 @@ KNOWN_UNITS = {
     "friction": "dimensionless",  # sliding friction coefficient with the table
     "com_x": "m",                 # center-of-mass offset from the geometric center
     "com_y": "m",
+    # Added 2026-12-19 as a shared contract, so several agents can add
+    # properties in parallel without each editing this list. A name listed here
+    # must use exactly these units; an estimate may leave any of them out.
+    "com_z": "m",                     # vertical center-of-mass offset from the geometric center
+    "inertia_xx": "kg*m^2",           # rotational inertia about the center of mass,
+    "inertia_yy": "kg*m^2",           # along the object's own x, y & z axes
+    "inertia_zz": "kg*m^2",
+    "youngs_modulus": "Pa",           # stiffness of the material
+    "shore_a": "shore_a",             # indentation hardness, Shore A scale (soft materials)
+    "shore_d": "shore_d",             # indentation hardness, Shore D scale (hard materials)
+    "restitution": "dimensionless",   # bounciness: rebound speed / impact speed, 0 to 1
+    "support_friction": "dimensionless",  # friction of the surface the object rests on, against this object
+    "max_load": "kg",                 # rated load the object can carry (shelf, hook, chair)
+    "mass_empty": "kg",               # a container's mass with nothing in it
+    "capacity": "m^3",                # a container's internal volume
+    "fill_fraction": "dimensionless", # how full a container is, 0 to 1
 }
 
 
