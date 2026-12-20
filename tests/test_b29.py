@@ -70,3 +70,16 @@ def test_metrics_and_usable():
     assert x["median"] == pytest.approx(math.log(2) / 2)
     good = {"estimator": [1, 1, 2], "classify": [1, 1, 2], "direct": [1, 1, 2]}
     assert b29.usable([good, {**good, "direct": None}, {**good, "classify": [1, 3, 2]}]) == [good]
+
+
+def test_ask_retries_a_cut_off_answer_with_more_room(photo, tmp_path):
+    class Cutoff(FakeClient):
+        def create(self, **req):
+            if req["max_tokens"] == 600:
+                self.calls += 1
+                return {"content": [{"type": "text", "text": '{"category": "mu'}], "stop_reason": "max_tokens",
+                        "usage": {"input_tokens": 1, "output_tokens": 600}}
+            return super().create(**req)
+    client = Cutoff()
+    got = b29.ask("classify", {"photo": photo, "dims": [0.1] * 3}, Cache(str(tmp_path / "c")), client)
+    assert got["category"] == "mug" and client.calls == 2

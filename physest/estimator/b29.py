@@ -157,7 +157,7 @@ def classify_mass(table, text, dims, embed=embed_texts):
 
 
 # ---- the vision calls -------------------------------------------------------------------
-def build_request(kind, photo, dims_m=None):
+def build_request(kind, photo, dims_m=None, max_tokens=600):
     ext = os.path.splitext(photo)[1].lower()
     with open(photo, "rb") as f:
         data = base64.standard_b64encode(f.read()).decode("ascii")
@@ -166,7 +166,7 @@ def build_request(kind, photo, dims_m=None):
     else:                               # photo & measured size
         a, b, c = (100 * x for x in dims_m)
         prompt, schema = DIRECT_PROMPT.format(a=a, b=b, c=c), DIRECT_SCHEMA
-    return {"model": MODEL, "max_tokens": 600,
+    return {"model": MODEL, "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": MEDIA[ext], "data": data}},
                 {"type": "text", "text": prompt}]}],
@@ -174,14 +174,25 @@ def build_request(kind, photo, dims_m=None):
 
 
 def ask(kind, item, cache, client=None):
-    """One vision call -> parsed dict. Raises ValueError on bad output."""
-    req = build_request(kind, item["photo"], item["dims"])
-    record, _ = call_claude("b29_" + kind, req, cache, client)
-    data = json.loads(final_text(record["response"]))
+    """One vision call -> parsed dict. Raises ValueError on bad output.
+
+    Crash fix after the first full run: 106 of 394 answers were cut off at
+    max_tokens=600 (the model reasons before it gives numbers), so the JSON was
+    unfinished. A failed parse is retried once with max_tokens=3000; the prompt
+    is unchanged & answers that parsed the first time are untouched.
+    """
     keys = CLASSIFY_SCHEMA["required"] if kind == "classify" else DIRECT_SCHEMA["required"]
-    if any(k not in data for k in keys):
-        raise ValueError(f"missing keys in {data}")
-    return data
+    for max_tokens in (600, 3000):
+        req = build_request(kind, item["photo"], item["dims"], max_tokens)
+        record, _ = call_claude("b29_" + kind, req, cache, client)
+        try:
+            data = json.loads(final_text(record["response"]))
+            if all(k in data for k in keys):
+                return data
+            err = f"missing keys in {data}"
+        except json.JSONDecodeError as e:
+            err = str(e)
+    raise ValueError(err)
 
 
 def estimator_answer(item):
@@ -220,11 +231,15 @@ def run(limit=None, workers=8, client=None, cache_dir=CACHE_DIR):
         return
     table = Table.build()
     os.makedirs(OUT_DIR, exist_ok=True)
+    old = {}                            # estimator answers are deterministic: reuse the first run's
+    if os.path.exists(RESULTS):
+        with open(RESULTS, encoding="utf-8") as f:
+            old = {(r["set"], r["id"]): r["estimator"] for r in map(json.loads, f) if "estimator" in r}
     with open(RESULTS, "w", encoding="utf-8") as f:
         for o, v in zip(objs, vis):
             rec = {"set": o["set"], "id": o["id"], "true": o["mass"], **v}
             try:
-                rec["estimator"] = estimator_answer(o)
+                rec["estimator"] = old.get((o["set"], o["id"])) or estimator_answer(o)
             except Exception as e:      # noqa: BLE001
                 rec["estimator_error"] = f"{type(e).__name__}: {e}"[:200]
             if "classify" in v:
