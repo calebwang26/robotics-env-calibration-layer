@@ -430,10 +430,10 @@ Catalog guesses (B16), same layout:
 
 Every level, round & column (com, new push error, path fit) is in `data/noise.txt` (not committed; rerun to get it).
 
-- **The clean editor is fragile.** Already at 2 mm, Part C's level, its mass error triples. From 5 mm it is worse than the guess it started from on friction. Extra rounds fit the noisy recording better without getting the parameters closer.
+- **The clean editor is fragile.** Already at 2 mm, Part C's level, its mass error is about 4 times larger. At 10 mm its friction (82%) is worse than the guess it started from (44%). Extra rounds fit the noisy recording better without getting the parameters closer.
 - **The noisy editor barely notices noise up to 5 mm,** & loses only a little at 10 mm. Self-correction still helps it at every level (everyday, 10 mm: round 1 mass 5.2%, round 10 2.7%).
 - **A constant offset per push is no worse than jitter alone** for the noisy editor.
-- **CMA-ES hardly changes with noise,** because it averages over 90 frames. It is still well behind the noisy editor everywhere, & its worst tenth is 3 to 5 times worse.
+- **CMA-ES hardly changes with noise,** because it averages over 90 frames. It is still well behind the noisy editor everywhere, & its worst tenth is 2 to 6 times worse.
 - **Training with noise costs a little on perfect recordings,** mostly in the worst tenth (6.4% to 10.4% on everyday guesses) & the center of mass (2.1% to 3.6% of range).
 
 ### Limits
