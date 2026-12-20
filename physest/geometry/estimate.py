@@ -21,16 +21,13 @@ broken & had to be voxel-filled (that small extra is added too).
 
 import math
 
-from estimates.format import SOURCES, ParamEstimate
+from estimates.format import ParamEstimate
 from physest.geometry import spread
 from physest.geometry.mass_properties import mass_properties
 from physest.geometry.mesh_io import read_mesh
 
-# The source label. "geometry" (computed from the scanned shape, assuming
-# uniform density) is proposed for `estimates/format.py`; until the master
-# agent adds it, the nearest existing label is used & every note starts with
-# "geometry:" so the origin is still clear.
-SOURCE = "geometry" if "geometry" in SOURCES else "learned_estimator"
+# The source label: computed from the scanned shape, assuming uniform density.
+SOURCE = "geometry"
 
 # Same wide default the estimator uses when nothing is known (std as a
 # fraction of the side), for the case where no solid could be built.
