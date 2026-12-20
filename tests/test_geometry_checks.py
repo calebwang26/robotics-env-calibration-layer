@@ -199,15 +199,17 @@ def test_record_of_a_block_with_a_heavy_end():
     assert r["inertia_xray"][1] == pytest.approx(r["inertia_shape"][1])  # spin about y: same
 
 
-def fake_records(n=60, seed=0):
-    """Records with known error sizes: shape off by 5% of the longest side &
-    2% of the others (1 std), inertia off by 10%."""
+def fake_records(n=60, seed=0, longest=spread.COM_STD_FRACTION_LONGEST,
+                 other=spread.COM_STD_FRACTION_OTHER):
+    """Records with known error sizes: the shape prediction is off by
+    `longest` x the longest side & `other` x the other sides (1 std, by
+    default exactly the shipped spread), & inertia is off by 10%."""
     rng = np.random.default_rng(seed)
     records = []
     for i in range(n):
         size = np.array([0.04, 0.10, 0.06])
         truth = rng.normal(0, 0.01, 3)
-        shape = truth + rng.normal(0, 1, 3) * np.array([0.02, 0.05, 0.02]) * size
+        shape = truth + rng.normal(0, 1, 3) * np.array([other, longest, other]) * size
         i_true = box_inertia(1.0, size)
         records.append({
             "id": str(i), "category": "Hammer" if i % 3 else "Cup",
@@ -223,7 +225,7 @@ def fake_records(n=60, seed=0):
 
 
 def test_fit_recovers_the_planted_spread_from_the_fit_half_only():
-    records = fake_records(4000)
+    records = fake_records(4000, longest=0.05, other=0.02)
     fitted = xden_check.fit_spread(records)
     assert fitted["objects"] == sum(r["split"] == "fit" for r in records)
     assert fitted["com_std_fraction_longest"] == pytest.approx(0.05, rel=0.05)
@@ -264,10 +266,11 @@ def test_scores_use_the_report_half_and_count_coverage():
 
 def test_every_table_says_the_truth_is_x_ray_derived():
     records = fake_records(400)
-    text = xden_check.format_report(xden_check.fit_spread(records), xden_check.score(records))
+    fitted = {"grid": xden_check.fit_spread(records), "mesh": None}
+    text = xden_check.format_report(fitted, xden_check.score(records))
     tables = [block for block in text.split("\n\n") if block.startswith("|")]
     captions = [line for line in text.splitlines() if "Truth:" in line]
-    assert len(tables) == len(captions) == 7
+    assert len(captions) == 7 and len(tables) == 8   # + the table of fitted spreads
     assert all("X-ray-derived, not measured" in c for c in captions)
 
 
@@ -324,3 +327,42 @@ def test_hilo_check_on_a_box_and_an_l_shape(tmp_path):
     summary = hilo_check.summarise(results)
     assert summary["objects"] == 2 and summary["methods"]["mesh"] == 2
     assert "2 objects (1 rows had no mesh" in hilo_check.format_report(summary, missing)
+
+
+def test_mesh_spread_is_fitted_on_fit_half_meshes_only(tmp_path):
+    # Every object's "scan" is the same box, shifted 2 mm along y from where
+    # the X-ray-derived center says the mass is (truth is set to 0 here).
+    records = fake_records(40)
+    for r in records:
+        r["com_xray"] = [0.0, 0.0, 0.0]
+        r["inertia_xray"] = box_inertia(1.0, (0.04, 0.10, 0.06)).tolist()
+    vertices, faces = box((0.8, 2.0, 1.2), center=(0, 0.04, 0))   # 0.04 file units = 2 mm
+    for r in records:
+        (tmp_path / r["id"]).mkdir()
+        # mesh_rows looks for mesh.glb; an OBJ is enough to prove who gets read
+        write_obj(tmp_path / r["id"] / "mesh.obj", vertices, faces)
+    real = xden_check.mesh_record
+    seen = []
+
+    def record_from_obj(record, path):
+        seen.append(record["id"])
+        return real(record, str(path).replace("mesh.glb", "mesh.obj"))
+
+    try:
+        xden_check.mesh_record = record_from_obj
+        for r in records:
+            (tmp_path / r["id"] / "mesh.glb").write_bytes(b"placeholder")
+        cache = tmp_path / "rows.json"
+        fitted = xden_check.fit_mesh_spread(records, str(tmp_path), str(cache))
+        by_id = {r["id"]: r for r in records}
+        assert seen and all(by_id[i]["split"] == "fit" for i in seen)
+        assert fitted["objects"] == len(seen) == sum(r["split"] == "fit" for r in records)
+        assert fitted["com_std_fraction_longest"] == pytest.approx(0.002 / 0.10)
+        assert fitted["com_std_fraction_other"] == pytest.approx(0, abs=1e-12)
+        assert fitted["inertia_rel_std"] == pytest.approx(0, abs=1e-9)
+        # A second call reads the cache instead of the meshes.
+        seen.clear()
+        assert xden_check.fit_mesh_spread(records, str(tmp_path), str(cache)) == fitted
+        assert seen == []
+    finally:
+        xden_check.mesh_record = real

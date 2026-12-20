@@ -38,6 +38,16 @@ Scores
     for a uniform box filling the bounding box. Median absolute percentage
     error, & coverage of the predicted std.
 
+Second pass, added AFTER the first scoring (see RESULTS.md, B23)
+    The first scoring used a spread fitted on the grid-based "shape"
+    prediction. It covered the grid-based report rows as intended but was
+    too narrow for the real scan meshes. So scan meshes for a fixed random
+    sample of FIT-half objects (FIT_MESH_SAMPLE) were fetched as well, the
+    spread was refitted on those (`fit_mesh_spread`), & coverage on the
+    report half was computed a second time with the refitted numbers. The
+    refit used fit-half objects only, but the decision to refit was made
+    after seeing report-half coverage. Both passes are reported.
+
 Kept in, & flagged
     Objects whose cells nearly all share one density (SINGLE_DENSITY_SHARE)
     are uniform by construction of the dataset's reconstruction, so "shape"
@@ -65,6 +75,7 @@ from physest.geometry.mesh_io import read_mesh
 MIN_CATEGORY = 8
 SINGLE_DENSITY_SHARE = 0.99
 MESH_SAMPLE = 150            # report-half objects whose scan mesh is fetched
+FIT_MESH_SAMPLE = 140        # fit-half objects whose scan mesh is fetched (second pass)
 MESH_SAMPLE_SEED = 23
 G_CM3_TO_KG_M3 = 1000.0
 
@@ -276,19 +287,68 @@ def mesh_record(record, mesh_path):
             "inertia_mesh": np.diag(props.inertia).tolist()}
 
 
-def score_meshes(records, mesh_root, ids):
-    """Scores for the objects whose mesh is on disk, mesh & grid side by side."""
+def mesh_rows(records, mesh_root, ids, cache=None):
+    """`mesh_record` for each id whose mesh is on disk.
+
+    Returns (rows, ids with no mesh on disk, list of {id, error}). With a
+    cache file, rows computed earlier are reused (a mesh takes a second or
+    two, & there are a few hundred).
+    """
     by_id = {r["id"]: r for r in records}
+    known = {}
+    if cache and os.path.exists(cache):
+        with open(cache, encoding="utf-8") as f:
+            known = json.load(f)
     rows, missing, failed = [], [], []
     for oid in ids:
         path = os.path.join(mesh_root, oid, "mesh.glb")
-        if not os.path.exists(path):
+        if oid in known:
+            rows.append(known[oid])
+        elif not os.path.exists(path):
             missing.append(oid)
-            continue
-        try:
-            rows.append(mesh_record(by_id[oid], path))
-        except Exception as error:  # an unreadable mesh is a result, not a crash
-            failed.append({"id": oid, "error": f"{type(error).__name__}: {error}"})
+        else:
+            try:
+                known[oid] = mesh_record(by_id[oid], path)
+                rows.append(known[oid])
+            except Exception as error:  # an unreadable mesh is a result, not a crash
+                failed.append({"id": oid, "error": f"{type(error).__name__}: {error}"})
+    if cache:
+        os.makedirs(os.path.dirname(cache) or ".", exist_ok=True)
+        with open(cache, "w", encoding="utf-8") as f:
+            json.dump(known, f)
+    return rows, missing, failed
+
+
+def fit_mesh_spread(records, mesh_root, cache=None):
+    """The same three numbers as `fit_spread`, but for the prediction made
+    from real scan meshes of FIT-half objects. These are the ones shipped in
+    `spread.py`, because a scan mesh is what the real pipeline starts from.
+    Returns None if no fit-half mesh is on disk.
+    """
+    ids = mesh_sample(records, split="fit", count=FIT_MESH_SAMPLE)
+    rows, missing, failed = mesh_rows(records, mesh_root, ids, cache)
+    kept = [m for m in rows if not m["size_mismatch"]]
+    if not kept:
+        return None
+    by_id = {r["id"]: r for r in records}
+    assert all(by_id[m["id"]]["split"] == "fit" for m in kept)
+    truth, i_true = _arrays([by_id[m["id"]] for m in kept], "com_xray", "inertia_xray")
+    size, com, i_mesh = _arrays(kept, "mesh_size_m", "com_mesh", "inertia_mesh")
+    rel = (com - truth) / size
+    longest = _longest_mask(size)
+    return {
+        "objects": len(kept), "sampled": len(ids), "missing": len(missing),
+        "unreadable": len(failed), "size_mismatch": len(rows) - len(kept),
+        "com_std_fraction_longest": float(np.sqrt(np.mean(rel[longest] ** 2))),
+        "com_std_fraction_other": float(np.sqrt(np.mean(rel[~longest] ** 2))),
+        "inertia_rel_std": float(np.sqrt(np.mean(np.log(i_mesh / i_true) ** 2))),
+    }
+
+
+def score_meshes(records, mesh_root, ids, cache=None):
+    """Scores for the objects whose mesh is on disk, mesh & grid side by side."""
+    by_id = {r["id"]: r for r in records}
+    rows, missing, failed = mesh_rows(records, mesh_root, ids, cache)
     kept = [m for m in rows if not m["size_mismatch"]]
     out = {"sampled": len(ids), "missing": missing, "failed": failed,
            "size_mismatch": [m["id"] for m in rows if m["size_mismatch"]],
@@ -317,7 +377,7 @@ def score_meshes(records, mesh_root, ids):
     return out
 
 
-def score(records, mesh_root=None):
+def score(records, mesh_root=None, mesh_cache=None):
     """Every reported number, from the report half only."""
     report = [r for r in records if r["split"] == "report"]
     counts = {}
@@ -335,7 +395,7 @@ def score(records, mesh_root=None):
     if rest:
         out["by_category"]["other"] = score_set(rest)
     if mesh_root:
-        out["meshes"] = score_meshes(records, mesh_root, mesh_sample(records))
+        out["meshes"] = score_meshes(records, mesh_root, mesh_sample(records), mesh_cache)
     return out
 
 
@@ -378,14 +438,18 @@ INERTIA_HEADER = (
 
 def format_report(fitted, results):
     """Markdown tables. Every table's caption names the truth as X-ray-derived."""
-    lines = ["Spread fitted on the fit half "
-             f"({fitted['objects']} objects), fitted value (shipped in spread.py):",
-             f"- center of mass, longest side: {fitted['com_std_fraction_longest']:.4f} "
-             f"({spread.COM_STD_FRACTION_LONGEST}) of the side",
-             f"- center of mass, other sides: {fitted['com_std_fraction_other']:.4f} "
-             f"({spread.COM_STD_FRACTION_OTHER}) of the side",
-             f"- inertia, relative: {fitted['inertia_rel_std']:.4f} "
-             f"({spread.INERTIA_REL_STD})", ""]
+    lines = ["Spread, fitted on the fit half only. Shipped in spread.py: center of mass "
+             f"{spread.COM_STD_FRACTION_LONGEST} of the longest side & "
+             f"{spread.COM_STD_FRACTION_OTHER} of the other sides; inertia "
+             f"{spread.INERTIA_REL_STD} of its value.", "",
+             "| fitted on | objects | center of mass, longest side | other sides | "
+             "inertia, relative |", "|---|---|---|---|---|"]
+    for name, f in (("grid-based 'shape'", fitted.get("grid")),
+                    ("real scan meshes", fitted.get("mesh"))):
+        if f:
+            lines.append(f"| {name} | {f['objects']} | {f['com_std_fraction_longest']:.4f} | "
+                         f"{f['com_std_fraction_other']:.4f} | {f['inertia_rel_std']:.4f} |")
+    lines.append("")
     for name in ("all", "varied density only", "single density only"):
         block = results[name]
         n = block["com"]["shape"]["objects"]
@@ -431,21 +495,27 @@ def main():
     parser.add_argument("--mesh-root", default="data/xden1k_meshes",
                         help="folder with <id>/mesh.glb for the sampled objects")
     parser.add_argument("--download-meshes", action="store_true",
-                        help=f"fetch the {MESH_SAMPLE} sampled meshes (about 2.4 GB)")
+                        help=f"fetch the {MESH_SAMPLE} + {FIT_MESH_SAMPLE} sampled meshes "
+                             f"(about 4.6 GB)")
     parser.add_argument("--cache", default="data/b23/xden_records.json")
+    parser.add_argument("--mesh-cache", default="data/b23/xden_mesh_rows.json")
     parser.add_argument("--out", default="data/b23/xden_results.json")
     parser.add_argument("--fit-only", action="store_true",
                         help="print the fitted spread & stop, without scoring")
     args = parser.parse_args()
 
     records = build_records(args.root, args.cache)
-    fitted = fit_spread(records)
+    if args.download_meshes:
+        ids = mesh_sample(records) + mesh_sample(records, "fit", FIT_MESH_SAMPLE)
+        print(f"downloaded {download_meshes(ids, args.mesh_root):.0f} MB")
+    have_meshes = os.path.isdir(args.mesh_root)
+    fitted = {"grid": fit_spread(records),
+              "mesh": (fit_mesh_spread(records, args.mesh_root, args.mesh_cache)
+                       if have_meshes else None)}
     if args.fit_only:
         print(json.dumps(fitted, indent=2))
         return
-    if args.download_meshes:
-        print(f"downloaded {download_meshes(mesh_sample(records), args.mesh_root):.0f} MB")
-    results = score(records, args.mesh_root if os.path.isdir(args.mesh_root) else None)
+    results = score(records, args.mesh_root if have_meshes else None, args.mesh_cache)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump({"fitted": fitted, "results": results}, f, indent=1)
