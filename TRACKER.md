@@ -51,7 +51,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B13 | Search layer joined end to end (photo to estimate, with friction from the material table). On 12 branded products: a mass for 12 of 12, published weight within 1 std for 9 & within 2 std for 12. Not a held-out score | done | coding agent 4 | [#12](https://github.com/calebwang26/robotics-env-calibration-layer/pull/12) |
 | B14 | Harden the search chain. Part 1 done: photo check before "exact", second reading, maker's page first, variant fields. Part 2 (20 new held-out products, 6 unbranded) running | in progress | coding agent 4 | [#15](https://github.com/calebwang26/robotics-env-calibration-layer/pull/15) |
 | B15 | Estimator, second version: split by product family, recalibrate the uncertainty, save the trained head & add predict-one-object, score on Physics 101 & VisPhysQuant labels where images allow | in progress | coding agent 1 | |
-| B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; must beat the default on held-out measured values | todo | unassigned | |
+| B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; judged with a leave-one-dataset-out view so it isn't tuned to the answers | in progress | coding agent 2 | |
 
 ## Part C: joining the two & showing the payoff
 
