@@ -41,7 +41,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B3 | Search with cache | todo | calebwang26 (with coding agent) | |
 | B4 | Match checker | todo | calebwang26 (with coding agent) | |
 | B5 | Spec extractor | todo | calebwang26 (with coding agent) | |
-| B6 | Estimate builder & material tables: every Part B output covers mass, friction & center of mass (everything Part A corrects), each with uncertainty | todo | calebwang26 (with coding agent) | |
+| B6 | Estimate builder & material tables: every Part B output covers mass, friction & center of mass, each with uncertainty. Material table (friction & density ranges, every number sourced) being built first | in progress | second coding agent | |
 | B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
