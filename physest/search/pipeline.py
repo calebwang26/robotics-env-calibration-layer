@@ -1,0 +1,584 @@
+"""The search layer end to end: photo(s) of an object -> a physics estimate.
+
+This file joins the steps that were built separately (tracker item B13):
+
+    ObjectQuery (photos, measured size)
+      -> describe      what is it?                        (describe.py, B2)
+      -> search        candidate product pages            (search.py,   B3)
+      -> for each candidate page:
+           get its text  search's copy, or our own HTTP fetch (fetch.py)
+           extract       weight, size, materials, quoted  (extract.py,  B5)
+           check_match   exact / near / none              (match.py,    B4)
+      -> pick the best candidate
+      -> to_estimate   mass +- std                        (to_estimate.py, B6)
+      -> fill in what search can't give: friction from the material table,
+         a placeholder for center of mass
+    = ObjectEstimate (the shared format in estimates/) + a trace
+
+The trace is as important as the estimate. For every candidate page it
+records which text was read, what was extracted (with the quotes), what was
+thrown away & why, the match verdict & its reasons; then which page was
+chosen & why, anything suspicious (flags), & what the run cost. A number
+without that trail can't be checked by a person.
+
+Rules this file enforces:
+
+  * Specs come only from page text. A candidate's `snippet` is written by a
+    model during search & is treated as a hint for ordering pages, never as a
+    source: it is blanked before extraction & matching.
+  * `blocked_domains` applies to search AND to our own fetches.
+  * Every model call goes through the shared cache & ledger (llm.py), & every
+    page we fetch ourselves is cached too, so a rerun costs nothing & reads
+    exactly the same text.
+
+Command line:
+
+    uv run --env-file .env python -m physest.search.pipeline --image mug.jpg \\
+        --dims 0.08 0.08 0.10 --block-amazon
+
+prints the trace & writes the estimate to data/estimates/<id>.json.
+"""
+
+import argparse
+import dataclasses
+import json
+import os
+from dataclasses import dataclass, field
+
+from estimates.format import ObjectEstimate, ParamEstimate, save
+from physest import materials
+from physest.search import ledger
+from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
+from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
+from physest.search.extract import (OPTION_KEY, SPREAD_KEY, ExtractError,
+                                    extract_specs_detailed)
+from physest.search.fetch import FetchError, fetch_page
+from physest.search.match import brand_found, category_found, check_match, model_text_found
+from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES,
+                                   DEFAULT_MAX_QUERIES, is_blocked, search)
+from physest.search.to_estimate import mass_from_match
+from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
+                                  ObjectQuery, ProductSpecs)
+
+# ---- settings -------------------------------------------------------------------
+# How many candidate pages are read (fetched if needed, then one extraction
+# call each). Two search queries return up to about 20 results; reading them
+# all would cost about 10x the search itself for pages that are mostly
+# irrelevant. Candidates are ordered most-promising first (see
+# `reading_order`), so the cut drops the least likely ones.
+DEFAULT_MAX_CANDIDATES = 6
+
+# Search's page text is capped at about 5,000 tokens (search.MAX_CONTENT_TOKENS),
+# which is roughly 15,000 to 20,000 characters. Text at least this long has
+# probably hit that cap, so the spec table may be missing: we then fetch the
+# page ourselves & use our copy if it is longer.
+SEARCH_TEXT_PROBABLY_CUT_CHARS = 15_000
+
+# ---- density cross-check ----------------------------------------------------------
+# "Bounding-box density" = mass / (width x depth x height). An object can't be
+# denser than the solid material it is made of, because it can't fill more
+# than its whole box. Above the densest named material's upper value times
+# this factor, something is wrong: the mass (a shipping weight? another
+# variant?), the size, or the material. 1.2 leaves room for rounded
+# dimensions (3 sides each 5% small is 16%) without excusing a 2x error.
+DENSITY_OVER_FACTOR = 1.2
+# At the other end, a real object fills SOME of its box. Below 1% of the
+# lightest named material's density it would be thinner-walled than a drinks
+# can for its size, so the mass or size is suspect. A first guess: hollow
+# objects such as mugs & bottles sit at roughly 5 to 30%.
+MIN_FILL_FRACTION = 0.01
+
+# Two "exact" pages whose masses differ by more than this fraction are
+# flagged: one of them is wrong, or they are different variants.
+EXACT_DISAGREE_TOL = 0.10
+
+# ---- center of mass: PLACEHOLDER ----------------------------------------------------
+# Search can't tell where an object's weight sits. The learned estimator (B7,
+# physest/estimator/) is to define the project's wide default for this; it is
+# not in the repo yet, so these two numbers stand in & must be replaced by
+# that default when it lands. Mean 0 (the geometric centre); std = 10% of the
+# object's size along that axis, or 2 cm when the size is unknown.
+PLACEHOLDER_COM_REL_STD = 0.10
+PLACEHOLDER_COM_STD_M = 0.02
+PLACEHOLDER_COM_REFERENCE = ("placeholder default, no evidence: centred, std "
+                             f"{PLACEHOLDER_COM_REL_STD:.0%} of the side length "
+                             "(to be replaced by the learned estimator's default)")
+
+_LEVEL_RANK = {"exact": 2, "near": 1, "none": 0}
+
+
+# ---- the trace ----------------------------------------------------------------------
+@dataclass
+class CandidateTrace:
+    """Everything that happened to one candidate page."""
+
+    url: str
+    title: str = ""
+    query: str = ""            # the search query that found it
+    text_source: str = "none"  # "search fetch", "own fetch" or "none"
+    text_note: str = ""        # why that source, & anything odd about it
+    text_chars: int = 0
+    skipped: str = ""          # if set, the page was not read: this is why
+    specs: ProductSpecs | None = None
+    dropped: tuple = ()        # values the model gave that failed a check
+    verdict: MatchVerdict | None = None
+    mass: ParamEstimate | None = None  # the mass this page alone would give
+
+
+@dataclass
+class PipelineTrace:
+    """The full record of one run. `format_trace` prints it."""
+
+    query: ObjectQuery
+    blocked_domains: tuple = ()
+    description: ObjectDescription | None = None
+    candidates_found: int = 0          # how many search returned
+    candidates: list = field(default_factory=list)  # CandidateTrace, in reading order
+    chosen: int | None = None          # index into `candidates`
+    chosen_why: str = ""
+    material: str | None = None        # the material-table row used for friction
+    notes: list = field(default_factory=list)   # how each non-mass value was set
+    flags: list = field(default_factory=list)   # things a person should look at
+    errors: list = field(default_factory=list)  # tool or step failures
+    cost: dict = field(default_factory=dict)    # ledger totals for this run
+
+
+# ---- getting a page's text ------------------------------------------------------------
+def page_text_for(candidate, fetch, blocked_domains=()):
+    """Decide which text of a candidate page the extractor will read.
+
+    Returns (title, text, source, note). `source` is "search fetch" (the copy
+    Claude's web-fetch tool returned during search), "own fetch" (our plain
+    HTTP request) or "none".
+
+    The rule: use search's copy when it exists & looks complete. When it is
+    missing, or long enough to have hit search's cap, fetch the page ourselves
+    & use our copy if we got one (& it is the longer of the two).
+    """
+    have = candidate.page_text or ""
+    probably_cut = len(have) >= SEARCH_TEXT_PROBABLY_CUT_CHARS
+    if have and not probably_cut:
+        return candidate.title, have, "search fetch", ""
+
+    if is_blocked(candidate.url, blocked_domains):
+        # Search already drops blocked sites; this guards our own request.
+        return candidate.title, "", "none", "site is on the blocked list"
+    try:
+        title, own = fetch(candidate.url)
+    except FetchError as e:
+        if have:
+            return (candidate.title, have, "search fetch",
+                    f"probably cut off at {len(have):,} characters; own fetch failed ({e})")
+        return candidate.title, "", "none", f"search did not fetch it; own fetch failed ({e})"
+
+    if have and len(own) <= len(have):
+        return (candidate.title, have, "search fetch",
+                f"probably cut off at {len(have):,} characters, but our own fetch was "
+                f"no longer ({len(own):,}): the page likely needs JavaScript")
+    if not own.strip():
+        return candidate.title, "", "none", "own fetch returned an empty page"
+    note = (f"search's copy was probably cut off at {len(have):,} characters" if have
+            else "search did not fetch this page")
+    return candidate.title or title, own, "own fetch", note
+
+
+def reading_order(candidates, description):
+    """Candidates sorted most-promising first, so a cap drops the weakest.
+
+    First the pages search itself chose to open (the model picked them as the
+    likeliest product pages), then by how many of the object's model number,
+    brand & category appear in the title, snippet & URL. The snippet is used
+    here, & only here: as a hint about which pages are worth reading.
+    """
+    def hits(c):
+        text = " ".join([c.title, c.snippet, c.url])
+        return sum(bool(found) for found in (
+            model_text_found(description.model_text, text),
+            brand_found(description.brand, text),
+            category_found(description.category, text)))
+    indexed = list(enumerate(candidates))
+    indexed.sort(key=lambda ic: (not ic[1].page_text, -hits(ic[1]), ic[0]))
+    return [c for _, c in indexed]
+
+
+# ---- choosing among candidates ----------------------------------------------------------
+def choose_candidate(traces):
+    """Pick the page to build the estimate from. Returns (index or None, why).
+
+    Order of preference, each a tie-break for the one before:
+      1. a page that yields a mass at all beats one that doesn't;
+      2. better match level (exact > near > none);
+      3. an item weight beats a shipping weight;
+      4. a single item weight beats a midpoint of several;
+      5. higher match score, then smaller dimension error, then search order.
+    """
+    def key(i):
+        t = traces[i]
+        specs, verdict = t.specs, t.verdict
+        weight_rank = 2 if specs.item_weight else 1 if specs.shipping_weight else 0
+        unambiguous = SPREAD_KEY not in specs.other
+        dim_err = verdict.dimension_error if verdict.dimension_error is not None else 1e9
+        return (t.mass is not None, _LEVEL_RANK[verdict.level], weight_rank, unambiguous,
+                verdict.score, -dim_err, -i)
+
+    read = [i for i, t in enumerate(traces) if t.verdict is not None]
+    if not read:
+        return None, "no candidate page could be read"
+    best = max(read, key=key)
+    t = traces[best]
+    if t.verdict.level == "none":
+        return best, ("no candidate matched: the closest page is still verdict 'none', "
+                      "so search gives no mass")
+    if t.mass is None:
+        return best, (f"best match is '{t.verdict.level}' but no matching page lists a "
+                      "weight, so search gives no mass")
+    kind = "an item weight" if t.specs.item_weight else "only a shipping weight"
+    others = sum(1 for i in read if i != best and traces[i].mass is not None)
+    return best, (f"best verdict '{t.verdict.level}' (score {t.verdict.score:.2f}) among "
+                  f"{len(read)} pages read, with {kind}; {others} other page(s) also gave a mass")
+
+
+# ---- materials: friction & the density cross-check -----------------------------------------
+def resolve_material(name):
+    """Find a material-table row for free text such as "18/8 stainless steel".
+
+    Tries the whole name, then every shorter run of its words, longest first
+    ("18/8 stainless steel" -> "stainless steel"). Returns the row or None.
+    """
+    words = name.replace(",", " ").split()
+    for size in range(len(words), 0, -1):
+        for start in range(len(words) - size + 1):
+            row = materials.lookup(" ".join(words[start:start + size]))
+            if row is not None:
+                return row
+    return None
+
+
+def friction_from_materials(names):
+    """(friction estimate, material row or None, note) for a list of material
+    names, best first. The first name the table knows AND has friction data
+    for is used; otherwise the table's wide default."""
+    tried = []
+    for name in names:
+        row = resolve_material(name)
+        if row is not None and row.has_friction:
+            return (materials.friction_estimate(row.name), row,
+                    f"friction from the material table row '{row.name}' (named as '{name}')")
+        tried.append(name)
+    why = (f"none of {tried} has sourced friction in the table" if tried
+           else "no material named by the page or the description")
+    return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
+
+
+def density_check(mass_kg, dimensions_m, names):
+    """Compare the mass with what the named materials allow for this size.
+
+    Returns (note, flag): exactly one is a non-empty string, or both are empty
+    when the check can't be made. A flag means "do not trust this mass, the
+    size or the material without looking"; nothing is changed either way.
+    """
+    rows = [r for r in (resolve_material(n) for n in names) if r is not None and r.has_density]
+    if not rows or not dimensions_m or not mass_kg:
+        return "", ""
+    volume = dimensions_m[0] * dimensions_m[1] * dimensions_m[2]
+    box_density = mass_kg / volume
+    densest = max(rows, key=lambda r: r.density_high)
+    lightest = min(rows, key=lambda r: r.density_low)
+    if box_density > densest.density_high * DENSITY_OVER_FACTOR:
+        return "", (f"density check FAILED: {mass_kg:.3g} kg in a {volume * 1e3:.3g} litre "
+                    f"bounding box is {box_density:,.0f} kg/m^3, above solid {densest.name} "
+                    f"({densest.density_high:,.0f}). The mass, the size or the material is wrong")
+    if box_density < lightest.density_low * MIN_FILL_FRACTION:
+        return "", (f"density check FAILED: {box_density:,.1f} kg/m^3 for the bounding box is "
+                    f"under {MIN_FILL_FRACTION:.0%} of solid {lightest.name} "
+                    f"({lightest.density_low:,.0f}). The mass or the size is wrong")
+    main = rows[0]
+    main_density = (main.density_low + main.density_high) / 2
+    return (f"density check passed: bounding-box density {box_density:,.0f} kg/m^3 is "
+            f"{box_density / main_density:.0%} of solid {main.name}", "")
+
+
+def placeholder_center_of_mass(dimensions_m):
+    """com_x & com_y as wide, centred defaults. See the PLACEHOLDER constants."""
+    out = {}
+    for axis, name in enumerate(("com_x", "com_y")):
+        std = (PLACEHOLDER_COM_REL_STD * dimensions_m[axis] if dimensions_m
+               else PLACEHOLDER_COM_STD_M)
+        out[name] = ParamEstimate(mean=0.0, std=std, units="m", source="default",
+                                  reference=PLACEHOLDER_COM_REFERENCE)
+    return out
+
+
+# ---- the pipeline ---------------------------------------------------------------------------
+def _label(description):
+    parts = [description.brand, description.model_text, description.category]
+    return " ".join(p for p in parts if p)
+
+
+def _hints(description):
+    """Text that identifies our object, for choosing between a page's variants."""
+    return tuple(p for p in (description.model_text, description.brand, description.category,
+                             *description.features) if p)
+
+
+def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None,
+                 fetch=None, complete=None, model=DEFAULT_MODEL,
+                 max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
+                 max_candidates=DEFAULT_MAX_CANDIDATES):
+    """Run one object through the whole search layer.
+
+    query            photos & (optionally) the measured size
+    blocked_domains  sites that must not be used, e.g. search.AMAZON_DOMAINS
+    cache            the shared on-disk Cache (default folder if None)
+    client           a fake API client for tests; None means the real one
+    fetch            `fetch(url) -> (title, text)` for our own page fetches;
+                     default is fetch.fetch_page through the cache
+    complete         a fake extraction call for tests; None means the cached
+                     Claude call
+    max_candidates   how many candidate pages are read
+
+    Returns (estimate, trace). The estimate always validates against the
+    shared format. It has "mass" only if search found a matching page with a
+    weight: when "mass" is absent the caller should fall back to the learned
+    estimator. "friction", "com_x" & "com_y" are always present; their
+    `source` says whether they came from the material table or are defaults.
+    """
+    cache = cache if cache is not None else Cache()
+    blocked_domains = tuple(blocked_domains)
+    if fetch is None:
+        def fetch(url):
+            return fetch_page(url, cache)
+    spent_before = len(ledger.read(cache.root))
+    trace = PipelineTrace(query=query, blocked_domains=blocked_domains)
+
+    def finish(mass=None, material_names=()):
+        """Assemble the estimate from whatever was found & close the trace."""
+        params = {}
+        if mass is not None:
+            params["mass"] = mass
+        friction, row, note = friction_from_materials(material_names)
+        params["friction"] = friction
+        trace.material = row.name if row is not None else None
+        trace.notes.append(note)
+        if mass is not None:
+            note, flag = density_check(mass.mean, query.dimensions_m, material_names)
+            if note:
+                trace.notes.append(note)
+            if flag:
+                trace.flags.append(flag)
+        params.update(placeholder_center_of_mass(query.dimensions_m))
+        trace.notes.append("center of mass is a placeholder default (no estimator yet)")
+        trace.cost = ledger.total(cache.root, since=spent_before)
+        label = _label(trace.description) if trace.description else ""
+        return ObjectEstimate(id=query.id, label=label, dimensions_m=query.dimensions_m,
+                              params=params), trace
+
+    # 1. Describe.
+    try:
+        description = describe(query, model=model, cache=cache, client=client)
+    except DescribeError as e:
+        trace.errors.append(f"describe failed: {e}")
+        trace.chosen_why = "the object could not be described, so nothing was searched"
+        return finish()
+    trace.description = description
+
+    # 2. Search.
+    candidates = search(description, blocked_domains=blocked_domains, max_queries=max_queries,
+                        fetch_pages=fetch_pages, model=model, cache=cache, client=client,
+                        errors=trace.errors)
+    trace.candidates_found = len(candidates)
+
+    # 3. Read, extract & match each candidate.
+    hints = _hints(description)
+    for candidate in reading_order(candidates, description)[:max_candidates]:
+        t = CandidateTrace(url=candidate.url, title=candidate.title, query=candidate.query)
+        trace.candidates.append(t)
+        title, text, t.text_source, t.text_note = page_text_for(candidate, fetch, blocked_domains)
+        t.text_chars = len(text)
+        if not text.strip():
+            t.skipped = f"no page text ({t.text_note})"
+            continue
+        # The page as the later steps see it: real title & text, NO snippet.
+        page = Candidate(url=candidate.url, title=title, snippet="", page_text=text,
+                         query=candidate.query, retrieved_at=candidate.retrieved_at)
+        try:
+            t.specs, dropped = extract_specs_detailed(page, complete=complete, hints=hints,
+                                                      cache=cache, client=client, model=model)
+        except ExtractError as e:
+            t.skipped = f"extraction failed: {e}"
+            continue
+        t.dropped = tuple(dropped)
+        t.verdict = check_match(query, description, page, t.specs)
+        t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m)
+
+    # 4. Choose.
+    trace.chosen, trace.chosen_why = choose_candidate(trace.candidates)
+    if trace.chosen is None:
+        return finish(material_names=description.materials)
+    chosen = trace.candidates[trace.chosen]
+
+    # Two "exact" pages that disagree on mass: say so.
+    if chosen.mass is not None and chosen.verdict.level == "exact":
+        for t in trace.candidates:
+            if (t is not chosen and t.mass is not None and t.verdict.level == "exact"
+                    and abs(t.mass.mean - chosen.mass.mean)
+                    > EXACT_DISAGREE_TOL * chosen.mass.mean):
+                trace.flags.append(
+                    f"another exact match disagrees: {t.url} gives {t.mass.mean:.3g} kg, "
+                    f"the chosen page {chosen.mass.mean:.3g} kg")
+
+    # 5. Materials. An exact page describes this very product, so its materials
+    # come first; for a near match the photo's own materials are the better guide.
+    page_materials = chosen.specs.materials if chosen.verdict.level != "none" else ()
+    if chosen.verdict.level == "exact":
+        names = (*page_materials, *description.materials)
+    else:
+        names = (*description.materials, *page_materials)
+    return finish(mass=chosen.mass, material_names=names)
+
+
+# ---- printing & saving -------------------------------------------------------------------------
+def _param_line(name, p):
+    return f"  {name:9s} {p.mean:.4g} +- {p.std:.3g} {p.units}  [{p.source}]"
+
+
+def format_trace(estimate, trace):
+    """The whole run as text a person can read top to bottom."""
+    out = [f"== Object '{trace.query.id}' =="]
+    dims = trace.query.dimensions_m
+    out.append("measured size: " + (" x ".join(f"{d * 100:.1f}" for d in dims) + " cm"
+                                    if dims else "(not given)"))
+    if trace.blocked_domains:
+        out.append("blocked sites: " + ", ".join(trace.blocked_domains))
+
+    out.append("\n== 1. Description ==")
+    d = trace.description
+    if d is None:
+        out.append("(none)")
+    else:
+        out += [f"category:   {d.category}", f"brand:      {d.brand or '(not identified)'}",
+                f"model text: {d.model_text or '(none seen)'}",
+                f"materials:  {', '.join(d.materials) or '(none)'}",
+                f"confidence: {d.confidence:.2f}",
+                "queries:    " + " | ".join(d.search_queries)]
+
+    out.append(f"\n== 2. Candidates: search returned {trace.candidates_found}, "
+               f"read {len(trace.candidates)} ==")
+    for i, t in enumerate(trace.candidates):
+        mark = "  <== CHOSEN" if i == trace.chosen else ""
+        out.append(f"\n[{i + 1}] {t.title or '(no title)'}{mark}\n    {t.url}")
+        out.append(f"    text: {t.text_source}, {t.text_chars:,} characters"
+                   + (f" ({t.text_note})" if t.text_note else ""))
+        if t.skipped:
+            out.append(f"    SKIPPED: {t.skipped}")
+            continue
+        s = t.specs
+        for label, value in (("item weight", s.item_weight), ("shipping wt", s.shipping_weight)):
+            if value is not None:
+                out.append(f"    {label}: {value.value:.4g} kg  from {value.quote!r}")
+                if value.note:
+                    out.append(f"                 note: {value.note}")
+        n = 1
+        while OPTION_KEY.format(n) in s.other:
+            opt = s.other[OPTION_KEY.format(n)]
+            out.append(f"      option {n}: {opt.value:.4g} kg ({opt.note}) from {opt.quote!r}")
+            n += 1
+        if s.item_weight is None and s.shipping_weight is None:
+            out.append("    no weight found on this page")
+        if s.dimensions_m:
+            out.append("    listed size: " + " x ".join(f"{x * 100:.1f}" for x in s.dimensions_m)
+                       + " cm")
+        if s.materials:
+            out.append("    materials:   " + ", ".join(s.materials))
+        for dropped in t.dropped:
+            out.append(f"    dropped: {dropped}")
+        out.append(f"    verdict: {t.verdict.level} (score {t.verdict.score:.2f})")
+        for reason in t.verdict.reasons:
+            out.append(f"      - {reason}")
+        if t.mass is not None:
+            out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg")
+
+    out.append("\n== 3. Choice ==")
+    out.append(trace.chosen_why)
+    out.append("\n== 4. Estimate ==")
+    for name, p in estimate.params.items():
+        out.append(_param_line(name, p))
+        if name == "mass" and p.reference:
+            out.append(f"            {p.reference}")
+    if "mass" not in estimate.params:
+        out.append("  mass      (none from search: fall back to the learned estimator)")
+    for note in trace.notes:
+        out.append(f"  note: {note}")
+    for flag in trace.flags:
+        out.append(f"  FLAG: {flag}")
+    for error in trace.errors:
+        out.append(f"  error: {error}")
+    out.append("\n== 5. Cost of this run ==")
+    out.append(ledger.format_total(trace.cost) if trace.cost else "(not recorded)")
+    return "\n".join(out)
+
+
+def trace_to_dict(trace):
+    """The trace as plain JSON-safe data, for saving next to the estimate."""
+    return dataclasses.asdict(trace)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--image", nargs="+", required=True, metavar="PATH",
+                    help="photo(s) of the object: jpg, png, gif or webp")
+    ap.add_argument("--dims", nargs=3, type=float, metavar=("A", "B", "C"),
+                    help="measured size in metres (x y z). Without it no page can be "
+                         "an exact match")
+    ap.add_argument("--block", nargs="*", default=[], metavar="DOMAIN",
+                    help="sites to exclude, e.g. amazon.com or 'amazon.*'")
+    ap.add_argument("--block-amazon", action="store_true",
+                    help="exclude every Amazon site (needed when testing on ABO)")
+    ap.add_argument("--id", default=None, help="name for the object (default: first file name)")
+    ap.add_argument("--out", default=None,
+                    help="where to write the estimate JSON (default data/estimates/<id>.json)")
+    ap.add_argument("--trace-out", default=None, help="also write the trace as JSON here")
+    ap.add_argument("--model", default=DEFAULT_MODEL, help="Claude model id for every step")
+    ap.add_argument("--max-queries", type=int, default=DEFAULT_MAX_QUERIES,
+                    help="queries to run; each is one paid web search")
+    ap.add_argument("--fetch-pages", type=int, default=DEFAULT_FETCH_PAGES,
+                    help="pages search itself opens per query")
+    ap.add_argument("--max-candidates", type=int, default=DEFAULT_MAX_CANDIDATES,
+                    help="candidate pages to read; each is one extraction call")
+    ap.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
+    ap.add_argument("--no-cache", action="store_true",
+                    help="ignore saved results & call the API again (costs money)")
+    ap.add_argument("--offline", action="store_true",
+                    help="never call the API or the web; fail if something isn't saved")
+    a = ap.parse_args(argv)
+
+    cache = Cache(a.cache_dir, refresh=a.no_cache, offline=a.offline)
+    query = ObjectQuery(
+        id=a.id or os.path.splitext(os.path.basename(a.image[0]))[0],
+        image_paths=tuple(a.image),
+        dimensions_m=tuple(a.dims) if a.dims else None,
+    )
+    blocked = tuple(a.block) + (AMAZON_DOMAINS if a.block_amazon else ())
+    try:
+        estimate, trace = run_pipeline(
+            query, blocked_domains=blocked, cache=cache, model=a.model,
+            max_queries=a.max_queries, fetch_pages=a.fetch_pages,
+            max_candidates=a.max_candidates)
+    except CacheMiss as e:
+        raise SystemExit(str(e))
+    print(format_trace(estimate, trace))
+
+    out = a.out or os.path.join("data", "estimates", f"{query.id}.json")
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    save(estimate, out)
+    print(f"\nestimate written to {out}")
+    if a.trace_out:
+        os.makedirs(os.path.dirname(a.trace_out) or ".", exist_ok=True)
+        with open(a.trace_out, "w", encoding="utf-8") as f:
+            json.dump(trace_to_dict(trace), f, indent=1, ensure_ascii=False)
+        print(f"trace written to {a.trace_out}")
+    return estimate, trace
+
+
+if __name__ == "__main__":
+    main()

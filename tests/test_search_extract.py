@@ -332,14 +332,99 @@ def test_empty_page_makes_no_model_call():
     assert specs.item_weight is None and complete.prompts == []
 
 
-def test_without_the_anthropic_package_it_falls_back_to_regex(monkeypatch):
-    # Setting the module to None makes `import anthropic` raise ImportError,
-    # whether or not the package happens to be installed.
-    import sys
-    monkeypatch.setitem(sys.modules, "anthropic", None)
-    with pytest.warns(UserWarning, match="regex-only"):
-        specs = extract.extract_specs(KETTLE)
+class _FakeClient:
+    """Stands in for the API client: hands out queued responses in order."""
+
+    def __init__(self, responses):
+        self.responses, self.requests = list(responses), []
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.requests.append(kwargs)
+        return self.responses.pop(0)
+
+
+def _reply(payload, stop_reason="end_turn"):
+    import json
+    return {"stop_reason": stop_reason,
+            "content": [{"type": "text", "text": json.dumps(payload)}],
+            "usage": {"input_tokens": 2000, "output_tokens": 300}}
+
+
+def test_default_model_call_goes_through_the_shared_cache_and_ledger(tmp_path):
+    from physest.search import ledger
+    from physest.search.cache import Cache
+    payload = answer(item_weight={"value": 1.9, "unit": "lb", "quote": "Item Weight\n1.9 lb"})
+    client = _FakeClient([_reply(payload)])
+    cache = Cache(tmp_path)
+
+    specs = extract.extract_specs(KETTLE, cache=cache, client=client)
     assert specs.item_weight.value == pytest.approx(1.9 * LB)
+    request = client.requests[0]
+    assert request["model"] == extract.DEFAULT_MODEL
+    assert request["output_config"]["format"]["schema"] == extract.SPEC_SCHEMA
+    # One real call, costed in the ledger under the "extract" step.
+    rows = ledger.read(tmp_path)
+    assert [r["step"] for r in rows] == ["extract"] and rows[0]["input_tokens"] == 2000
+
+    # The same page again: answered from the cache, no request, nothing spent.
+    again = extract.extract_specs(KETTLE, cache=cache, client=_FakeClient([]))
+    assert again == specs and len(ledger.read(tmp_path)) == 1
+
+
+def test_cut_off_model_reply_raises_instead_of_guessing(tmp_path):
+    from physest.search.cache import Cache
+    client = _FakeClient([_reply({}, stop_reason="max_tokens")])
+    with pytest.raises(extract.ExtractError, match="max_tokens"):
+        extract.extract_specs(KETTLE, cache=Cache(tmp_path), client=client)
+
+
+# ---------- several item weights on one page (the variant rule) ----------
+def _opt(kg, label):
+    return extract.SpecValue(kg, "kg", f"{label}: {kg} kg", label)
+
+
+def test_one_weight_printed_twice_is_one_weight():
+    chosen, spread, rule = extract.choose_item_weight([_opt(0.171, ""), _opt(0.1707, "")])
+    assert chosen.value == 0.171 and spread == 0 and rule == ""
+
+
+def test_variant_label_matching_the_object_wins():
+    options = [_opt(0.171, "15"), _opt(0.201, "15 Plus")]
+    chosen, spread, rule = extract.choose_item_weight(options, hints=("iPhone 15",))
+    assert chosen.value == 0.171 and spread == 0 and "chose '15'" in rule
+    chosen, _, _ = extract.choose_item_weight(options, hints=("iPhone 15 Plus",))
+    assert chosen.value == 0.201
+
+
+def test_undecidable_close_variants_give_midpoint_and_half_range():
+    options = [_opt(0.557, "including battery"), _opt(0.476, "excluding battery")]
+    chosen, spread, rule = extract.choose_item_weight(options, hints=("X-T5 camera",))
+    assert chosen.value == pytest.approx(0.5165) and spread == pytest.approx(0.0405)
+    assert "midpoint" in rule and "0.557" in rule and "0.476" in rule
+
+
+def test_undecidable_far_apart_variants_give_no_weight():
+    options = [_opt(0.30, "console"), _opt(0.05, "controller")]
+    chosen, spread, rule = extract.choose_item_weight(options, hints=("handheld",))
+    assert chosen is None and "none used" in rule
+
+
+def test_specs_keep_every_option_in_other():
+    page = "Camera X\nWeight\nIncluding battery: 557 g\nExcluding battery: 476 g\n"
+    cand = Candidate(url="https://x.example/cam", title="Camera X", page_text=page)
+    raw = answer()
+    raw.pop("item_weight", None)
+    raw["item_weights"] = [
+        {"value": 557, "unit": "g", "quote": "Including battery: 557 g",
+         "variant": "Including battery"},
+        {"value": 476, "unit": "g", "quote": "Excluding battery: 476 g",
+         "variant": "Excluding battery"}]
+    specs, dropped = extract.specs_from_answer(raw, cand)
+    assert specs.item_weight.value == pytest.approx(0.5165)
+    assert specs.other[extract.OPTION_KEY.format(1)].value == pytest.approx(0.557)
+    assert specs.other[extract.OPTION_KEY.format(2)].note == "variant: Excluding battery"
+    assert specs.other[extract.SPREAD_KEY].value == pytest.approx(0.0405)
 
 
 def test_over_long_pages_are_cut_with_a_warning_but_quotes_check_the_full_text(monkeypatch):
