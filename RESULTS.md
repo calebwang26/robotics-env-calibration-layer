@@ -1416,6 +1416,163 @@ Two things about the answer key matter as much as age:
 5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.
 
 
+### B23: center of mass & rotational inertia from the object's real shape (2026-12-20)
+
+**Question.** The scene builder treats every object as a uniform box with its mass in the middle. The real pipeline starts from a 3D scan at true scale. If we compute the center of mass & the inertia from the scanned shape instead, assuming the object has the same density everywhere, how close do we get on real objects, & how wide should the uncertainty be?
+
+**Short answer.**
+
+- On real scan meshes, the shape-based center of mass is typically twice as close as the box center: median error 2.4% of the object's longest side against 4.7%. It helps the typical object, not the worst ones: the 90th-percentile error is 14.8% against 15.3%, & on about a third of objects the box center was closer.
+- Inertia from the shape, given the right mass, has a median error of 9% against 23% to 27% for a uniform box. A uniform box overstates inertia on almost every real household object (HILO: by 43% at the median).
+- The uniform-density assumption is the error, not the arithmetic. Our mesh code matches the volumes listed for 253 HILO scans to within 1% on 99% of them.
+- **Every center of mass & inertia "truth" below is X-ray-derived, not measured.** Nobody balanced or swung these objects. We found no dataset of measured inertia for real objects, so inertia is validated only as geometry given mass, & against an X-ray reconstruction.
+- The honest std turned out wider than the first fit said. The shipped numbers: center of mass std = 8% of the side along the longest side & 5% along the others; inertia std = 28% of its value, before the mass uncertainty is added.
+
+Code: `physest/geometry/` (see its README). Checks: `python -m physest.geometry.xden_check` & `python -m physest.geometry.hilo_check`.
+
+#### What was compared
+
+XDen-1K gives each object as a grid of 1.6 mm cells with a density reconstructed from two X-rays. Its density-weighted center is the X-ray-derived center of mass. 828 objects are usable (the loader drops 54 whose files disagree on size). Predictors, all from shape alone:
+
+| name | what it is |
+|---|---|
+| box center | the center of the bounding box. Today's default. |
+| shape (grid) | centroid of the grid's filled cells, with sealed hollow spaces filled in, all at one density. |
+| material (grid) | centroid of the filled cells only. Shown for reference. |
+| mesh | the dataset's own scan mesh, run through `physest.geometry.mass_properties`. This is what the real pipeline would have. |
+
+Rules, fixed in code before any report-half object was scored (commit `b83e9e4`): objects are split into a fit half & a report half by a hash of their id (414 each). Anything fitted uses the fit half; every score below is from the report half. Error is divided by object size: per-axis error by the side along that axis, 3D distance by the longest side. Meshes are 16 MB each, so they were fetched for a fixed random sample of 150 report-half objects (2.4 GB), chosen before scoring.
+
+#### Center of mass (truth: X-ray-derived, not measured)
+
+Report half, real scan meshes, 150 objects. This is the row to believe.
+
+| predictor | 3D error / longest side: median | mean | 90th pct | median, mm | per-axis error / side: median | mean |
+|---|---|---|---|---|---|---|
+| box center (of the mesh) | 4.7% | 6.7% | 15.3% | 5.7 | 1.9% | 4.2% |
+| **mesh** | **2.4%** | 5.2% | 14.8% | 3.0 | 1.3% | 3.2% |
+| shape (grid), same objects | 1.6% | 3.3% | 9.2% | 2.0 | 0.4% | 1.5% |
+
+Report half, grid-based, all 414 objects.
+
+| predictor | 3D error / longest side: median | mean | 90th pct | median, mm | per-axis error / side: median | mean |
+|---|---|---|---|---|---|---|
+| box center | 4.7% | 6.6% | 14.9% | 5.7 | 1.6% | 3.8% |
+| shape (grid) | 1.5% | 3.2% | 9.3% | 2.0 | 0.3% | 1.5% |
+| material (grid) | 1.5% | 3.4% | 10.1% | 2.0 | 0.3% | 1.6% |
+
+Why the mesh row is worse than the grid row, & why it is still the honest one. The grid's filled cells already show where the material is. A half-full bottle's grid holds the liquid & little else, so its "shape" centroid lands on the liquid. A scan of the same bottle shows a closed bottle, & its centroid is mid-height. In the fit half one such bottle was off by 37% of its length from the mesh & 3% from the grid. The grid row is therefore a best case that a surface scan cannot reach. The mesh row also carries any misalignment between the scan & the X-ray grid, which is the dataset's, not ours; we cannot separate the two.
+
+Counted after scoring, as description only: the mesh centroid was closer to the truth than the box center on 100 of the 150 objects.
+
+By category (grid-based shape, 3D error / longest side; categories with at least 8 report-half objects; truth: X-ray-derived, not measured). There are too few meshes per category for a mesh version of this table.
+
+| category | objects | box center: median | mean | shape (grid): median | mean |
+|---|---|---|---|---|---|
+| Bottle | 23 | 6.4% | 6.6% | 1.6% | 2.1% |
+| Box | 9 | 1.6% | 1.7% | 0.3% | 0.8% |
+| Clip | 11 | 3.0% | 6.7% | 0.4% | 1.9% |
+| Cup | 23 | 7.9% | 7.5% | 1.7% | 1.9% |
+| Doll | 16 | 7.2% | 7.9% | 2.3% | 3.5% |
+| Hammer | 11 | 15.8% | 16.8% | 6.2% | 8.2% |
+| Jar | 8 | 3.2% | 4.3% | 2.7% | 3.3% |
+| Plate | 8 | 1.1% | 2.6% | 0.5% | 0.9% |
+| Pliers | 15 | 3.4% | 4.4% | 5.9% | 5.1% |
+| Scissors | 13 | 4.2% | 4.8% | 15.3% | 12.6% |
+| Screwdriver | 22 | 14.0% | 14.1% | 8.5% | 8.1% |
+| Spoon | 10 | 9.1% | 9.2% | 1.2% | 5.5% |
+| Toy | 18 | 5.8% | 7.3% | 1.0% | 1.6% |
+| other (104 categories) | 227 | 3.9% | 5.7% | 1.2% | 2.3% |
+
+Shape is **worse** than the box center for scissors & pliers: light plastic handles take up much of the shape while the metal carries the mass, so the uniform-density centroid is pulled toward the handles. Hammers & screwdrivers improve but stay 6% to 8% off. These are the objects where the material would have to be known per part.
+
+43 of the 414 report-half objects have a single density in the dataset's reconstruction, which makes the grid-based shape exactly right for them by construction. Without them the grid-based shape row reads 1.9% median & 3.6% mean (371 objects) instead of 1.5% & 3.2%.
+
+#### Inertia (truth: X-ray-derived, not measured)
+
+Ixx, Iyy & Izz about the center of mass, along the dataset's axes, given the X-ray-derived mass. So this isolates how the mass is spread, not how much there is.
+
+| predictor | objects | median predicted / truth | abs error: median | mean | 90th pct |
+|---|---|---|---|---|---|
+| uniform box, grid bounding box | 414 | 1.26 | 27.0% | 38.9% | 92.2% |
+| shape (grid) | 414 | 1.00 | 3.4% | 8.8% | 27.6% |
+| uniform box, mesh bounding box (computed after scoring) | 150 | 1.22 | 23.3% | 34.8% | - |
+| **mesh** | 150 | 0.94 | 9.3% | 15.9% | 40.2% |
+| shape (grid), same objects | 150 | 1.00 | 3.7% | 9.4% | 28.3% |
+
+The mesh reads 6% low at the median. The same best-case caveat applies to the grid rows.
+
+In use, the mass error dominates: inertia is mass times a shape factor, so a mass known to a factor of 1.5 gives an inertia no better than that, whatever the shape code does.
+
+**Search for measured inertia data.** A brief search found no dataset of measured inertia tensors of real everyday objects. The nearest: Nadeau et al. (arXiv 2302.06685), 20 workshop tools with "ground truth inertial parameters" built from community CAD files, with no statement that anything was measured; a Mendeley trifilar-pendulum set (zww548rfbn) that measures a few test bodies of known shape to validate a rig; & Blaha et al. (arXiv 2503.13137), a method for measuring inertia from a throw, not a dataset. So inertia here is validated as geometry given mass (exact on shapes with textbook answers) & against X-ray-derived values, never against a measurement.
+
+#### How wide the std has to be
+
+The std attached to each estimate is the root-mean-square error measured on the fit half, as a fraction of the side (center of mass) or of the value (inertia).
+
+| fitted on (fit half only) | objects | center of mass, longest side | other sides | inertia |
+|---|---|---|---|---|
+| grid-based shape (first pass) | 414 | 0.049 | 0.018 | 0.17 |
+| real scan meshes (second pass, shipped as 0.08, 0.05 & 0.28) | 140 | 0.079 | 0.051 | 0.28 |
+
+The longest side gets its own number because density differences mostly run along an object's length (head & handle).
+
+What happened, in order, because the rules said "score once":
+
+1. **First pass.** The spread was fitted on the grid-based shape & the report half was scored once (commit `b83e9e4`). On the grid-based rows it behaved as fitted. On the 150 real meshes it was too narrow.
+2. **Second pass.** Meshes for a fixed random sample of 140 fit-half objects were fetched (2.2 GB more), the spread was refitted on those, & coverage on the report half was computed again. The refit used fit-half objects only, but the decision to refit came from seeing report-half coverage, so the second-pass coverage is not a clean first look. The error tables above are identical in both passes; only the std, & so the coverage, changed.
+
+Share of report-half errors within 1 & 2 std (a bell curve would give 68% & 95%; truth: X-ray-derived, not measured):
+
+| prediction | std used | within 1 std | within 2 std |
+|---|---|---|---|
+| center of mass, mesh (150) | first pass | 65.6% | 80.7% |
+| center of mass, mesh (150) | shipped | 84.9% | 94.0% |
+| center of mass, shape (grid) (414) | first pass | 84.1% | 93.7% |
+| center of mass, shape (grid) (414) | shipped | 94.5% | 99.0% |
+| inertia, mesh (150 x 3 axes) | first pass | 68.9% | 81.8% |
+| inertia, mesh (150 x 3 axes) | shipped | 78.9% | 88.9% |
+| center of mass, box center with today's default std (0.144 x side) | - | 94.8% | 99.7% |
+
+Reading it: the errors are far from bell-shaped. Most objects are nearly uniform & a few are badly off, so a std that is right at 2 std (94%) is too wide at 1 std (85%). No single Gaussian fixes both; we chose to be right in the tails. Inertia still falls short at 2 std (89%). Today's default (mean at the box center, std 14.4% of the side) is much wider than it needs to be: 95% of errors already fall inside 1 std.
+
+#### HILO: volume, & box inertia against real-shape inertia
+
+HILO has 253 scanned household objects (toys, kitchen tools, containers) with a weighed mass. All 253 "simplified" scans (10,000 vertices each, 87 MB in total) were fetched by range request. Rule set beforehand: every object is included. 239 meshes were watertight & integrated exactly; 14 had defects & went through the voxel fill.
+
+| quantity | 5th / 25th / median / 75th / 95th percentile |
+|---|---|
+| mesh volume / listed volume | 0.998 / 0.999 / 1.000 / 1.000 / 1.000 |
+| mesh bounding box / listed size, per side | 0.993 / 1.000 / 1.000 / 1.001 / 1.002 |
+| share of the bounding box the object fills | 0.05 / 0.19 / 0.40 / 0.51 / 0.72 |
+| uniform-box inertia / real-shape inertia, per axis | 0.94 / 1.20 / 1.43 / 1.71 / 2.28 |
+| same, each object's worst axis | 1.05 / 1.46 / 1.73 / 1.99 / 2.76 |
+| shape centroid to box center, as a share of the longest side | 0.004 / 0.018 / 0.055 / 0.094 / 0.177 |
+
+- Volume is within 1% of the listed value for 99% of objects & within 5% for all. The worst are the colander (2.2% high, voxel fill) & a cookie pan (1.8%). The listed volume was itself computed from a scan (probably the full-resolution one), so this checks our reader & arithmetic on real scans; it is not a measured volume. The 14 voxel-filled meshes were within 0.7% except the colander.
+- A uniform box overstates inertia on 93% of axes, by more than 25% on 69% of them, & by more than double on 11%. The typical household object fills only 40% of its bounding box, & the missing material is at the corners, where it would have counted most. Worst cases: hand rake (4.9 times), pizza cutter (4.5), dish brush (3.9).
+- The shape centroid is more than 5% of the longest side from the box center for 53% of objects. Both sides of these two comparisons assume uniform density; they show what the shape changes, not whether uniform density is right. HILO has no center of mass or inertia labels.
+
+#### Limits
+
+- **No measured truth.** Center of mass & inertia are checked against an X-ray reconstruction only. If that reconstruction smooths real density differences, every error & spread here is too small. The dataset's own notes say its metal densities are unreliable.
+- **The best row is not reachable.** The grid-based rows know where the material is; a scan does not. Use the mesh rows.
+- **Small mesh samples.** 150 report-half & 140 fit-half meshes; no per-category mesh scores.
+- **Thin sides.** The X-ray cells are 1.6 mm. Along a side a few cells thick, the measured error (about 0.4 mm at the median) is at the truth's own resolution, so the 5% figure for the shorter sides is partly noise in the truth.
+- **Heavy tails.** The std is honest on average & at 2 std, not at 1 std. A planner that samples from it as a bell curve will spread typical objects too wide & still miss the scissors.
+- **XDen meshes are not plain scans.** They are split into material parts & some include inner walls, so they are a stand-in for the pipeline's scan, not the same thing.
+- **Which objects.** XDen-1K is hand-sized tools, bottles, cups & toys; nothing here covers furniture or soft objects.
+- **Second pass.** As said above, the shipped spread's coverage is not a clean first look.
+- **Download.** 4.8 GB of the approved 5 GB were used for XDen-1K meshes; 87 MB for HILO.
+
+#### What this suggests next
+
+1. Wire it into the scene builder & rerun the C3 pushing rows with real center-of-mass offsets (next PR).
+2. The remaining error is material, not shape. A per-part material guess (metal blade, plastic handle) is the lever for hammers, scissors & screwdrivers; the describe step already names materials.
+3. Containers need their fill level: the worst misses were bottles & cups with something inside. B26 (containers) owns that.
+4. A non-Gaussian std (two components: "nearly uniform" & "not") would fit the errors better than any single number, if the estimate format ever allows it.
+
+
 ### B25: bounciness (coefficient of restitution): a sourced table, a simulator mapping & a held-out check (2026-12-20)
 
 **Plain summary.** Restitution is how much of its speed an object keeps when it bounces (0 = lands dead, 1 = bounces back to where it fell from). Three things were built & checked. (1) A table of published values, like the friction table. (2) A way to make MuJoCo, which has no restitution setting, produce a chosen bounce. (3) A test of the table against measured bounces it never saw. **The simulator mapping works. The table does not: on the held-out bounces it is about twice as wrong as ignoring the material & always answering "0.74, give or take 0.26".** The recommendation is not to carry a looked-up restitution per object.
@@ -1576,6 +1733,174 @@ uv run --locked python -m physest.materials.restitution     # the table's own nu
 uv run --locked python -m scenes.restitution                # every simulator table
 uv run --locked python -m eval.answer_keys.restitution      # the held-out report
 ```
+### B26: what is inside a container, & rated load limits (2026-12-20)
+
+**Question.** A soup can's label says 305 g; the can on the table weighs 349 g. The search chain answers with the label (B9 part 2: 10 of its 14 misses were "net weight, not the whole thing"). How much of the gap can plain code close from documentation alone, with an honest uncertainty? & can a product page tell us how much a shelf or a step stool is rated to carry?
+
+**What was built** (`physest/containers/`, see its README). (1) A container model: any subset of empty mass, capacity, net contents, contents density, fill & gross mass gives the rest, each with a std, plus the height of the center of mass as an upright container fills. (2) A table of 38 contents densities, every value quoted from a page that was opened. (3) A packaging allowance: the mass of the empty package as a power law of the net contents, one line per kind of package, fitted on half of the 17,352 products in Open Food Facts whose packaging parts a volunteer weighed. (4) A reader that takes a page's text & returns net contents, pack count, capacity, empty weight & rated loads, each kept only if its quote is on the page & the number parses from the quote.
+
+**Rules.** The protocol (five sets, what is predicted, the baseline, what is reported) is in the package README & was committed before any score existed: Sets 1 to 3 with the model (PR #36), Sets 4 & 5 with the reader (PR #41). My own readings of pages were committed before the reader ran on those pages (rated loads in PR #41; the 20 product pages in commit `1bdeb72`). Each set was run once. Nothing was tuned afterwards. Baseline everywhere: the net contents alone.
+
+#### Set 1: Open Food Facts, the half not used for fitting
+
+Truth here is the printed net plus the weighed empty packaging, so this tests the allowance, not the label. 8,653 held-out products; 4,997 pass the fixed usable rule; 310 of those are labelled in millilitres with no mapped contents & are left out of the gross-mass scores.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| kind of package known | 4,687 | 2.0% | 4.7% | 75% | 89% | 74% | 89% | 5.9% | 11.4% | 45% | 35% |
+| kind of package withheld | 4,687 | 3.7% | 8.9% | 62% | 78% | 77% | 85% | 5.9% | 11.4% | 45% | 69% |
+
+With the kind of package known the median error falls from 5.9% to 2.0% & the share within 5% rises from 45% to 75%. The stated std is honest on this set: 74% of true values inside 1 std & 89% inside 2 (the fit half had 73% & 90%). The typical std is 3.8% of the gross mass (8.8% with the kind withheld). The median signed error is +0.08%: no lean.
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 1,738 | 0.9% | 2.7% | 89% | 95% | 73% | 88% | 2.6% | 4.4% | 78% | 42% |
+| tray_pack | 681 | 2.8% | 4.5% | 75% | 91% | 76% | 90% | 8.3% | 10.0% | 20% | 36% |
+| plastic_pot | 435 | 2.4% | 3.9% | 82% | 94% | 74% | 91% | 6.2% | 8.1% | 34% | 41% |
+| glass_jar | 342 | 4.1% | 7.2% | 55% | 78% | 66% | 90% | 40.5% | 41.4% | 0% | 10% |
+| carton_box | 316 | 4.6% | 7.9% | 53% | 77% | 74% | 91% | 12.2% | 15.5% | 10% | 41% |
+| other | 277 | 4.6% | 9.9% | 54% | 77% | 78% | 86% | 6.3% | 12.7% | 42% | 62% |
+| food_can | 210 | 3.5% | 6.3% | 60% | 79% | 70% | 89% | 14.3% | 17.0% | 3% | 23% |
+| paper_bag | 207 | 3.3% | 5.8% | 62% | 82% | 81% | 92% | 8.5% | 9.2% | 41% | 59% |
+| plastic_bottle | 176 | 0.7% | 3.0% | 88% | 95% | 77% | 92% | 3.4% | 6.0% | 72% | 21% |
+| glass_bottle | 145 | 7.6% | 9.6% | 36% | 72% | 78% | 92% | 37.7% | 38.0% | 1% | 19% |
+| beverage_carton | 83 | 0.5% | 2.0% | 94% | 94% | 88% | 93% | 3.6% | 5.5% | 82% | 15% |
+| drink_can | 77 | 0.8% | 2.0% | 88% | 97% | 65% | 83% | 4.2% | 5.2% | 69% | 18% |
+
+The gain is largest where the package is heavy (glass: net alone is 40% short, the model 4 to 8% off) & small where it is light (film, cartons, drink cans: net alone is already within 3 to 4%). The **shell mass by itself** is a poor estimate: 35% median error (10% for glass jars, 59% for paper bags). It works as a correction to the gross mass only because the shell is a small part of the total.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| labelled in grams | 4,243 | 2.2% | 4.8% | 75% | 89% | 73% | 89% | 6.0% | 11.1% | 44% | 37% |
+| labelled in millilitres (density from the contents table) | 444 | 1.0% | 3.6% | 78% | 92% | 82% | 93% | 4.3% | 14.3% | 57% | 18% |
+
+#### Set 2: YCB, weighed on a scale (10 objects)
+
+Net contents come only from what the B9 describe step wrote down from the photos (tier A: it read the label; tier B: it guessed the size). The kind of package is my reading of the photo.
+
+| YCB object | tier | kind of package | net read | predicted gross | measured gross | error | off by (stds) | net alone: error |
+|---|---|---|---|---|---|---|---|---|
+| Master chef can | A | food_can | 298 g | 350 ± 22 g | 414 g | -15.5% | 3.0 | -28.1% |
+| Sugar box | A | carton_box | 454 g | 499 ± 29 g | 514 g | -3.0% | 0.5 | -11.8% |
+| Tomato soup can | A | food_can | 305 g | 358 ± 22 g | 349 g | +2.5% | 0.4 | -12.7% |
+| Cracker box | B | carton_box | 595 g | 645 ± 32 g | 411 g | +57.0% | 7.3 | +44.9% |
+| Mustard bottle | B | plastic_bottle | 567 g | 596 ± 12 g | 603 g | -1.2% | 0.6 | -6.0% |
+| Tuna fish can | B | food_can | 142 g | 175 ± 14 g | 171 g | +2.1% | 0.3 | -17.1% |
+| Pudding box | B | carton_box | 111 g | 136 ± 17 g | 187 g | -27.2% | 3.1 | -40.9% |
+| Gelatin box | B | carton_box | 85 g | 108 ± 15 g | 97 g | +11.5% | 0.7 | -12.3% |
+| Potted meat can | B | food_can | 340 g | 397 ± 23 g | 370 g | +7.2% | 1.1 | -8.1% |
+| Bleach cleanser | B | plastic_bottle | 1021 g | 1056 ± 15 g | 1131 g | -6.6% | 5.1 | -9.8% |
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tier A | 3 | 3.0% | 7.0% | 67% | 67% | 67% | 67% | 12.7% | 17.5% | 0% |  |
+| Tier B | 7 | 7.2% | 16.1% | 29% | 57% | 43% | 57% | 12.3% | 19.8% | 0% |  |
+| Both tiers | 10 | 6.9% | 13.4% | 40% | 60% | 50% | 60% | 12.5% | 19.1% | 0% |  |
+
+Ten objects cannot measure a rate. What they show:
+
+- **When the size is right, it works.** Sugar box, soup can, mustard, tuna, SPAM: 1 to 7% off, against 6 to 17% for net alone.
+- **A wrong size cannot be rescued.** The cracker box was guessed as 21 oz & weighs 411 g; the pudding box as 3.9 oz & weighs 187 g. Both look like the wrong size of the right product (B9 part 2 said the same of the cracker box). The allowance adds a shell to a wrong number & reports a tight std around it. The std covers the packaging, not the chance that the size is wrong.
+- **Two real misses of the allowance.** The coffee can (15% light, 3 std): 297 g of ground coffee sits in a large can with a plastic lid, far more can than the same weight of soup needs. The cleanser bottle (7% light, 5 std): the plastic-bottle line was fitted on food & drink bottles, & a thick cleaner bottle is heavier.
+
+#### Set 3: a 1999 thesis that weighed product & packaging (United States)
+
+The only set where the truth is a weighing of the contents too. The scanned tables are damaged; the fixed self-check kept 143 products (125 sold by weight) of 257 candidate rows, so this is the readable part of the thesis, not all of it.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| sold by weight, kind of package from the description | 125 | 3.4% | 5.7% | 64% | 86% | 51% | 77% | 10.2% | 11.6% | 24% | 40% |
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 37 | 3.1% | 4.3% | 68% | 89% | 32% | 59% | 5.5% | 6.5% | 49% | 59% |
+| carton_box | 33 | 3.8% | 6.8% | 58% | 85% | 64% | 88% | 13.2% | 16.2% | 0% | 35% |
+| other | 23 | 6.3% | 8.9% | 48% | 78% | 52% | 91% | 11.0% | 13.8% | 26% | 53% |
+| food_can | 11 | 1.3% | 2.4% | 91% | 91% | 91% | 100% | 14.3% | 14.7% | 0% | 12% |
+| tray_pack | 9 | 4.5% | 4.9% | 56% | 89% | 33% | 78% | 10.1% | 8.3% | 33% | 38% |
+| plastic_pot | 4 | 1.6% | 1.7% | 100% | 100% | 100% | 100% | 6.6% | 6.4% | 25% | 5% |
+| plastic_bottle | 4 | 4.4% | 4.5% | 75% | 100% | 0% | 0% | 8.6% | 8.7% | 0% | 39% |
+| paper_bag | 2 | 1.4% | 1.4% | 100% | 100% | 50% | 50% | 2.1% | 2.1% | 100% | 66% |
+| beverage_carton | 1 | 18.3% | 18.3% | 0% | 0% | 0% | 0% | 25.6% | 25.6% | 0% | 66% |
+| glass_jar | 1 | 3.7% | 3.7% | 100% | 100% | 100% | 100% | 32.7% | 32.7% | 0% | 7% |
+
+Median error 3.4% against 10.2% for net alone, so the gain holds 27 years & an ocean away from the fit. **The std is too small here: 51% inside 1 std & 77% inside 2**, against about 73% & 90% promised. Two causes are visible. The measured contents are not the label: median 2.3% away (90th percentile 7.6%), nearly always above, & the model treats the label as exact, so it leans light (median signed error -2.4%). & film packs were lighter than the 2020s European ones the line was fitted on (32% inside 1 std). The plastic-bottle line fails again: 0 of 4 inside 2 std. I did not change the model after seeing this.
+
+#### Set 4: what product pages state (91 pages)
+
+Every page the B9 run fetched for the ten foods & two cleaners, one per URL, at least 500 characters. One call to the cheapest model per page.
+
+| field | model: pages stating it | regex only: pages stating it |
+|---|---|---|
+| net_contents | 83 (91%) | 57 (63%) |
+| pack_count | 16 (18%) | 20 (22%) |
+| package | 74 (81%) | 0 (0%) |
+| capacity | 0 (0%) | 7 (8%) |
+| empty_weight | 0 (0%) | 0 (0%) |
+| max_load | 1 (1%) | 8 (9%) |
+| one net amount settled on | 78 (86%) | 57 (63%) |
+| objects (of 12) with a net amount on at least one page | 12 of 12 | 12 of 12 |
+
+- **Net contents are nearly always there** (91% of pages; every one of the 12 objects on at least one page). On 5 pages several sizes are listed & the reader declines to pick.
+- **Empty weight & capacity are never there** for packaged goods (0 of 91). The regex reader's 7 "capacity" & 8 "rated load" hits on these grocery pages are false alarms: do not use it for those fields.
+- Against my own reading of 20 pages picked by a hash of the URL: the model reader has **net contents right on 20 of 20** & pack count on 19 of 20 (it read "pack of 3" off a list of other listings on a barcode-lookup page). The regex reader: 15 of 20 & 19 of 20. My reading is one person's, not a second measurement, & two of my answers accepted more than one value.
+- Limit: these pages were found by a search for these products. This says nothing about how often such a page is found.
+
+#### Set 5: rated load (16 products, picked before reading their pages)
+
+Shelves, hooks, step stools, carts & storage bins from six makers whose sites answer a plain request, each the first match in the maker's catalogue.
+
+| product | kind | my reading (lb) | read (lb) | chosen (lb) | agree |
+|---|---|---|---|---|---|
+| shelf_ikea_kallax | shelf | 29 | 29 | 29.0 | yes |
+| shelf_seville_4tier | shelf | 300, 330, 1200 | 300, 330, 1200 | 1200.0 | yes |
+| shelf_hcd_hanging | shelf | none | none | none | yes |
+| shelf_hcd_accent | shelf | 15, 30 | 15, 30 | 30.0 | yes |
+| hook_ikea_hovolm | hook | none | none | none | yes |
+| hook_ikea_klyket | hook | none | none | none | yes |
+| hook_ikea_jordmanen | hook | none | none | none | yes |
+| stool_cosco_1step | step stool | 225 | 225 | 225.0 | yes |
+| stool_cosco_3step | step stool | 225 | 225 | 225.0 | yes |
+| stool_ikea_bekvam | step stool | 220 | 220 | 220.0 | yes |
+| cart_seville_10drawer | cart | 3.3, 16.5 | 3.3, 16.5 | 3.3 | yes |
+| cart_hcd_15drawer | cart | none | none | none | yes |
+| cart_hcd_4tier | cart | none | none | none | yes |
+| bin_iris_1qt | storage bin | none | none | none | yes |
+| bin_hcd_large | storage bin | none | none | none | yes |
+| bin_ikea_drona | storage bin | none | none | none | yes |
+
+- **Stated on 7 of 16 pages**: 3 of 4 shelves, 3 of 3 step stools, 1 of 3 carts, 0 of 3 hooks, 0 of 3 storage bins. (The README first said 8; that was my miscount of the same file.)
+- The model reader agrees with my reading on all 16: nothing invented on the 9 pages without a rating, every rating found on the 7 with one, & the same single rating chosen. The regex reader misses the second rating on 2 pages.
+- **This is weaker evidence than it looks.** The prompt & the per-part rule were adjusted on three other pages from three of the same makers (same page templates). 16 pages from 6 makers is small. & the comparison is with my reading, not with a measurement.
+- A rating is the maker's figure with an unknown safety margin, often conditional ("on levelling feet", "evenly distributed", per shelf). It is not the load at which the product fails. No dataset of measured failure loads for such products was found.
+
+#### Verdict
+
+**Usable from documentation:**
+
+- **Gross mass of a full, unopened package** = net contents from the label or page + the allowance for its kind. Median error 2 to 3.5% (Sets 1 & 3), about a third of the error of net alone, & better than net alone for every kind of package with more than 10 products in either set. Without the kind of package: 3.7%, still better than net alone.
+- **Its std**, with a caveat: honest against Open Food Facts, too small against real weighings, where the true spread is about 1.5 times the stated std. Until an overfill term is added, treat the stated std as a lower bound.
+- **Net contents from a page's text**: stated on 9 pages in 10 & read correctly when stated.
+- **A maker's load rating**, where a page gives one (shelves & step stools mostly do): read correctly, to be stored as a rating & never as a strength.
+
+**Not usable, or not from documentation:**
+
+- **The right size.** If the label was not read & the size was guessed, everything after is confidently wrong (2 of 7 guessed YCB sizes). This is the largest error left & it is not a container problem: it needs the label read from the photo.
+- **Empty mass on its own** (35 to 40% median error) & **capacity** of packaged goods (never stated).
+- **Packages unlike groceries**: thick cleaner bottles, oversized cans. The plastic-bottle line is the one to distrust (misses in both weighed sets).
+- **Fill level of an opened container.** No dataset with measured fill & photos of household containers was found (CORSMAL has three nominal classes on 9 cups & boxes; its site is offline). A page describes the product as sold. Once opened, fill has to be measured by interaction (lifting or tilting), which is Part A's side; the model here then converts a fill to mass & center of mass, & reports "unknown fill" as a uniform spread from empty to full.
+- **Center of mass**: computed for an upright prism filling from the bottom, checked only against hand calculations. No measurement of it was found.
+- **Rated load for hooks & bins**: not on the page (0 of 6).
+
+**Not done.** The reader is not wired into the search chain. No overfill term. The allowance was fitted on food only. Liquids' gross mass was not checked against a scale (Set 3 measured them by volume). Pages in other languages & PDFs were not tried.
+
+**Spend.** 117 API requests, 887,150 input & 29,143 output tokens, all `claude-haiku-5-5`: about **$0.10** by the ledger (`data/containers/llm_cache/`), of US$3 allowed. Estimated beforehand at $0.07; pages were longer than assumed.
+
+**Reproduce.** `uv run --locked python -m physest.containers.evals.run_off` (after `fetch_off`), `.run_ycb`, `.run_thesis` (needs the thesis text, which is in copyright & not in the repository), `.run_pages --run-dir <B9 YCB run folder>`, `.run_rated_load`.
 
 ### B24: recognising what the object sits on, & handing it to the friction table (2026-12-20)
 
