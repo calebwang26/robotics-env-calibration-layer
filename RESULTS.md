@@ -1577,6 +1577,195 @@ uv run --locked python -m scenes.restitution                # every simulator ta
 uv run --locked python -m eval.answer_keys.restitution      # the held-out report
 ```
 
+### B24: recognising what the object sits on, & handing it to the friction table (2026-12-20)
+
+**The surface step names the right kind of surface nearly every time, & its friction answers land as close to the measured values as when the true surface is given. But on the measured pairs we have, knowing the true surface is itself worth little, so the gain over "surface unknown" is small & within noise.** On the 34 measured pairs with a photo: mean absolute error 0.166 with the surface unknown (today's default path), 0.144 with the surface recognised from the photo, 0.151 with the true surface given. Pair by pair the recognised answer is closer than the unknown one 14 times, farther 11 times & the same 9 times.
+
+So recognition is not the weak link. The friction table's own values are.
+
+Code: `physest/surface/` (the step; its README has the rules), `eval/surface/` (photos, scoring, runner). Reproduce with `uv run --locked python -m eval.surface.fetch`, then `uv run --locked --env-file .env python -m eval.surface.run` (paid on the first run, about $0.12; `--offline` reprints from the cache).
+
+#### What was built
+
+- `identify_surface(photos)`: one call to `claude-haiku-5-5` through `physest.search.llm` (cached, logged in the cost ledger). The reply is structured output whose material field can only be one of the material table's 55 entry names, plus the table's five surface classes (hard, fibrous, rubbery, foam, rough mineral), a confidence for each, the visible evidence, & an explicit share for "cannot tell". The reply is checked again in code: unknown names dropped, confidences clamped & rescaled.
+- `friction_with_surface(object_material, surface_estimate)`: a confidence-weighted mix of friction-table lookups, one per candidate surface. Mean & std follow the law of total variance, so the std covers each lookup's own std & the disagreement between candidates. Below 0.5 total confidence it returns the surface-unknown answer unchanged. If the object's material is not in the table, the candidate surfaces are looked up on their own.
+
+#### How this was run
+
+1. The mixture rule & the scoring protocol were committed (`fd960f3`, `physest/surface/README.md`) before any test photo was sent to the model. The scoring code was committed (`d3cf1d0`) before the run. The run was made once: 236 requests, no retries, no prompt changes.
+2. The only photos the model saw before that were 3 MINC patches outside the test selection, to check the API accepted the schema.
+3. One choice the registered text left open was fixed before the run: categories are ranked by the summed confidence of their candidates.
+4. Two friction subsets (object in the table or not) & the pair-by-pair count were added after the run. They are marked below & change no other number.
+5. **The 34 friction values are not a fresh test of the friction table.** They were used to judge it in B9 part 1 & again in B16. What is new here is the step in front of the table, so the comparison to read is "recognised" against "given".
+
+#### Photos with a known surface
+
+| Set | Photos | How the surface is pointed at | Truth | Licence, as stated at the source |
+|---|---|---|---|---|
+| IDPP real friction clips | 35: the last frame of one clip per object, surface & camera (23 of the 28 pairs have a clip) | nothing: "what is the object resting on?" | the surface's entry in `eval/answer_keys/friction_mapping.csv`; table-cloth has none | dataset card: Apache-2.0; paper: CC BY 4.0 |
+| NeRF2Physics friction points | 6 | a red circle at the labelled pixel | the same mapping file; its "table" has a class (hard) but no entry | none stated for the data (code is MIT) |
+| MINC-2500 (Bell et al., CVPR 2015) | 195: the first 15 test patches of 13 classes | a red circle at the patch centre, where the label applies | the dataset's crowd-sourced label, mapped in `eval/surface/minc_mapping.csv` | "The annotations are licensed under a Creative Commons Attribution 4.0 International License. The photos have their own licenses." (opensurfaces.cs.cornell.edu/publications/minc/) |
+
+MINC was added to widen the test: IDPP has only 6 distinct surfaces in one room. It was read row by row from the Hugging Face copy `mcimpoi/minc-2500_split_1` (card: cc-by-4.0), 3.5 MB in all. Its patches are materials in real indoor photos, not always something an object rests on (a fabric patch may be a curtain). Ten of its 23 classes were left out as not being support surfaces (foliage, food, hair, mirror, other, painted, skin, sky, wallpaper, water). New downloads for this item: 147 MB (136 MB of IDPP clips).
+
+Nothing downloaded is committed.
+
+#### Recognition
+
+"Material" is the exact table entry; "category" is that entry's category in `materials.csv` (wood, metal, fabric, ...); "class" is the kind of surface. The baseline always answers the most common truth of that set (the three most common for top-3), read off the test set itself.
+
+| Set | Level | Scored | Top-1 | Top-3 | Baseline top-1 | Baseline top-3 |
+|---|---|---|---|---|---|---|
+| IDPP | material | 29 | 15 (52%) | 25 (86%) | 10 (34%) | 23 (79%) |
+| | category | 29 | 29 (100%) | 29 (100%) | 13 (45%) | 29 (100%) |
+| | class | 29 | 29 (100%) | 29 (100%) | 23 (79%) | 29 (100%) |
+| NeRF2Physics | material | 5 | 2 | 5 | 1 | 3 |
+| | category | 5 | 5 | 5 | 2 | 4 |
+| | class | 6 | 6 | 6 | 3 | 6 |
+| MINC-2500 | material | 165 | 111 (67%) | 140 (85%) | 30 (18%) | 75 (45%) |
+| | category | 195 | 140 (72%) | 161 (83%) | 30 (15%) | 90 (46%) |
+| | class | 195 | 174 (89%) | 191 (98%) | 120 (62%) | 195 (100%) |
+
+Rough 95% ranges (Wilson): MINC class 89% is 84 to 93%; MINC material 67% is 60 to 74%; IDPP material 52% is 34 to 69%. IDPP's 29 photos show 5 surfaces, so they are far from 29 independent tests.
+
+IDPP by surface:
+
+| Surface | Truth | Photos | Material top-1 | Class top-1 | Most common answer |
+|---|---|---|---|---|---|
+| gray towel | fabric | 6 | 0 | 6 | carpet (6) |
+| red towel | fabric | 4 | 0 | 4 | cotton (4) |
+| kitchen paper | paper | 6 | 6 | 6 | paper (6) |
+| "plastic paperboard" | cardboard | 7 | 3 | 7 | paper (4) |
+| table | wood | 6 | 6 | 6 | wood (6) |
+| table-cloth | none | 6 | not scored | not scored | fabric (6) |
+
+- **The two towels are every IDPP material miss.** The gray towel was called carpet in all 6 photos: a deep-pile towel pinned flat does look like carpet, & this is a real error. The red tea towel was called cotton, which is more specific than the truth's "fabric" & may well be right; the exact-entry score counts it wrong.
+- **The table-cloth**, which the dataset's own mapping could not place (cloth, paper or plastic), was called fabric with 0.42 to 0.76 confidence. The model's notes say "non-woven cloth or disposable mat". It did not say "unknown".
+
+NeRF2Physics: brick was called concrete (brick second), the corrugated sheet was called cardboard (corrugated third), the microfibre mat terry cloth (fabric second). All six classes right.
+
+MINC-2500 by class (15 patches each):
+
+| MINC label | Truth in the table | Material top-1 | Category top-1 | Class top-1 | Most common answer |
+|---|---|---|---|---|---|
+| brick | brick | 12 | 14 | 14 | brick (12) |
+| carpet | carpet | 13 | 14 | 14 | carpet (13) |
+| ceramic | ceramic | 6 | 6 | 13 | ceramic (6) |
+| fabric | fabric | 14 | 15 | 15 | fabric (14) |
+| glass | glass | 11 | 11 | 14 | glass (11) |
+| leather | leather | 10 | 13 | 14 | leather (10) |
+| metal | (category only) | not scored | 8 | 13 | stainless steel (5) |
+| paper | paper | 9 | 10 | 11 | paper (9) |
+| plastic | (category only) | not scored | 8 | 12 | polypropylene (4) |
+| polished stone | stone | 6 | 13 | 15 | granite (6) |
+| stone | stone | 8 | 8 | 9 | stone (8) |
+| tile | ceramic | 8 | 7 | 15 | ceramic (8) |
+| wood | wood | 14 | 13 | 15 | wood (14) |
+
+Confusion by category (rows: truth; columns: top answer):
+
+| truth ↓ / answered → | ceramic | composite | fabric | glass | leather | metal | mineral | paper | plastic | stone | wood | wood panel | none | n |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ceramic (ceramic & tile) | **13** | 1 | 1 | | 1 | 1 | | | 1 | 7 | 5 | | | 30 |
+| fabric (fabric & carpet) | | | **29** | | | | | | | | 1 | | | 30 |
+| glass | | | | **11** | | 1 | | | 1 | 1 | | | 1 | 15 |
+| leather | | | 1 | | **13** | | | | | | | | 1 | 15 |
+| metal | | | 1 | 2 | 1 | **8** | | | | 1 | 2 | | | 15 |
+| mineral (brick) | | | | | | | **14** | | | 1 | | | | 15 |
+| paper | | | 1 | | | | | **10** | | | 4 | | | 15 |
+| plastic | 1 | 1 | 1 | | | | | | **8** | | 2 | | 2 | 15 |
+| stone (stone & polished stone) | 1 | | 1 | | | | 4 | | | **21** | 2 | | 1 | 30 |
+| wood | | 1 | | | | | | | | | **13** | 1 | | 15 |
+
+Confusion by surface class:
+
+| truth ↓ / answered → | fibrous | hard | rough mineral | none | n |
+|---|---|---|---|---|---|
+| fibrous | **54** | 5 | | 1 | 60 |
+| hard | 5 | **106** | 6 | 3 | 120 |
+| rough mineral | | 1 | **14** | | 15 |
+
+- **Ceramic, tile & stone are confused with each other**, which a photo often cannot settle & which the friction table mostly does not care about (all hard). Glazed tile called stone or wood (wood-look tile) is the largest block of misses.
+- **Metal & plastic have no generic entry in the table**, so the model has to pick a specific alloy or polymer. It got the category right in 8 of 15 for each.
+- **Rough stone was called concrete or brick 4 times**, which moves it from hard to rough mineral. The table files all stone as hard; for a rough outdoor stone the model's answer may be the better one.
+- 5 of 195 patches were answered "cannot tell" (2 plastic, 1 glass, 1 leather, 1 stone that showed snow). On IDPP & NeRF2Physics the model never answered "unknown", including for the table-cloth where that was arguably the right answer.
+- **Stated confidence is too low rather than too high** on MINC: when the top material's confidence was 0.7 or more it was right 37 of 38 times; 0.5 to 0.7, 36 of 52; below 0.5, 38 of 72. (Counted after the run.)
+
+#### Does it help friction?
+
+Three answers for each of the 28 IDPP pairs & 6 NeRF2Physics points, all through the same function, all kinetic. "Unknown": the table's surface-unknown answer for the object's material, or its wide default when the object's material is not in the table. "Recognised": from the photo. "Given": the true surface at confidence 1. The 5 IDPP pairs with no released clip use the photo of the same surface under another object. SMDRA is left out: it has no colour photos.
+
+"Unknown" here is stricter than B16's "counter-surface unknown" group: there an unmapped object was answered by looking up the true surface, which uses the surface's identity.
+
+| Pairs | Way | n | Mean abs error | Bias | Inside 1 std | Inside 2 std |
+|---|---|---|---|---|---|---|
+| all | unknown | 34 | 0.166 | +0.077 | 24 (71%) | 32 (94%) |
+| | **recognised** | 34 | **0.144** | +0.069 | 30 (88%) | 32 (94%) |
+| | given | 34 | 0.151 | +0.075 | 25 (74%) | 33 (97%) |
+| IDPP | unknown | 28 | 0.158 | +0.119 | 20 | 27 |
+| | recognised | 28 | 0.144 | +0.096 | 25 | 27 |
+| | given | 28 | 0.149 | +0.096 | 20 | 27 |
+| IDPP, own clip only | unknown | 23 | 0.151 | +0.104 | 17 | 22 |
+| | recognised | 23 | 0.129 | +0.072 | 21 | 22 |
+| | given | 23 | 0.145 | +0.079 | 17 | 22 |
+| NeRF2Physics | unknown | 6 | 0.206 | −0.115 | 4 | 5 |
+| | recognised | 6 | 0.148 | −0.058 | 5 | 5 |
+| | given | 6 | 0.158 | −0.019 | 5 | 6 |
+| object & true surface both in the table | unknown | 13 | 0.131 | +0.049 | 10 | 12 |
+| | recognised | 13 | 0.109 | +0.010 | 12 | 12 |
+| | given | 13 | 0.107 | −0.002 | 11 | 12 |
+| object in the table (added after the run) | unknown | 16 | 0.132 | +0.064 | 12 | 15 |
+| | recognised | 16 | 0.112 | +0.028 | 15 | 15 |
+| | given | 16 | 0.113 | +0.022 | 13 | 15 |
+| object not in the table (added after the run) | unknown | 18 | 0.196 | +0.089 | 12 | 17 |
+| | recognised | 18 | 0.173 | +0.105 | 15 | 17 |
+| | given | 18 | 0.184 | +0.123 | 12 | 18 |
+
+Pair by pair, whose best guess is closer to the measured value (all 34; added after the run):
+
+| Comparison | Closer | Farther | Same (within 0.005) |
+|---|---|---|---|
+| recognised vs unknown | 14 | 11 | 9 |
+| given vs unknown | 11 | 10 | 13 |
+| recognised vs given | 11 | 13 | 10 |
+
+Read plainly:
+
+- **Recognised tracks given.** 0.144 against 0.151 overall, 0.109 against 0.107 where both materials are in the table. Recognising the surface from a photo loses nothing against being told it. That is the result this item can claim.
+- **Recognised scoring a little better than given is not skill.** A mix of several candidates sits nearer the middle than a single lookup, & on these pairs the table's single lookups are often too high, so hedging happens to help. With the true surface at confidence 1 the answer should be at least as good; here it is not, which is a statement about the table.
+- **The ceiling is low.** Given the true surface, error drops from 0.166 to 0.151 & the answer is closer for 11 pairs, farther for 10. B16's "0.107 against 0.159 when the counter-surface is known" compared the table with the blanket default on 13 pairs; against the table's own surface-unknown answer on those 13 pairs the gain is 0.131 to 0.107.
+- **Where the gain is.** The cardboard box: surface unknown gives 0.401 for every surface; with the surface, 0.20 to 0.28 on towels & paper, against 0.15 to 0.29 measured. Kitchen paper & carpet under an unmapped object also move the right way.
+- **Where it hurts.** Under an object whose material is not in the table, the surface is looked up on its own (rule R4), & the table's fabric, carpet & cardboard entries read high for light objects: disk & pencil box on the towels go from 0.38 to 0.42 to 0.54 against 0.18 to 0.33 measured. This happens with the true surface too, so it is the table's values, not the recognition.
+- **Where it cannot matter.** LEGO (ABS) has one row in the table, so its best guess is 0.140 on every surface; only the std changes. Six pairs, including LEGO on the gray towel (0.544 measured), the one case outside 2 std in all three columns.
+- **The mix's std is on the wide side.** 30 of 34 inside 1 std (a calibrated std gives about 23 of 34; the Wilson range for 30 of 34 is 73 to 95%). Inside 2 std is 32 of 34, the same as surface-unknown. The mix adds the spread between candidates to stds the table had already widened in B16.
+- **The fallback never fired.** Confidence that the surface was known was never below 0.5 on the 41 IDPP & NeRF2Physics photos, so rule R1 is untested on real photos (it is covered by unit tests).
+
+#### Verdict
+
+- **Does it recognise the surface?** The kind of surface: yes. 100% on the 35 answer-key photos that have a truth, 89% on 195 MINC patches (62% for always saying "hard"). The exact table entry: two times in three on MINC & half the time on IDPP, with the right entry in the top three about 85% of the time on both. Its misses are mostly between look-alikes the friction table treats the same.
+- **Does that make friction estimates better?** On these 34 pairs, slightly & not reliably: 0.166 to 0.144, 14 closer & 11 farther. The step delivers what a perfect recogniser would. What a perfect recogniser can deliver is limited by the table.
+- **What would raise the ceiling:** kinetic rows for light objects on cloth, paper & carpet; a second row for ABS & other plastics; & a generic "metal" & "plastic" entry so the model is not forced to pick an alloy.
+
+#### Limits
+
+- 34 friction values, 12 distinct surfaces, two labs. Differences of 0.02 in mean absolute error are not established by this.
+- The friction values have now been looked at three times (B9, B16, here).
+- IDPP's photos come from one table top with strips of material laid on it; the model sees the strip & the wooden table around it. Whether it copes with clutter, shadows or a scan's rendered view is untested.
+- MINC labels a point in a patch, not a support surface, & its photos are mostly professional interiors. The "tile → ceramic" & "stone → hard" mappings are mine; both are noted in `minc_mapping.csv`.
+- One model (`claude-haiku-5-5`), one prompt, one run. No larger model was tried & run-to-run variation was not measured.
+- `object_hint` & multi-photo requests were not scored. The step is not yet called from the search chain.
+- The equal sharing of leftover class confidence between class members, & the 0.5 fallback threshold, are judgement calls made in advance; neither was exercised much (the fallback not at all).
+
+#### Spend
+
+239 requests to `claude-haiku-5-5` (3 smoke, 236 scored): 639,932 input & 108,507 output tokens, about **$0.118** by the ledger in `data/surface_cache/`. Allowance was $3.
+
+#### What this suggests next
+
+1. Wire the step into the search chain's estimate builder (one extra call per object, about $0.0005), passing the describer's `contact_material` as the object material.
+2. Add generic "metal" & "plastic" entries & a class-level `against` to the friction table, so a class-only answer does not have to be spread over 30 entries.
+3. Find more measured object-on-surface friction; nothing here can be confirmed without it.
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
