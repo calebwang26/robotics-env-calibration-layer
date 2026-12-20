@@ -214,6 +214,113 @@ All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES 
 2. Lengthen the recording for slippery objects, so the box comes to rest.
 3. Mixing in close pairs, more data & observation noise, as suggested for the wide mass range, still apply.
 
+## Calibrating from Part B's real guesses (2026-12-19)
+
+**Training on Part B's measured errors makes the editor safe to use with its real guesses.** Retrained on Part B's newest errors (end of this section), it gets mass to a median of 5 to 6% & keeps the worst tenth under 22%. With guesses as poor as Part B's for everyday objects, the editor trained on a mix of catalog & everyday errors keeps the worst tenth of mass errors under 20%, against 49% for the editor trained on kind guesses, & its uncertainty becomes honest again. It loses nothing on catalog guesses. Friction stays the weak parameter, at about 12%, because Part B's friction guesses carry almost no information.
+
+### Where the guess errors come from
+
+So far the nominal guess has been "usually within a factor of 1.6" for mass & friction, & random for the center of mass. Part B has since measured how wrong it really is (`PART_B` in `envs/setup.py`):
+
+| | kind guesses (before) | catalog products (B15 part 1) | everyday objects (B15 part 2) |
+|---|---|---|---|
+| mass: ln(guess / true) | 0 ± 0.50 | 0 ± 0.63 (ALDE 0.44 to 0.55 on unfamiliar ABO products) | **+0.95** ± 1.18 (ALDE 1.23 on Physics 101; 2.6x too heavy on average) |
+| friction | within a factor of 1.6 | ln(guess) = −0.75 + 0.22 ln(true) ± 0.53 | same |
+| center of mass | random | always the geometric center | same |
+
+The friction line is fitted to the 28 scored kinetic pairs of B9 part 1 (IDPP & NeRF2Physics). Its slope of 0.22 means the table gives roughly the same answer whatever the true friction is. The mass stds are worked out from ALDE assuming a bell curve; the real errors have heavier tails. Guesses are clipped to the editor's range (0.05 to 10 kg, friction 0.1 to 1.2).
+
+A guess matters twice: the editor starts from it, & push force is sized to it. An everyday object guessed 2.6 times too heavy is also pushed about 2.6 times too hard.
+
+### Setup
+
+Three editors, 100k pairs & 30 epochs each, one seed: trained on the kind guesses (the `wide_friction` editor, reused), on catalog errors, & on a 50/50 mix of catalog & everyday errors (`--setup part_b`). Each is tested on the same 3,000 objects under all three kinds of guess. Mass error is the median, plus the 90th percentile (the worst tenth of objects are above it), as % of the object's own mass. CMA-ES starts from the middle of the range, so it ignores the guess, but its pushes are still sized to it.
+
+```
+uv run python -m eval.run_part_b_guesses   # ~20 min on the RTX 5060 Ti; resumes from saved editors
+```
+
+### Results
+
+| tested with | method | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog guesses | the guess itself | 38 | 114 | 52 | 25 | 11.7 | |
+| | editor, kind guesses | 5.0 | 17 | 9.8 | 6.7 | 2.2 | 58% / 59% |
+| | editor, catalog | 4.7 | 16 | 8.5 | 6.2 | 2.1 | 61% / 63% |
+| | **editor, mixed** | 5.1 | 17 | 9.9 | 6.0 | 2.2 | 62% / 62% |
+| | CMA-ES, 60 objects | 4.1 | 30 | 5.3 | 6.0 | 2.0 | |
+| everyday guesses | the guess itself | 110 | 736 | 52 | 25 | 13.7 | |
+| | editor, kind guesses | 8.2 | 49 | 14.3 | 8.6 | 3.6 | 44% / 54% |
+| | editor, catalog | 7.0 | 33 | 12.0 | 7.9 | 3.0 | 55% / 63% |
+| | **editor, mixed** | 5.9 | **20** | 12.4 | 6.6 | 2.6 | 61% / 63% |
+| | CMA-ES, 60 objects | 5.7 | 31 | 5.7 | 7.0 | 1.8 | |
+| kind guesses | editor, kind guesses | 4.7 | 15 | 8.7 | 7.1 | 2.1 | 61% / 65% |
+| | editor, catalog | 14.2 | 46 | 29.2 | 14.7 | 5.0 | 29% / 26% |
+| | editor, mixed | 13.4 | 43 | 34.4 | 15.6 | 5.9 | 33% / 26% |
+| | CMA-ES, 60 objects | 5.0 | 29 | 5.9 | 4.6 | 1.7 | |
+
+- **The mixed editor is the one to use with today's Part B.** On everyday guesses it halves the worst-tenth mass error of the catalog editor & is honest about its uncertainty. On catalog guesses all three editors are within about a point of each other.
+- **An editor only works with the kind of guess it was trained on.** Given the kind guesses, the catalog & mixed editors do badly (13 to 14% mass, 29 to 34% friction, overconfident). They have learned that a friction guess means almost nothing & that the center of mass always starts at 0. So **if Part B's estimates improve, the editor must be retrained on the new error profile.** `PART_B` is where those numbers live.
+- **Friction is limited by the guess.** With guesses that follow the truth, the editor gets 9%; with Part B's, 12%. CMA-ES, which doesn't use the guess, gets about 6%, so the information is in the pushes & the editor isn't extracting it all.
+- **CMA-ES has a worse worst tenth than the mixed editor on mass** (30 to 31% against 17 to 20%), though the CMA-ES rows cover only 60 objects.
+
+### Part B changed while this ran
+
+Two Part B results landed during the run (B16, B17 part 2), so the error profiles above are already a little out of date:
+
+- **Friction (B16):** putting the same 28 B9 questions to the revised table gives ln(guess) = −0.71 + 0.36 ln(true) ± 0.49. It follows the truth a little more (correlation 0.34, was 0.20).
+- **Mass for everyday objects (B17 part 2):** the estimator now falls back to a wide prior for unfamiliar photos. On Physics 101 with a size that gives ALDE 1.37 & 1.6 times too light on average: ln(guess / true) = −0.49 ± 1.64 by the same bell-curve working.
+
+The saved editors, scored with these profiles (no retraining; `--no-train --tests catalog_b16 everyday_b17`):
+
+| tested with | method | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | the guess itself | 38 | 114 | 44 | 25 | 11.5 | |
+| | editor, kind guesses | 4.6 | 17 | 9.1 | 6.6 | 2.1 | 59% / 61% |
+| | editor, catalog | 4.6 | 16 | 8.3 | 6.0 | 2.1 | 61% / 63% |
+| | editor, mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | CMA-ES, 60 objects | 4.1 | 30 | 5.3 | 6.0 | 2.0 | |
+| everyday, after B17 | the guess itself | 70 | 298 | 44 | 25 | 22.1 | |
+| | editor, kind guesses | 7.6 | 40 | 12.8 | 9.2 | 3.3 | 49% / 55% |
+| | editor, catalog | 7.0 | 32 | 11.2 | 8.3 | 2.9 | 55% / 57% |
+| | **editor, mixed** | 6.8 | **27** | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | CMA-ES, 60 objects | 7.2 | 56 | 8.2 | 8.4 | 2.1 | |
+
+The mixed editor is still the best of the three on everyday objects, but by less, & no editor is honest about its uncertainty there. None was trained on guesses that are too light, which also make pushes too weak (CMA-ES suffers from that too: its worst tenth is above 56%).
+
+### Retrained on the newest errors
+
+A fourth editor, trained the same way on a 50/50 mix of the two newest profiles (`mixed_b17`, now what `--setup part_b` means). One seed, 649 s to generate & train.
+
+| tested with | editor | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | **mixed, newest errors** | 4.7 | 15 | 8.2 | 6.0 | 2.0 | 61% / 65% |
+| everyday, after B17 | mixed | 6.8 | 27 | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | **mixed, newest errors** | **6.2** | **22** | **10.5** | 7.4 | 2.4 | 61% / 62% |
+| catalog (B15) | mixed | 5.1 | 17 | 9.9 | 6.0 | 2.2 | 62% / 62% |
+| | mixed, newest errors | 4.8 | 15 | 8.4 | 6.1 | 2.0 | 60% / 65% |
+| everyday (B15) | mixed | 5.9 | 20 | 12.4 | 6.6 | 2.6 | 61% / 63% |
+| | mixed, newest errors | 6.6 | 21 | 11.8 | 7.3 | 2.8 | 60% / 64% |
+
+- **Best of the four on Part B's current guesses**, in every column but one (com, 0.1 behind on catalog guesses), & honest about its uncertainty (61% to 65%).
+- **It gives up little on the older profiles**: on B15's everyday guesses it is 0.7 points behind the editor trained for them.
+- **Friction improved most** (12.0% to 10.5% on everyday objects), probably because the revised table's guesses carry a little more information & the editor now knows how much.
+- CMA-ES still has the better friction (5 to 8%) & a much worse worst tenth on mass (30 to 56%).
+
+### Limits
+
+- One seed per editor. The everyday mass error comes from 101 small objects (Physics 101) & the friction line from 28 measurements, so the error profiles are rough.
+- Bell-curve errors; Part B's real ones have heavier tails.
+- Pushes sized to a mass guess that is far too heavy can fling a light box very far: in the mixed training set, 402 of 100,000 pairs moved the box more than 5 m, & one 422 m. On a real table those objects would fall off. A push force cap, or a first gentle push to check the guess, would handle this.
+- Everything from earlier sections still applies: sim to sim, noise-free, one box shape & size.
+
+### What this suggests next
+
+1. Use `--setup part_b` (the editor trained on the newest errors) for anything fed by Part B.
+2. Cap push force, or start each object with a gentle probing push & size later pushes to what it shows (A8).
+3. Rerun this whenever Part B's measured errors change.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
