@@ -9,3 +9,7 @@ MUJOCO_LOG.TXT
 # Private planning notes: this repo is public, keep these local.
 HANDOFF.md
 CLAUDE.md
+
+# Secrets: never commit API keys.
+.env
+.env.*
