@@ -1,0 +1,39 @@
+name,aliases,kind,quotes,note
+water,still water;mineral water;drinking water;bottled water;sparkling water,liquid,"fao_density: Water, liquid, 20 °C 0.998 TB || fao_density: Water 1 CG x","The same source lists 'Water, mineralwater 1.035-1.04 DK', left out as implausible for drinking water."
+milk,whole milk;skimmed milk;semi-skimmed milk;cow milk,liquid,"fao_density: Milk, liquid, whole 1.030 TB || fao_density: Milk, liquid, whole 1.031 DK || fao_density: Milk, liquid, skimmed 1.036 DK || fao_density: Milk (at 15.6 C) 1.02-1.05 CSG x || et_liquids: Milk 15 1020 - 1050",The et_liquids quote's first number (15) is the temperature in degrees C.
+vegetable oil,cooking oil;olive oil;sunflower oil;corn oil;soybean oil;peanut oil;canola oil;rapeseed oil,liquid,"fao_density: Oil, vegetable, olive 0.918 TB || fao_density: Oil, vegetable, corn 0.922 TB || fao_density: Oil, vegetable, soya 0.927 TB || fao_density: Oil, vegetable, peanut 0.914 TB || fao_density: Oil, olive (at 15.6 C) 0.91-0.92 CSG x || et_liquids: Olive oil 20 911","The same FAO table has 'Oil, sunflower 0.96 RC', well above every other oil row; left out & noted here."
+fruit juice,juice;orange juice;apple juice;grape juice,liquid,"fao_density: Orange juice 1.038 S&W || fao_density: Grape juice 1.054 S&W || fao_density: Fruit juice 1.06 FNDDS 4.1 || fao_density: Fruit juice drinks, ready to drink 1.030-1.040 UK 6th",
+soft drink,soda;cola;carbonated drink;carbonated beverage;lemonade;tonic water,liquid,"fao_density: Soft drinks, cola type 1.040 UK 6th || fao_density: Orange soda (sweetened with sugar) 1.029 S&W || fao_density: Carbonated beverage, tonic water 1.02 1.02 USDA x",Sugar-sweetened drinks; a diet drink is closer to water.
+beer,lager;ale,liquid,"fao_density: Beer, lager 1.005 UK 6th || fao_density: Beer, regular, all 1.01 1.01 USDA x || fao_density: Beer, light 1.00 1.00 USDA x || fao_density: Beer, strong ale 1.018 UK 6th",
+wine,red wine;white wine;table wine,liquid,"fao_density: Wine, table, all 0.99 0.99 USDA x || fao_density: Wine, red 0.998 UK 6th || fao_density: Wine, white, sweet 1.016 UK 6th",
+yoghurt,yogurt,paste,"fao_density: Yoghurt, plain, unsweetened 1.06 FNDDS 4.1 || fao_density: Yoghurt, plain, unsweetened 1.031 DK || fao_density: Yoghurt, low fat, fruit 1.08 UK 6th",
+cream,single cream;double cream;heavy cream;whipping cream,liquid,"fao_density: Cream, heavy 0.994 TB || fao_density: Cream, light 1.012 TB || fao_density: Cream, double (about 40-50% fat) 0.94 UK 6th",
+jam,jelly;fruit preserve;marmalade,paste,"fao_density: Jam 1.333 S&W || fao_density: Jam, sweetened 1.43 RC",
+syrup,corn syrup;maple syrup;pancake syrup,liquid,"fao_density: Syrup, corn 1.38 TB || fao_density: Syrup, maple 1.32 1.32 USDA x || fao_density: Syrup, pancake 1.312 S&W || et_food_bulk: Corn syrup 1380",
+soy sauce,,liquid,"fao_density: Sauce, soy 1.12 FNDDS 4.1",One row only.
+soup,canned soup;tomato soup;ready soup,liquid,"fao_density: Tomato soup 1.017 S&W || fao_density: Bean soup 1.054 S&W || fao_density: Soup, thick (squash, potato) 1.09 RC || fao_density: Soup, vegetable 0.99 KEN x",Ready-to-eat soups; a condensed soup is denser & has no row.
+mayonnaise,mayo,paste,"fao_density: Mayonnaise, light 1 TB || fao_density: Mayonnaise, traditional 0.91 TB",
+salad dressing,dressing,liquid,fao_density: Salad dressing 1.1 FNDDS 4.1,One row only.
+butter,margarine,paste,"fao_density: Butter 0.911 TB || fao_density: Butter, margarine 0.96 RC",
+sugar,granulated sugar;white sugar;cane sugar,granular,"fao_density: Sugar, granulated 0.7 ASI x || fao_density: Sugar, white 0.9 RC || fao_density: Sugar, white 0.88 FNDDS 4.1 || fao_density: Sugar 0.95 KEN x || et_food_bulk: Sugar, granulated 800","Bulk density: depends on how tightly it is packed. The crystal itself is 1550 (et_food_bulk 'Sugar, sucrose')."
+powdered sugar,icing sugar;confectioners sugar,granular,"fao_density: Sugar, powdered 0.56 ASI x",One row only.
+flour,wheat flour;white flour;wholemeal flour;all-purpose flour,granular,"fao_density: Wheat, flour 0.48 ASI x || fao_density: Wheat, flour 0.58 KEN x || fao_density: Wheat, flour 0.67 ASI x || fao_density: Wheat, flour 0.521 S&W || fao_density: Wheat, flour, wholemeal 0.55 RC || et_food_bulk: Flour, wheat 600",Bulk density.
+rice,white rice;raw rice;dry rice,granular,"fao_density: Rice 0.72 ASI x || fao_density: Rice, raw 0.85 KEN x || fao_density: Rice, white, raw 0.82 RC || et_food_bulk: Rice, clean 770",Bulk density of uncooked rice.
+salt,table salt,granular,"fao_density: Salt, fine table 1.38 ASI x || fao_density: Salt, granulated 1.28 ASI x || fao_density: Salt, table 1.217 S&W",Bulk density. The crystal itself is 2165.
+pasta,dry pasta;macaroni,granular,"fao_density: Pasta, short macaroni style, raw 0.39 RC",One row only; long pasta (spaghetti) packs much more tightly & has no row.
+breakfast cereal,cereal;corn flakes;cornflakes;puffed rice cereal,granular,"fao_density: Breakfast cereal, cornflakes (dry cereal) 0.117 S&W || fao_density: Breakfast cereal, type Corn flakes 0.1 RC || fao_density: Breakfast cereal, type frosted flakes 0.18 FNDDS 4.1 || fao_density: Breakfast cereal, type Cheerios 0.13 FNDDS 4.1 || fao_density: Breakfast cereal, type rice krispies 0.12 FNDDS 4.1",Flaked & puffed cereals. Dense cereals are a separate row (muesli).
+muesli,granola,granular,"fao_density: Breakfast cereal, muesli w/ fruits&nuts 0.37 FNDDS 4.1 || fao_density: Breakfast cereal, raisin bran 0.26 FNDDS 4.1",
+oats,rolled oats;oatmeal;porridge oats,granular,"fao_density: Oats, rolled 0.30-0.38 ASI x || fao_density: Oats 0.41 TB || fao_density: Oats 0.43 ASI x",
+coffee beans,roasted coffee beans;whole bean coffee,granular,"fao_density: Coffee, roasted (beans) 0.35-0.38 0.35-0.38 ASI x || et_food_bulk: Coffee, roasted beans 368",
+ground coffee,coffee grounds,granular,"et_food_bulk: Coffee, ground 400",One row only.
+instant coffee,coffee powder,granular,"fao_density: Coffee, powder (nescafé) 0.25 RC",One row only.
+dry beans,beans;kidney beans;white beans,granular,"fao_density: Beans, white 0.69-0.77 ASI x || fao_density: Kidney beans, dry, raw 0.75 KEN x",
+lentils,dry lentils,granular,"fao_density: Lentils, green, small, raw 0.89 RC",One row only.
+potato chips,crisps;potato crisps,granular,"fao_density: Potato chips 0.09 RC || fao_density: Potato chips, pringles 0.12 FNDDS 4.1",Bulk density; very loose.
+nuts,peanuts;shelled peanuts;almonds;mixed nuts,granular,"fao_density: Nuts 0.63 FNDDS 4.1 || fao_density: Peanuts, shelled 0.69 ASI x || fao_density: Almonds 0.46 ASI x",
+biscuits,cookies;crackers,granular,fao_density: Biscuits 0.41-0.53 FNDDS 4.1,One row (a range).
+milk powder,powdered milk;dry milk,granular,fao_density: Milk (powdered whole) 0.56 ASI x || fao_density: Milk (non-fat dry) 0.56 ASI x || fao_density: Milk (powdered) 0.21 ASI x,The source's own rows disagree by more than a factor of two.
+cocoa powder,drinking chocolate;chocolate powder,granular,"fao_density: Powder, chocolate drinking powder 0.5-0.55 RC",One row (a range).
+tea leaves,loose tea;black tea,granular,"fao_density: Tea, black (tea leaves) 0.48 KEN x",One row only.
+bleach,household bleach;liquid bleach;sodium hypochlorite solution,liquid,sds_clorox_bleach: Specific Gravity 1.1,One product's data sheet.
+laundry detergent,liquid laundry detergent;liquid detergent,liquid,sds_mmcd_laundry: Relative density : 1.02 g/cm3,One product's data sheet. Powder detergent has no row.
