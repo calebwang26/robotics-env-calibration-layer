@@ -100,7 +100,7 @@ def line(name, pred, true, fit_cm, n_push):
 def self_correct(editor, test, pool, device, a):
     true = test["theta_real"]
     cur, best, best_loss = dict(test), None, np.full(len(true), np.inf)
-    for r in range(1, max(SHOW) + 1):
+    for r in range(1, max(a.rounds) + 1):
         unit, _ = editor.predict_unit(cur, device)
         pred = editor.setup.from_unit(np.clip(unit, 0, 1))
         obs = simulate(pool, pred, test)
@@ -110,7 +110,7 @@ def self_correct(editor, test, pool, device, a):
         best = pred.copy() if best is None else np.where(better[:, None], pred, best)
         best_fit = fit.copy() if r == 1 else np.where(better, fit, best_fit)
         best_loss = np.minimum(best_loss, loss)
-        if r in SHOW:
+        if r in a.rounds:
             line(f"round {r}" + (", keep best" if r > 1 else ""), best, true, best_fit.mean(), a.n_push)
         cur = {**test, "theta_nom": pred.astype(np.float32), "obs_nom": obs}
 
@@ -122,6 +122,7 @@ def main():
     ap.add_argument("--scale", type=float, default=1.0, help="shrink training sets, for a smoke test")
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--n_push", type=int, default=300, help="objects for new-push error")
+    ap.add_argument("--rounds", nargs="+", type=int, default=list(SHOW), help="rounds to report")
     ap.add_argument("--editors", nargs="+", choices=EDITORS, default=list(EDITORS))
     ap.add_argument("--ckpt-dir", default="checkpoints")
     a = ap.parse_args()
