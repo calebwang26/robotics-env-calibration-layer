@@ -1733,6 +1733,174 @@ uv run --locked python -m physest.materials.restitution     # the table's own nu
 uv run --locked python -m scenes.restitution                # every simulator table
 uv run --locked python -m eval.answer_keys.restitution      # the held-out report
 ```
+### B26: what is inside a container, & rated load limits (2026-12-20)
+
+**Question.** A soup can's label says 305 g; the can on the table weighs 349 g. The search chain answers with the label (B9 part 2: 10 of its 14 misses were "net weight, not the whole thing"). How much of the gap can plain code close from documentation alone, with an honest uncertainty? & can a product page tell us how much a shelf or a step stool is rated to carry?
+
+**What was built** (`physest/containers/`, see its README). (1) A container model: any subset of empty mass, capacity, net contents, contents density, fill & gross mass gives the rest, each with a std, plus the height of the center of mass as an upright container fills. (2) A table of 38 contents densities, every value quoted from a page that was opened. (3) A packaging allowance: the mass of the empty package as a power law of the net contents, one line per kind of package, fitted on half of the 17,352 products in Open Food Facts whose packaging parts a volunteer weighed. (4) A reader that takes a page's text & returns net contents, pack count, capacity, empty weight & rated loads, each kept only if its quote is on the page & the number parses from the quote.
+
+**Rules.** The protocol (five sets, what is predicted, the baseline, what is reported) is in the package README & was committed before any score existed: Sets 1 to 3 with the model (PR #36), Sets 4 & 5 with the reader (PR #41). My own readings of pages were committed before the reader ran on those pages (rated loads in PR #41; the 20 product pages in commit `1bdeb72`). Each set was run once. Nothing was tuned afterwards. Baseline everywhere: the net contents alone.
+
+#### Set 1: Open Food Facts, the half not used for fitting
+
+Truth here is the printed net plus the weighed empty packaging, so this tests the allowance, not the label. 8,653 held-out products; 4,997 pass the fixed usable rule; 310 of those are labelled in millilitres with no mapped contents & are left out of the gross-mass scores.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| kind of package known | 4,687 | 2.0% | 4.7% | 75% | 89% | 74% | 89% | 5.9% | 11.4% | 45% | 35% |
+| kind of package withheld | 4,687 | 3.7% | 8.9% | 62% | 78% | 77% | 85% | 5.9% | 11.4% | 45% | 69% |
+
+With the kind of package known the median error falls from 5.9% to 2.0% & the share within 5% rises from 45% to 75%. The stated std is honest on this set: 74% of true values inside 1 std & 89% inside 2 (the fit half had 73% & 90%). The typical std is 3.8% of the gross mass (8.8% with the kind withheld). The median signed error is +0.08%: no lean.
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 1,738 | 0.9% | 2.7% | 89% | 95% | 73% | 88% | 2.6% | 4.4% | 78% | 42% |
+| tray_pack | 681 | 2.8% | 4.5% | 75% | 91% | 76% | 90% | 8.3% | 10.0% | 20% | 36% |
+| plastic_pot | 435 | 2.4% | 3.9% | 82% | 94% | 74% | 91% | 6.2% | 8.1% | 34% | 41% |
+| glass_jar | 342 | 4.1% | 7.2% | 55% | 78% | 66% | 90% | 40.5% | 41.4% | 0% | 10% |
+| carton_box | 316 | 4.6% | 7.9% | 53% | 77% | 74% | 91% | 12.2% | 15.5% | 10% | 41% |
+| other | 277 | 4.6% | 9.9% | 54% | 77% | 78% | 86% | 6.3% | 12.7% | 42% | 62% |
+| food_can | 210 | 3.5% | 6.3% | 60% | 79% | 70% | 89% | 14.3% | 17.0% | 3% | 23% |
+| paper_bag | 207 | 3.3% | 5.8% | 62% | 82% | 81% | 92% | 8.5% | 9.2% | 41% | 59% |
+| plastic_bottle | 176 | 0.7% | 3.0% | 88% | 95% | 77% | 92% | 3.4% | 6.0% | 72% | 21% |
+| glass_bottle | 145 | 7.6% | 9.6% | 36% | 72% | 78% | 92% | 37.7% | 38.0% | 1% | 19% |
+| beverage_carton | 83 | 0.5% | 2.0% | 94% | 94% | 88% | 93% | 3.6% | 5.5% | 82% | 15% |
+| drink_can | 77 | 0.8% | 2.0% | 88% | 97% | 65% | 83% | 4.2% | 5.2% | 69% | 18% |
+
+The gain is largest where the package is heavy (glass: net alone is 40% short, the model 4 to 8% off) & small where it is light (film, cartons, drink cans: net alone is already within 3 to 4%). The **shell mass by itself** is a poor estimate: 35% median error (10% for glass jars, 59% for paper bags). It works as a correction to the gross mass only because the shell is a small part of the total.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| labelled in grams | 4,243 | 2.2% | 4.8% | 75% | 89% | 73% | 89% | 6.0% | 11.1% | 44% | 37% |
+| labelled in millilitres (density from the contents table) | 444 | 1.0% | 3.6% | 78% | 92% | 82% | 93% | 4.3% | 14.3% | 57% | 18% |
+
+#### Set 2: YCB, weighed on a scale (10 objects)
+
+Net contents come only from what the B9 describe step wrote down from the photos (tier A: it read the label; tier B: it guessed the size). The kind of package is my reading of the photo.
+
+| YCB object | tier | kind of package | net read | predicted gross | measured gross | error | off by (stds) | net alone: error |
+|---|---|---|---|---|---|---|---|---|
+| Master chef can | A | food_can | 298 g | 350 ± 22 g | 414 g | -15.5% | 3.0 | -28.1% |
+| Sugar box | A | carton_box | 454 g | 499 ± 29 g | 514 g | -3.0% | 0.5 | -11.8% |
+| Tomato soup can | A | food_can | 305 g | 358 ± 22 g | 349 g | +2.5% | 0.4 | -12.7% |
+| Cracker box | B | carton_box | 595 g | 645 ± 32 g | 411 g | +57.0% | 7.3 | +44.9% |
+| Mustard bottle | B | plastic_bottle | 567 g | 596 ± 12 g | 603 g | -1.2% | 0.6 | -6.0% |
+| Tuna fish can | B | food_can | 142 g | 175 ± 14 g | 171 g | +2.1% | 0.3 | -17.1% |
+| Pudding box | B | carton_box | 111 g | 136 ± 17 g | 187 g | -27.2% | 3.1 | -40.9% |
+| Gelatin box | B | carton_box | 85 g | 108 ± 15 g | 97 g | +11.5% | 0.7 | -12.3% |
+| Potted meat can | B | food_can | 340 g | 397 ± 23 g | 370 g | +7.2% | 1.1 | -8.1% |
+| Bleach cleanser | B | plastic_bottle | 1021 g | 1056 ± 15 g | 1131 g | -6.6% | 5.1 | -9.8% |
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tier A | 3 | 3.0% | 7.0% | 67% | 67% | 67% | 67% | 12.7% | 17.5% | 0% |  |
+| Tier B | 7 | 7.2% | 16.1% | 29% | 57% | 43% | 57% | 12.3% | 19.8% | 0% |  |
+| Both tiers | 10 | 6.9% | 13.4% | 40% | 60% | 50% | 60% | 12.5% | 19.1% | 0% |  |
+
+Ten objects cannot measure a rate. What they show:
+
+- **When the size is right, it works.** Sugar box, soup can, mustard, tuna, SPAM: 1 to 7% off, against 6 to 17% for net alone.
+- **A wrong size cannot be rescued.** The cracker box was guessed as 21 oz & weighs 411 g; the pudding box as 3.9 oz & weighs 187 g. Both look like the wrong size of the right product (B9 part 2 said the same of the cracker box). The allowance adds a shell to a wrong number & reports a tight std around it. The std covers the packaging, not the chance that the size is wrong.
+- **Two real misses of the allowance.** The coffee can (15% light, 3 std): 297 g of ground coffee sits in a large can with a plastic lid, far more can than the same weight of soup needs. The cleanser bottle (7% light, 5 std): the plastic-bottle line was fitted on food & drink bottles, & a thick cleaner bottle is heavier.
+
+#### Set 3: a 1999 thesis that weighed product & packaging (United States)
+
+The only set where the truth is a weighing of the contents too. The scanned tables are damaged; the fixed self-check kept 143 products (125 sold by weight) of 257 candidate rows, so this is the readable part of the thesis, not all of it.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| sold by weight, kind of package from the description | 125 | 3.4% | 5.7% | 64% | 86% | 51% | 77% | 10.2% | 11.6% | 24% | 40% |
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 37 | 3.1% | 4.3% | 68% | 89% | 32% | 59% | 5.5% | 6.5% | 49% | 59% |
+| carton_box | 33 | 3.8% | 6.8% | 58% | 85% | 64% | 88% | 13.2% | 16.2% | 0% | 35% |
+| other | 23 | 6.3% | 8.9% | 48% | 78% | 52% | 91% | 11.0% | 13.8% | 26% | 53% |
+| food_can | 11 | 1.3% | 2.4% | 91% | 91% | 91% | 100% | 14.3% | 14.7% | 0% | 12% |
+| tray_pack | 9 | 4.5% | 4.9% | 56% | 89% | 33% | 78% | 10.1% | 8.3% | 33% | 38% |
+| plastic_pot | 4 | 1.6% | 1.7% | 100% | 100% | 100% | 100% | 6.6% | 6.4% | 25% | 5% |
+| plastic_bottle | 4 | 4.4% | 4.5% | 75% | 100% | 0% | 0% | 8.6% | 8.7% | 0% | 39% |
+| paper_bag | 2 | 1.4% | 1.4% | 100% | 100% | 50% | 50% | 2.1% | 2.1% | 100% | 66% |
+| beverage_carton | 1 | 18.3% | 18.3% | 0% | 0% | 0% | 0% | 25.6% | 25.6% | 0% | 66% |
+| glass_jar | 1 | 3.7% | 3.7% | 100% | 100% | 100% | 100% | 32.7% | 32.7% | 0% | 7% |
+
+Median error 3.4% against 10.2% for net alone, so the gain holds 27 years & an ocean away from the fit. **The std is too small here: 51% inside 1 std & 77% inside 2**, against about 73% & 90% promised. Two causes are visible. The measured contents are not the label: median 2.3% away (90th percentile 7.6%), nearly always above, & the model treats the label as exact, so it leans light (median signed error -2.4%). & film packs were lighter than the 2020s European ones the line was fitted on (32% inside 1 std). The plastic-bottle line fails again: 0 of 4 inside 2 std. I did not change the model after seeing this.
+
+#### Set 4: what product pages state (91 pages)
+
+Every page the B9 run fetched for the ten foods & two cleaners, one per URL, at least 500 characters. One call to the cheapest model per page.
+
+| field | model: pages stating it | regex only: pages stating it |
+|---|---|---|
+| net_contents | 83 (91%) | 57 (63%) |
+| pack_count | 16 (18%) | 20 (22%) |
+| package | 74 (81%) | 0 (0%) |
+| capacity | 0 (0%) | 7 (8%) |
+| empty_weight | 0 (0%) | 0 (0%) |
+| max_load | 1 (1%) | 8 (9%) |
+| one net amount settled on | 78 (86%) | 57 (63%) |
+| objects (of 12) with a net amount on at least one page | 12 of 12 | 12 of 12 |
+
+- **Net contents are nearly always there** (91% of pages; every one of the 12 objects on at least one page). On 5 pages several sizes are listed & the reader declines to pick.
+- **Empty weight & capacity are never there** for packaged goods (0 of 91). The regex reader's 7 "capacity" & 8 "rated load" hits on these grocery pages are false alarms: do not use it for those fields.
+- Against my own reading of 20 pages picked by a hash of the URL: the model reader has **net contents right on 20 of 20** & pack count on 19 of 20 (it read "pack of 3" off a list of other listings on a barcode-lookup page). The regex reader: 15 of 20 & 19 of 20. My reading is one person's, not a second measurement, & two of my answers accepted more than one value.
+- Limit: these pages were found by a search for these products. This says nothing about how often such a page is found.
+
+#### Set 5: rated load (16 products, picked before reading their pages)
+
+Shelves, hooks, step stools, carts & storage bins from six makers whose sites answer a plain request, each the first match in the maker's catalogue.
+
+| product | kind | my reading (lb) | read (lb) | chosen (lb) | agree |
+|---|---|---|---|---|---|
+| shelf_ikea_kallax | shelf | 29 | 29 | 29.0 | yes |
+| shelf_seville_4tier | shelf | 300, 330, 1200 | 300, 330, 1200 | 1200.0 | yes |
+| shelf_hcd_hanging | shelf | none | none | none | yes |
+| shelf_hcd_accent | shelf | 15, 30 | 15, 30 | 30.0 | yes |
+| hook_ikea_hovolm | hook | none | none | none | yes |
+| hook_ikea_klyket | hook | none | none | none | yes |
+| hook_ikea_jordmanen | hook | none | none | none | yes |
+| stool_cosco_1step | step stool | 225 | 225 | 225.0 | yes |
+| stool_cosco_3step | step stool | 225 | 225 | 225.0 | yes |
+| stool_ikea_bekvam | step stool | 220 | 220 | 220.0 | yes |
+| cart_seville_10drawer | cart | 3.3, 16.5 | 3.3, 16.5 | 3.3 | yes |
+| cart_hcd_15drawer | cart | none | none | none | yes |
+| cart_hcd_4tier | cart | none | none | none | yes |
+| bin_iris_1qt | storage bin | none | none | none | yes |
+| bin_hcd_large | storage bin | none | none | none | yes |
+| bin_ikea_drona | storage bin | none | none | none | yes |
+
+- **Stated on 7 of 16 pages**: 3 of 4 shelves, 3 of 3 step stools, 1 of 3 carts, 0 of 3 hooks, 0 of 3 storage bins. (The README first said 8; that was my miscount of the same file.)
+- The model reader agrees with my reading on all 16: nothing invented on the 9 pages without a rating, every rating found on the 7 with one, & the same single rating chosen. The regex reader misses the second rating on 2 pages.
+- **This is weaker evidence than it looks.** The prompt & the per-part rule were adjusted on three other pages from three of the same makers (same page templates). 16 pages from 6 makers is small. & the comparison is with my reading, not with a measurement.
+- A rating is the maker's figure with an unknown safety margin, often conditional ("on levelling feet", "evenly distributed", per shelf). It is not the load at which the product fails. No dataset of measured failure loads for such products was found.
+
+#### Verdict
+
+**Usable from documentation:**
+
+- **Gross mass of a full, unopened package** = net contents from the label or page + the allowance for its kind. Median error 2 to 3.5% (Sets 1 & 3), about a third of the error of net alone, & better than net alone for every kind of package with more than 10 products in either set. Without the kind of package: 3.7%, still better than net alone.
+- **Its std**, with a caveat: honest against Open Food Facts, too small against real weighings, where the true spread is about 1.5 times the stated std. Until an overfill term is added, treat the stated std as a lower bound.
+- **Net contents from a page's text**: stated on 9 pages in 10 & read correctly when stated.
+- **A maker's load rating**, where a page gives one (shelves & step stools mostly do): read correctly, to be stored as a rating & never as a strength.
+
+**Not usable, or not from documentation:**
+
+- **The right size.** If the label was not read & the size was guessed, everything after is confidently wrong (2 of 7 guessed YCB sizes). This is the largest error left & it is not a container problem: it needs the label read from the photo.
+- **Empty mass on its own** (35 to 40% median error) & **capacity** of packaged goods (never stated).
+- **Packages unlike groceries**: thick cleaner bottles, oversized cans. The plastic-bottle line is the one to distrust (misses in both weighed sets).
+- **Fill level of an opened container.** No dataset with measured fill & photos of household containers was found (CORSMAL has three nominal classes on 9 cups & boxes; its site is offline). A page describes the product as sold. Once opened, fill has to be measured by interaction (lifting or tilting), which is Part A's side; the model here then converts a fill to mass & center of mass, & reports "unknown fill" as a uniform spread from empty to full.
+- **Center of mass**: computed for an upright prism filling from the bottom, checked only against hand calculations. No measurement of it was found.
+- **Rated load for hooks & bins**: not on the page (0 of 6).
+
+**Not done.** The reader is not wired into the search chain. No overfill term. The allowance was fitted on food only. Liquids' gross mass was not checked against a scale (Set 3 measured them by volume). Pages in other languages & PDFs were not tried.
+
+**Spend.** 117 API requests, 887,150 input & 29,143 output tokens, all `claude-haiku-5-5`: about **$0.10** by the ledger (`data/containers/llm_cache/`), of US$3 allowed. Estimated beforehand at $0.07; pages were longer than assumed.
+
+**Reproduce.** `uv run --locked python -m physest.containers.evals.run_off` (after `fetch_off`), `.run_ycb`, `.run_thesis` (needs the thesis text, which is in copyright & not in the repository), `.run_pages --run-dir <B9 YCB run folder>`, `.run_rated_load`.
 
 ### B24: recognising what the object sits on, & handing it to the friction table (2026-12-20)
 
