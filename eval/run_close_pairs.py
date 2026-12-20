@@ -50,8 +50,8 @@ TEST = {"catalog": replace(PART_B_GUESSES, part_b="catalog_b16"),
 SHOW = (1, 2, 3, 5)
 
 
-def get_editor(name, a):
-    setup, n, file = EDITORS[name]
+def get_editor(name, a, editors=EDITORS, augment=None):
+    setup, n, file = editors[name]
     path = os.path.join(a.ckpt_dir, file)
     if os.path.exists(path):
         editor = load_editor(path)
@@ -65,7 +65,7 @@ def get_editor(name, a):
     ds = generate(int(n * a.scale), setup=setup)
     assert all(np.isfinite(v).all() for v in ds.values())
     print(f"training '{name}' on {pick_device()}, {len(ds['theta_nom'])} pairs", flush=True)
-    editor = train(ds, setup, epochs=a.epochs, verbose=False)
+    editor = train(ds, setup, epochs=a.epochs, verbose=False, augment=augment)
     del ds
     os.makedirs(a.ckpt_dir, exist_ok=True)
     save_editor(editor, path + ".part")
@@ -99,13 +99,14 @@ def line(name, pred, true, fit_cm, n_push):
 
 def self_correct(editor, test, pool, device, a):
     true = test["theta_real"]
+    path = test.get("obs_clean", test["obs_real"])  # only for reporting the fit
     cur, best, best_loss = dict(test), None, np.full(len(true), np.inf)
     for r in range(1, max(a.rounds) + 1):
         unit, _ = editor.predict_unit(cur, device)
         pred = editor.setup.from_unit(np.clip(unit, 0, 1))
         obs = simulate(pool, pred, test)
         loss = np.array([traj_loss(o, real) for o, real in zip(obs, test["obs_real"])])
-        fit = 100 * np.linalg.norm(obs[..., :2] - test["obs_real"][..., :2], axis=-1).mean((1, 2))
+        fit = 100 * np.linalg.norm(obs[..., :2] - path[..., :2], axis=-1).mean((1, 2))
         better = loss < best_loss
         best = pred.copy() if best is None else np.where(better[:, None], pred, best)
         best_fit = fit.copy() if r == 1 else np.where(better, fit, best_fit)
