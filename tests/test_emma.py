@@ -192,6 +192,8 @@ def test_taxonomy_has_182_nodes_in_alphabetical_order():
     assert emma.NODE_INDEX["Wood"] == 177 and emma.NODE_INDEX["Metal"] == 87
     assert set(emma.SMART_LABELLED) <= set(emma.TAXONOMY) and len(emma.SMART_LABELLED) == 19
     assert emma.PARENT["Stainless Steel"] == "Steel" and emma.PARENT["Metal"] is None
+    assert emma.PARENT["Steel"] == "Alloy" and emma.PARENT["Rubber"] is None
+    assert emma.PARENT["MDF"] == "Other Wood" and emma.PARENT["Suede"] == "Genuine Leather"
 
 
 def test_parse_record_units_and_fill_flags():
@@ -201,6 +203,7 @@ def test_parse_record_units_and_fill_flags():
     assert record.mass_filled is True and record.price_filled is False
     assert record.dimensions_in == (2.0, 3.0, 4.0) and record.package_dimensions_in is None
     assert record.image_hashes == ("hashA", "hashB")
+    assert record.fill_flags == (False, False, True, False)
     # 2 x 3 x 4 inches = 24 cubic inches = 3.933e-4 m3
     assert record.volume_m3() == pytest.approx(24 * 0.0254 ** 3)
     assert record.effective_density() == pytest.approx(0.90718474 / (24 * 0.0254 ** 3))

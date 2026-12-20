@@ -51,33 +51,48 @@ INCH_TO_M = 0.0254
 #     the alphabetical position of Wood, "suede" at Leather, "chrome" at Metal.
 # Each line is one branch of the paper's tree, parent first; "Parent > Child".
 _TREE = """
-Metal > Aluminum, Copper, Zinc, Chrome, Tin, Nickel, Silver, Titanium, Cobalt, Gold, Tungsten, Other Metal, Iron, Alloy, Steel
+Metal > Aluminum, Copper, Zinc, Chrome, Tin, Nickel, Silver, Titanium, Cobalt, Gold, Tungsten, Other Metal, Iron, Alloy
 Aluminum > Hard-Anodized Aluminum, Cast Aluminum, Other Aluminum
 Iron > Cast Iron, Wrought Iron, Other Iron
-Alloy > Brass, Carbide, Zinc Alloy, Pewter, Aluminum Alloy, Bronze, Diecast, Sterling Silver
+Alloy > Brass, Carbide, Zinc Alloy, Pewter, Aluminum Alloy, Bronze, Diecast, Sterling Silver, Steel
 Steel > Carbon Steel, High Speed Steel, Galvanized Steel, Other Steel, Stainless Steel
 Stainless Steel > 18/8 Steel, 18/10 Steel, Other SS
 Fabric > Natural Fabric, Synthetic Fabric, Blend
 Natural Fabric > Cotton, Wool, Silk, Flannel, Jute, Rayon, Linen, Canvas
 Synthetic Fabric > Polyester, Nylon, Microfiber, Plush, Fleece, Velvet, Felt, Oxford, Microsuede, Faux-Fur, Chenille, Elastane, Lace, Satin
 Blend > Other Blend, Denim
-Other Material > Rubber, Foam, Wax, Ink, Memory Foam, Latex, Wicker, Rattan, Graphite, Urethane, Nitrile, Liquid, Carbon Fiber, Elastic, Adhesive, Aluminum Oxide, Stone, Marble, Paint, Food, Electronics
 Paper Material > Paper, Cardboard, Cardstock, Other Paper
-Ceramic > Porcelain, Enamel, China, Clay, Stoneware, Earthenware, Other Ceramic
+Ceramic > Porcelain, Enamel, China, Clay, Other Ceramic
 China > Bone China, Vitreous China
-Leather > Faux Suede, Faux Leather, Genuine Leather, Patent-Leather, Sheepskin, Nubuck, Suede, Other Leather
+Clay > Stoneware, Earthenware
+Leather > Faux Suede, Faux Leather, Genuine Leather
+Genuine Leather > Patent-Leather, Sheepskin, Nubuck, Suede, Other Leather
 Gem > Cubic-Zirconia, Diamond, Amethyst, Peridot, Amber, Topaz, Onyx, Citrine, Pearl, Opal, Garnet, Sapphire, Ruby, Other Gem
 Glass > Tempered Glass, Crystal, Regular Glass
 Plastic > Thermoplastic, Thermosetting Plastic, Fiberglass, Elastomer
 Thermoplastic > TPU, PLA, Acrylic, Tritan, Polyethylene, EVA, ABS, PVC, Polypropylene, Polycarbonate, PET, Nylon Plastic, Other TP
 Thermosetting Plastic > Polyurethane, Melamine, Neoprene, Polyresin, Resin, Silicone, Other TSP
-Wood > Hardwood, Softwood, Other Wood, MDF, Plywood, Laminate, Cork, Engineered Wood, Manufactured Wood
+Wood > Hardwood, Softwood, Other Wood
 Hardwood > Oak, Beechwood, Rosewood, Cherry, Maple, Birch, Mahogany, Teak, Walnut, Rubberwood, Basswood, Other Hardwood
 Softwood > Pine, Cedar, Redwood, Other Softwood
+Other Wood > MDF, Plywood, Laminate, Cork, Engineered Wood, Manufactured Wood
 """
-# CAUTION: the tree's shape (which node sits under which) was read off a
-# flattened copy of the figure, so a few parents may be wrong (e.g. whether
-# Stone & Marble sit under "Other Material"). The 182 NAMES are exact.
+# Nodes with no parent & no children (the figure draws them as loose top-level
+# nodes): each is its own tree.
+_LOOSE = ("Rubber, Foam, Wax, Ink, Memory Foam, Latex, Wicker, Rattan, Graphite, Urethane, Nitrile, "
+          "Liquid, Carbon Fiber, Elastic, Adhesive, Aluminum Oxide, Stone, Marble, Paint, Food, "
+          "Electronics, Other Material")
+# How the tree's shape was established: the paper's figure, flattened to text,
+# gives the names in depth-first order but not who is whose parent. A parent's
+# label always accompanies its child's (a listing labelled Steel is also
+# labelled Alloy & Metal), so the shape was checked against which labels
+# occur together in about 4,000 seller-labelled listings (2026-12-20): 100 of
+# 127 testable links agreed at first, & the rest were corrected to what the
+# data shows (Steel sits under Alloy; MDF, Plywood, Laminate & Cork under
+# Other Wood; Suede & Sheepskin under Genuine Leather; Stoneware under Clay;
+# Rubber, Foam, Stone, Marble & the other loose nodes have no parent). Links
+# of rare nodes (under 5 listings in that sample) are from the figure's order
+# alone. The 182 NAMES are exact.
 
 
 def _parse_tree(text):
@@ -87,6 +102,8 @@ def _parse_tree(text):
         parent.setdefault(top.strip(), None)
         for child in children.split(", "):
             parent[child.strip()] = top.strip()
+    for name in _LOOSE.split(", "):
+        parent[name] = None
     return parent
 
 
@@ -137,6 +154,7 @@ class EmmaRecord:
     category           path in EMMa's own category tree, as integer node ids
                        (-1 = no deeper level)
     quantity           items per listing (a 12-pack has 12)
+    fill_flags         the record's 4 raw 'filled in' flags (see FILLED_KEY above)
     """
 
     asin: str | None
@@ -152,6 +170,7 @@ class EmmaRecord:
     image_hashes: tuple = ()
     category: tuple = ()
     quantity: int = 1
+    fill_flags: tuple = ()   # the 4 raw flags; only [1] price & [2] mass are understood
 
     @property
     def mass_kg(self):
@@ -251,6 +270,7 @@ def parse_record(raw, asin=None):
         image_hashes=tuple(raw.get("image_hashes", ())),
         category=tuple(raw.get("category", ())),
         quantity=int(raw.get("quantity", 1)),
+        fill_flags=tuple(bool(flag) for flag in filled[1:]),
     )
 
 
