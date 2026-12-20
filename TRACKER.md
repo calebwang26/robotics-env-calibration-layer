@@ -30,7 +30,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | A9 | Differentiable scene (MJX) | todo | Titanicspike |  |
 | A10 | Gradient refinement | todo | Titanicspike |  |
 | A11 | Refinement comparison | todo | Titanicspike |  |
-| A12 | Proposed, not yet agreed with Titanicspike: test the editor on real pushing datasets with known truth (MIT Push, Omnipush) | todo | Titanicspike | |
+| A12 | Test the editor on real pushing datasets. Blocked: MIT Push links are dead & Omnipush was lost by its authors in 2021 (see `docs/answer_keys.md`) | blocked, no data | Titanicspike | |
 
 ## Part B: looking up & predicting physics
 
@@ -44,10 +44,10 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent 1 | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
-| B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
+| B9 | Evaluation against answer keys. First part: score the material table's friction on IDPP, NeRF2Physics & SMDRA, & run the search chain on YCB's weighed branded objects | in progress | coding agent 5 | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
-| B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
+| B12 | Answer-key datasets verified & loaders built: friction (IDPP 28 pairs, NeRF2Physics 6, SMDRA 8 materials), mass (Physics 101, VisPhysQuant, YCB), center of mass (XDen-1K, derived not measured). See `docs/answer_keys.md` | done | coding agent 5 | [#13](https://github.com/calebwang26/robotics-env-calibration-layer/pull/13) |
 | B13 | Search layer joined end to end (photo to estimate, with friction from the material table). On 12 branded products: a mass for 12 of 12, published weight within 1 std for 9 & within 2 std for 12. Not a held-out score | done | coding agent 4 | [#12](https://github.com/calebwang26/robotics-env-calibration-layer/pull/12) |
 | B14 | Harden the search chain (verify the match against the photo, prefer the maker's page, variant fields) & score it on about 20 new held-out products, 6 with no visible brand | in progress | coding agent 4 | |
 
@@ -106,6 +106,11 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Search chain: center of mass is a placeholder until the estimator lands; `ProductSpecs` should gain `item_weight_options` & `item_weight_spread` (currently in `other`); friction takes the first material the table knows (e.g. "copper" for a circuit board); the density cross-check only catches gross errors.
 - Search chain not yet tested on: real phone photos or scans, objects with no logo, blocked domains on a live run, independently measured weights.
 
+- Answer keys: measured friction totals only 28 + 6 + 8 values across three datasets. Center of mass has no measured key at all; XDen-1K's is derived from X-ray reconstruction & 54 of 882 objects fail a consistency check. IPE-Real is unreleased (recheck later). VisPhysQuant images (13 GB) & XDen-1K meshes (14.5 GB) not downloaded.
+
+- Center of mass: the only answer key (XDen-1K) is computed from X-ray scans, not measured on a scale. Does that satisfy "numbers need to be based on ground truth", or should center of mass be scored only inside the simulator?
+- The only real pushing datasets (MIT Push, Omnipush) can't be downloaded. Emailing the MIT Push authors for a copy would be on the owner's behalf; want to do that?
+
 ## Waiting on the owner
 
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
@@ -131,7 +136,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.08 on the API, $0 on AWS. Allowed for work in progress: up to $4 for coding agent 4 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.08 on the API, $0 on AWS. Allowed for work in progress: up to $4 for coding agent 4 & up to $3 for coding agent 5 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
