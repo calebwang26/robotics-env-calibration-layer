@@ -321,6 +321,72 @@ A fourth editor, trained the same way on a 50/50 mix of the two newest profiles 
 2. Cap push force, or start each object with a gentle probing push & size later pushes to what it shows (A8).
 3. Rerun this whenever Part B's measured errors change.
 
+## Close pairs & self-correction (2026-12-20)
+
+**Training on close pairs makes self-correction work, & with 300k pairs the editor now beats CMA-ES on every measure, using 5 simulations instead of 300.** With Part B's current everyday-object guesses, mass goes from 6.3% (today's `--setup part_b` editor) to 1.2% after 5 rounds, the worst tenth from above 22% to above 7%, & friction from 10.6% to 2.3%. Without close pairs, extra rounds make mass & friction slightly worse.
+
+### Why
+
+Self-correction: predict, re-simulate the pushes with the prediction, give the editor that new comparison, repeat; "keep best" keeps the round whose simulation best matches the recording, which needs no ground truth (as in the A5 section above). From round 2 on, the editor starts from a guess that is already close, but it had rarely seen one in training. A close pair (`close_share` in `envs/setup.py`) is an ordinary Part B pair whose guess is replaced by one near the truth, off by a spread drawn evenly on a log scale from 0.01 to 0.15 of each range (mass about 5% to 80% off). The pushes stay sized to Part B's first guess, as they are in later rounds. `--setup part_b_close` makes a third of the pairs close.
+
+### Setup
+
+Four editors on Part B's current guesses, 30 epochs, one seed each: 100k & 300k pairs, each with & without close pairs. The 100k editor without close pairs is the `--setup part_b` one from the section above. Each is tested on 1,000 objects with catalog guesses & 1,000 with everyday guesses. Round r costs r simulations. "Recording fit" is how far the simulated box is from the recorded one, on average.
+
+```
+uv run python -m eval.run_close_pairs   # ~60 min on the RTX 5060 Ti (100k: 10 min, 300k: 22 to 26 min each)
+```
+
+### Results
+
+Everyday-object guesses (B17):
+
+| editor | rounds | mass median | mass, worst tenth above | friction median | com % of range | new push cm | recording fit cm |
+|---|---|---|---|---|---|---|---|
+| 100k (today's) | 1 | 6.3 | 22.5 | 10.6 | 7.5 | 2.5 | 2.92 |
+| | 5, keep best | 7.0 | 28.2 | 11.1 | 7.7 | 2.5 | 2.14 |
+| 100k, close pairs | 1 | 6.9 | 24.6 | 12.3 | 8.1 | 2.9 | 3.28 |
+| | 5, keep best | 2.8 | 15.1 | 4.4 | 4.7 | 1.5 | 1.03 |
+| 300k | 1 | 3.0 | 13.4 | 5.9 | 4.6 | 1.7 | 2.01 |
+| | 5, keep best | 3.6 | 16.3 | 6.7 | 4.4 | 1.7 | 1.50 |
+| **300k, close pairs** | 1 | 3.2 | 13.7 | 6.9 | 4.7 | 1.9 | 2.18 |
+| | 5, keep best | **1.2** | **7.0** | **2.3** | **2.4** | **0.9** | 0.69 |
+| | 10, keep best | 1.1 | 6.6 | 2.0 | 2.1 | 0.9 | 0.61 |
+| CMA-ES, 300 simulations, 60 objects (section above) | | 7.2 | 55.6 | 8.2 | 8.4 | 2.1 | |
+
+Catalog guesses (B16):
+
+| editor | rounds | mass median | mass, worst tenth above | friction median | com % of range | new push cm | recording fit cm |
+|---|---|---|---|---|---|---|---|
+| 100k (today's) | 1 | 4.7 | 15.6 | 8.1 | 5.9 | 2.0 | 1.95 |
+| | 5, keep best | 5.4 | 19.0 | 9.0 | 5.6 | 1.9 | 1.66 |
+| 100k, close pairs | 5, keep best | 2.4 | 9.6 | 3.7 | 3.4 | 1.2 | 0.78 |
+| 300k | 1 | 2.4 | 8.5 | 4.7 | 3.5 | 1.4 | 1.35 |
+| **300k, close pairs** | 5, keep best | **1.0** | **4.9** | **2.0** | **1.6** | **0.8** | 0.54 |
+| | 10, keep best | 0.9 | 4.4 | 1.9 | 1.5 | 0.8 | 0.47 |
+| CMA-ES, 300 simulations, 60 objects | | 4.1 | 30.4 | 5.3 | 6.0 | 2.0 | |
+
+All rounds for every editor are in `data/close_pairs.txt` (not committed; rerun to get it).
+
+- **Close pairs are what make extra rounds help.** Without them, every round after the first fits the recording better but moves mass & friction further from the truth (center of mass barely changes). Probably the editor matches the trajectory by trading one parameter against another; this was not checked. With them, rounds 2 to 5 cut the errors by half to two thirds.
+- **Close pairs cost a little in round 1** (6.3% to 6.9% mass at 100k), since a third of the data is spent on them. By round 2 they are well ahead.
+- **More data helps on its own, & a lot.** 300k pairs halve the round-1 errors of 100k (mass 6.3% to 3.0%). This also has 3 times the training steps; earlier (wider mass range) data mattered even at equal steps. The curve may still not be flat.
+- **The two add up.** 300k with close pairs is the best editor on every measure.
+- **It levels off at about 10 rounds** (20 rounds: mass 1.0%, worst tenth above 6.4%, friction 2.0% on everyday guesses).
+- **Friction, the editor's weak spot so far, is now better than CMA-ES** (2.3% against 8.2% on everyday guesses).
+
+### Limits
+
+- One seed per editor. The CMA-ES rows are from the section above: the first 60 of the same test objects, against 1,000 for the editors, so those numbers are rough.
+- Everything is sim to sim & noise-free. With a real recording, the fit cannot get to 0.5 cm, & later rounds may chase noise. Observation noise is the next thing to test.
+- Same scene, box & push style as before.
+
+### What this suggests next
+
+1. Make the 300k close-pair editor (`--setup part_b_close`, 300k pairs) the default, with 5 to 10 rounds of self-correction.
+2. Add observation noise to the recordings, to see how much of this survives a real camera.
+3. Try more data again (1M pairs is about 75 minutes on the GPU) & a higher share of close pairs.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
