@@ -735,6 +735,116 @@ Almost nothing carries over. The one result that beats the yardstick, & only jus
 - Physics 101's "size" is a cube of its measured volume; a real bounding box is larger than the object, which ABO's densities assume. Part of the density gap is that difference in definition, not only the materials.
 - The fine-tuning & ridge settings were fixed in advance, not tuned; better settings might do somewhat better on random folds. That would not change the leave-a-category-out result.
 
+### B17, part 2: fixes the diagnosis supports (2026-12-19)
+
+The diagnosis says the ABO-trained heads cannot be made accurate on small everyday objects without different training data. What can be fixed now is the confident wrong answer. So this part makes the estimator notice when it is out of its depth & say so; it does not make it more accurate outside ABO, & the tables below show that plainly.
+
+#### What changed
+
+1. **A familiarity check** (`physest/estimator/familiarity.py`), applied inside `predict`. The photo's embedding is compared with all 28,872 training photos & the highest cosine similarity is kept.
+   - At or above 0.782 (95% of family-held-out ABO validation photos): the head's answer is returned unchanged.
+   - At or below 0.706 (the lowest 1% of ABO validation photos): the head **declines**. The mass is a wide prior, with source `default` & a note that says why.
+   - In between: a blend of the two, with weight rising in a straight line. The blend is "the head with probability w, the prior otherwise", so its spread also grows when the two disagree.
+2. **The wide prior.**
+   - With a size: a density anywhere from 7 kg/m^3 (the 2.5th percentile of ABO's weight / bounding-box volume, i.e. very light packaged goods) to 8,940 kg/m^3 (the densest entry in the material table, copper), times the measured volume. Median 253 kg/m^3; one standard deviation is a factor of 6.2. Neither end comes from the datasets we test on.
+   - Without a size: an **assumed** range for something that sits on a table, 1 g to 20 kg (median 141 g; one standard deviation is a factor of 12.5). This is a statement about what the estimator is used for, not a measurement; it is one constant (`TABLETOP_MASS_RANGE_KG`) & should change if the use does. ABO's own masses were tried first as this prior & made things worse (Physics 101 photo-only ALDE 3.67): ABO is mostly kilograms, & the photos that get declined are exactly the ones that are not like ABO.
+3. **`predict` takes an optional `box`** (left, top, right, bottom in pixels) to crop to the object before encoding, since cropping helped in cluttered scenes. Nothing crops automatically: a centre guess is too crude to apply blindly, & the scan can supply a real box.
+4. **`run_v2 --drop-placeholders`** leaves the 774 training & validation listings with a logo or "coming soon" photo out. Tested, no measurable effect (below), so it is off by default & the saved heads are the same as in B15.
+
+Not done, because the diagnosis does not support them: re-balancing training across mass, switching to photo -> density, a nearest-neighbour lookup, clamping the size input to ABO's range (tried: Physics 101 ALDE 1.23 to 1.21, nothing), crop augmentation in training (no evidence either way; needs boxes to test properly).
+
+Reproduce:
+
+```
+uv run python -m physest.estimator.run_v2 --save checkpoints/physest_estimator   # heads + familiarity file; ABO table
+uv run python -m physest.estimator.external                                      # outside-ABO tables
+```
+
+#### Outside ABO, before & after
+
+"Before" is the heads' raw output (B15's numbers). "After" is what `predict` now returns. The yardstick (always the dataset's own median mass, which needs the answers) is ALDE 1.13 on Physics 101 & 1.21 on VisPhysQuant.
+
+| dataset & input | | ALDE | mean log error | in 68% / 95% band | declined / widened |
+|---|---|---|---|---|---|
+| Physics 101, photo + size (cube of measured volume), full photo | before | 1.23 | +0.95 | 55% / 85% | |
+| | after | 1.37 | -0.49 | 80% / 93% | 78% / 21% |
+| Physics 101, photo + size, cropped to the object | before | 1.41 | +1.17 | 47% / 82% | |
+| | after | 1.20 | -0.12 | 81% / 93% | 54% / 42% |
+| Physics 101, photo only, full photo | before | 2.52 | +2.45 | 14% / 42% | |
+| | after | 2.17 | +2.14 | 64% / 93% | 78% / 21% |
+| VisPhysQuant, photo only, full photo | before | 1.84 | +1.67 | 52% / 77% | |
+| | after | 1.36 | +0.90 | 79% / 97% | 57% / 33% |
+| VisPhysQuant, photo only, centre 60% | before | 1.41 | +1.20 | 57% / 82% | |
+| | after | 1.30 | +0.84 | 80% / 95% | 42% / 43% |
+
+- **The uncertainty is now roughly honest outside ABO**: 64% to 81% of true masses inside the 68% band & 93% to 97% inside the 95% band, against 14% to 57% & 42% to 85% before. With a size the bands are a little too wide, which is the safe side.
+- **Accuracy is not fixed.** With a size, ALDE stays at 1.2 to 1.4, about the yardstick. That is what "I don't know, here is the range of everyday densities" scores, & it is the honest ceiling until there is better training data.
+- **Photo only improves on paper (2.52 to 2.17, 1.84 to 1.36) only because the assumed 1 g to 20 kg range sits closer to these objects than ABO's kilograms did.** That gain is the assumption's, not the model's. On Physics 101 it is still 8 times too heavy on average; the difference is that the estimate now says so with a spread of a factor of 12.
+- **96% to 99% of Physics 101 & 85% to 90% of VisPhysQuant photos are caught** (declined or widened). The rest look enough like ABO products to pass.
+- VisPhysQuant has no sizes, so the with-size path could not be tested on cluttered real scenes.
+
+#### ABO, before & after (nothing should regress)
+
+The same saved heads (trained on the standard set, seed 0), without & with the check:
+
+| head | objects | widened or declined | ALDE without | in 68% / 95% band | ALDE with | in 68% / 95% band |
+|---|---|---|---|---|---|---|
+| photo + size, family-held-out validation | 2,608 | 5.0% (1.1% declined) | 0.524 | 75% / 95% | 0.528 | 75% / 95% |
+| photo + size, ABO-500 test | 100 | 7.0% (1.0%) | 0.394 | 81% / 99% | 0.453 | 81% / 100% |
+| photo + size, all ABO-500 | 500 | 4.0% (1.2%) | 0.439 | 81% / 97% | 0.464 | 82% / 97% |
+| photo only, family-held-out validation | 2,608 | 5.0% (1.1%) | 0.612 | 71% / 95% | 0.620 | 71% / 95% |
+| photo only, ABO-500 test | 100 | 7.0% (1.0%) | 0.524 | 72% / 90% | 0.565 | 73% / 95% |
+| photo only, all ABO-500 | 500 | 4.0% (1.2%) | 0.452 | 76% / 95% | 0.498 | 77% / 97% |
+
+- **On validation the check costs almost nothing** (0.524 to 0.528): by construction it touches the 5% of photos least like the training set. Those are also where the head was worst: the 23 validation photos below 0.70 similarity had ALDE 1.02 & only 39% inside the 68% band before the check.
+- **On the 100-object ABO-500 test split it costs 0.06 ALDE** (0.394 to 0.453), from 7 objects, & most of that from the one that is declined outright. With 100 objects a single declined product moves the average this much. This is a real, small regression on the benchmark number, accepted in exchange for not being confidently wrong elsewhere. The B15 tables (heads without the check) remain the numbers to compare with published work.
+- **The photo-only head pays more on ABO** (all 500: 0.452 to 0.498), because the no-size prior assumes a tabletop object & the few ABO products it declines are mostly furniture. That is the price of the tabletop assumption; with a size there is no such assumption.
+- (These "without" numbers are one seed of the saved heads, so they differ slightly from B15's 3-seed means.)
+
+**Dropping the 774 placeholder-photo listings** (3 seeds, ABO-500 test split, ALDE without / with them dropped): image + dims 0.374 / 0.401 standard, 0.462 / 0.440 families removed; image + dims + type 0.357 / 0.379 & 0.437 / 0.443. All 500: 0.434 / 0.458, 0.507 / 0.498, 0.431 / 0.443, 0.498 / 0.488. Up in some rows, down in others, all within the seed-to-seed spread of about 0.03. No measurable effect; left off.
+
+#### What `predict` returns now
+
+Same signature as before, one new keyword:
+
+```python
+predict(image_path, dimensions_m, product_type=None, *, checkpoint_dir=..., item_id=None,
+        label="", material=None, embedding=None, box=None) -> ObjectEstimate
+```
+
+`est.params["mass"].source` is `learned_estimator` when the head was used (the note says "widened" if it was blended) & `default` when it declined. The checkpoint folder now also needs `familiarity.npz` & `.json` (45 MB, git-ignored), written by `run_v2 --save`; `predict` refuses to run without them rather than skip the check.
+
+One thing for Part A to know: the shared format stores a plain mean & std. For a declined estimate the spread is so wide that the mean of the lognormal sits far above its median (5 times above with a size, 24 times without). The median is in the note. A consumer that treats mean +- std as a bell curve will read these badly; reading the note's median & treating the spread as a factor would be better. This is a limit of the format, not new, but it now matters more.
+
+#### Candidate training data for small everyday objects (not downloaded, not used)
+
+Checked from primary sources (dataset pages, papers, licence files) on 2026-12-19. No form-free dataset of household objects with scale-weighed masses beyond a few dozen objects was found. What exists at scale is seller-listed weights.
+
+| dataset | objects with mass | how mass was obtained | size | images | licence | access & size |
+|---|---|---|---|---|---|---|
+| Amazon Reviews 2023 item metadata (McAuley Lab) | 48 million items; weight & dimensions as free text in `details` (35 of the first 40 Appliances records had a weight) | seller-listed; sometimes package weight | product or package dimensions, text | links to Amazon's image server only, mostly catalog shots | none stated ("Copyright 2024, McAuley Lab") | direct HTTP, range requests; per category 66 MB (Appliances) to 3 GB (Home & Kitchen); Office Products 0.5 GB, Toys 0.7 GB, Tools 1.2 GB |
+| Amazon Bin Image Dataset | over 500,000 bin photos with per-item weight & dimensions | Amazon's fulfilment records; item or packaged not confirmed | length, width, height | real photos of warehouse bins, often several items per photo | CC BY-NC-SA 3.0 US (non-commercial, share-alike) | public S3 bucket, one file per image & per record, no account |
+| YCB Object & Model Set | about 75 objects, masses in the paper's table | not stated; presumably weighed by the authors | dimensions, metric meshes | 600 turntable photos per object | CC BY 4.0 | per-object archives over HTTP |
+| Australian Supermarket Object Set | 50 packaged groceries, 13 g to 1.5 kg | not described | dimensions, meshes | photos not confirmed released; would need rendering | CC BY 4.0 | 8 zips, 7.8 GB |
+| image2mass household test set | 56 objects, 423 photos | weighed on a scale by the authors | measured dimensions | on a white sheet | none stated | sheet & repository, no form |
+| Open Food Facts / Open Products Facts | hundreds of thousands (52,169 in Products Facts) | net quantity printed on the label, crowd-entered; excludes packaging | none | users' phone photos of packages | ODbL (database), CC BY-SA (images) | direct HTTP; 7 MB to 1.6 GB |
+
+Rejected, with reasons: the 150,000-product image2mass training set & Stanford's EMMa (both behind a form); Google Scanned Objects (mass mostly estimated at a default density); PhysObjects (only "which is heavier" judgements); PhysX-3D (properties generated by a language model); BigBIRD, HOPE, MetaGraspNet, OmniObject3D, ObjectFolder Real (no mass).
+
+Reading of this, as a recommendation only:
+
+- **Most useful for training: Amazon Reviews 2023, restricted to small-object categories (Office Products, Toys & Games, Tools, Kitchen).** It is the same kind of label as ABO (seller-listed, with dimensions) but covers the light everyday things ABO is thin on. Risks: no licence is stated, so it should be treated as research-only until someone checks; the photos must be fetched one by one from Amazon's image server; & they are catalog shots again, so it addresses the density & mass-range gap but not the real-scene gap.
+- **Most useful for real-scene photos: the Amazon Bin Image Dataset**, filtered to bins holding one item. Its licence forbids commercial use.
+- **Best as extra evaluation, not training: YCB (about 75 objects) & the image2mass household set (56)**: weighed or tabulated masses with sizes, the object kinds the owner cares about, but far too few to train on. They would give a third & fourth test set with real sizes, which VisPhysQuant lacks.
+- Each of the first two would need more than the 2 GB allowance for images at useful scale; nothing was downloaded.
+
+#### Caveats
+
+- The thresholds (lowest 1% & 5% of ABO validation similarity) are a choice, not a fit. They were set from ABO alone; the outside sets were only used to see what they catch.
+- The density prior's ends & the tabletop mass range are judgement calls, stated above. Different sensible choices would move the "after" ALDE by a few tenths & leave the coverage roughly honest.
+- Physics 101's size is its measured volume, not a bounding box, so the with-size result is somewhat kind to the model; VisPhysQuant has no size at all. There is still no test of the with-size path on real, cluttered scenes with real bounding boxes.
+- Similarity to the training photos catches "this photo is unlike ABO". It cannot catch an object that looks like an ABO product but is not one (a foam prop shaped like a brick).
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
@@ -881,3 +991,268 @@ The default's std (0.224 kinetic) is honest on this data: 73% & 100%.
 3. Stop tying the std multiplier to grade alone, or show on more data that it helps.
 4. Look at whether the default's centre is too high for light household objects. Handbook values come from heavy, clean, hard-on-hard tests; IDPP & SMDRA both sit below them (default bias +0.17 & +0.21). NeRF2Physics, felt on mostly rough surfaces, sits above (−0.12), so this is not settled.
 5. Add entries for carpet, brick, concrete, felt & painted metal. 10 of the 42 measured values could not be scored; 7 of those only because the table has no entry for the material (carpet twice, brick, concrete, grass, sand, painted metal). The other 3 are things whose material the source does not state.
+
+### B16: fixing the friction table without fitting it to the answers (2026-12-19)
+
+**The uncertainties are now honest. The best guesses are better on IDPP & not better anywhere else.** After the changes the measured value falls inside the table's ±1 std in 25 of 37 scored cases (68%) & inside ±2 std in 36 of 37 (97%); before it was 6 of 32 (19%) & 22 of 32 (69%). On IDPP the table now beats the wide default on error (0.143 against 0.173). On the two datasets that played no part in choosing the rules it does not: on the 6 cases scored both before & after, its error is unchanged at 0.253 against the default's 0.196, & on all 11 it now answers there it is 0.263 against 0.211.
+
+So the table is now a fair statement of what handbooks know, including how little that is. It is not yet a better guesser than "0.38 ± 0.22" except where it knows something about the counter-surface.
+
+Code: `physest/materials/` (rules in `table.py`, the self-test in `selfcheck.py`), `eval/answer_keys/friction_b16.py` (this comparison). Reproduce with `uv run python -m physest.materials.selfcheck` & `uv run python -m eval.answer_keys.friction_b16`. No API calls. `eval/answer_keys/friction.py` & the scoring code are unchanged.
+
+#### The trap, & how this was run
+
+42 measured values is tiny. A table adjusted until it fits them would prove nothing & would spoil the only test there is. So:
+
+1. **No answer-key value went into the table.** Every constant in the new rules is measured from the table's own published rows.
+2. **The rules were written down before any of them was scored**, & are copied below as written. The comparison script was then run once. No rule, row or mapping was changed after seeing its output.
+3. **The choice of rules is still contaminated**, because they answer the B9 report above, which is mostly about IDPP. NeRF2Physics & SMDRA are the cleaner test, so they are shown on their own. They are 6 & 8 values.
+
+The rules as registered (2026-12-19, before scoring):
+
+- **R1 State conversion.** A kinetic question answered from static rows multiplies them by K, the median kinetic/static ratio over the table's pairs that publish both. The reverse divides by K. A row that does not give its state could be either, so for a kinetic question it spans low × K to high. The ratio's own scatter is added in quadrature to the relative std. The note says the answer was converted.
+- **R2 Floor on std from row disagreement.** Let d be the 68th percentile of |ln(row 1 / row 2)| over two dry rows of the same material & state against different counter-surfaces. Answering from n different counter-surfaces gets a relative std of at least (d/√2) × √(1 + 1/n). The same measurement on rows of the same pair gives the floor for an exact-pair answer.
+- **R3 Kind of counter-surface.** Each material is hard, fibrous, rubbery, foam or rough mineral. When the counter-surface is known but has no exact row: use the material's rows against the same kind if any; otherwise all its rows, with the floor measured on rows against different kinds (never less than the any-surface floor). When it is unknown: all rows.
+- **R4 Grades.** Drop the A/B/C std multipliers for friction if a leave-one-source-out test inside the table shows single-source answers are not under-covered once R2 is in place. Family-derived answers replace their ×2 with the measured disagreement between family members.
+- **R5 New surfaces** only from sources opened & re-checked; outdoor rows already in the file are promoted to entries (concrete, brick).
+- **R6 Load.** No numeric correction unless a source gives one.
+- Not changed: the midpoint as best guess, the wide default, density.
+
+Two things in the code go beyond that text, both written before scoring: an exact pair that exists only in the other state is converted & offered alongside the material's own rows, & **when two kinds of evidence are on offer the one with the smaller floor is used**.
+
+What the table measured about itself (current rows):
+
+| quantity | value | measured on |
+|---|---|---|
+| K, kinetic / static | 0.78 | 33 pairs that publish both |
+| scatter of that ratio | 21% | the same |
+| d, two rows for the same pair | 0.35 kinetic, 0.29 static | 23 & 28 row pairs |
+| d, same material, counter-surfaces of one kind | 0.57, 0.54 | 143 & 231 |
+| d, same material, counter-surfaces of different kinds | 0.87, 0.50 | 33 & 174 |
+| d, same material, any counter-surfaces | 0.58, 0.52 | 176 & 405 |
+
+A d of 0.58 says two published kinetic values for one material on two surfaces typically differ by a factor of e^0.58 = 1.8. The old floor of 20% assumed 1.2.
+
+R4's test, inside the table: hide one source, answer from the rest, count how often the hidden rows fall inside the std (98 hidden rows).
+
+| std rule | all | answers resting on 1 source (C) | on 2 or more (A, B) |
+|---|---|---|---|
+| old: 20% floor, grade multiplier | 52% / 80% | 58% / 86% | 41% / 66% |
+| new floor, old grade multiplier | 85% / 95% | 91% / 97% | 72% / 91% |
+| new floor, no multiplier (shipped) | 78% / 92% | 80% / 92% | 72% / 91% |
+
+(inside 1 std / inside 2 std; a calibrated std gives 68% / 95%.) Single-source answers are not under-covered without the multiplier, so it was dropped. This test is not independent of how the floor was built (same rows), so it shows the rule is consistent with itself, not that it is right.
+
+R5: entries added for carpet, terry cloth, concrete, brick & painted metal (17 new pair rows, 16 of them from 6 new sources, & 4 old rows promoted; `physest/materials/README.md` lists them). **Sand, grass & felt were left out**: no source measured the thing itself. `friction_mapping.csv` changed in 5 rows, each because the entry it needed now exists: NeRF2Physics drawer → painted metal, brick → brick, carpet → carpet; SMDRA carpet → carpet, concrete → concrete. The towels stay mapped to generic fabric: nothing says they are terry cloth.
+
+R6: nothing applied. The two sources that varied a light load report no trend (brick on mortar, 6 to 38 N: "no clear dependence between the kinetic coefficient of friction and the normal force").
+
+#### Before & after
+
+"Before" is rebuilt by the script (old rules, B16's rows & mapping taken back out) & reproduces the B9 scoreboard exactly.
+
+| dataset | | scored | mean abs error | mean rel error | inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| IDPP | table before | 26 of 28 | 0.191 | 103% | 6/26 (23%) | 17/26 (65%) |
+| | **table after** | 26 of 28 | **0.143** | 71% | 19/26 (73%) | 25/26 (96%) |
+| | default, same 26 | | 0.173 | 104% | 19/26 (73%) | 26/26 (100%) |
+| NeRF2Physics | table before | 2 of 6 | 0.315 | 51% | 0/2 | 1/2 |
+| | **table after** | 5 of 6 | **0.163** | 30% | 4/5 | 5/5 |
+| | default, same 5 | | 0.221 | 36% | 3/5 | 4/5 |
+| SMDRA | table before | 4 of 8 | 0.222 | 85% | 0/4 | 4/4 |
+| | **table after** | 6 of 8 | **0.347** | 201% | 2/6 | 6/6 |
+| | default, same 6 | | 0.202 | 119% | 5/6 | 6/6 |
+| all three | table before | 32 of 42 | 0.203 | 97% | 6/32 (19%) | 22/32 (69%) |
+| | **table after** | 37 of 42 | **0.179** | 86% | 25/37 (68%) | 36/37 (97%) |
+| | default, same 37 | | 0.184 | 97% | 27/37 (73%) | 36/37 (97%) |
+
+Bias after (table − measured): IDPP +0.085 (default +0.160), NeRF2Physics −0.049 (−0.164), SMDRA +0.347 (+0.188). The table reads high in 27 of 37 cases.
+
+With counts this small the shares are loose: 25 of 37 is compatible with a true rate from 51% to 80%, & 36 of 37 with 86% to 100% (95% Wilson intervals). Both now contain the calibrated values; before, neither did.
+
+#### Leave one dataset out
+
+The rules were written in answer to IDPP. This is how they do where they were not aimed.
+
+| judged on | rows | scored | table: mean abs error | default, same cases | table inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| NeRF2Physics + SMDRA | before | 6 of 14 | 0.253 | 0.196 | 0/6 | 5/6 |
+| | new rules, old rows & mapping (R1 to R4) | 6 of 14 | 0.253 | 0.196 | 4/6 | 6/6 |
+| | after (adds R5's entries) | 11 of 14 | 0.263 | 0.211 | 6/11 | 11/11 |
+| IDPP | before | 26 of 28 | 0.191 | 0.173 | 6/26 | 17/26 |
+| | new rules, old rows & mapping | 26 of 28 | 0.143 | 0.173 | 20/26 | 25/26 |
+| | after | 26 of 28 | 0.143 | 0.173 | 19/26 | 25/26 |
+
+Read plainly:
+
+- **The std fix carries over.** On the held-out cases coverage goes from 0 of 6 to 4 of 6 inside 1 std with no change to any mean. The floor's size comes from the table's own rows, so this is the one result here that is not at risk of being fitted.
+- **The gain in the best guess does not carry over.** Not one of the 6 held-out means moved. R1 & R3 only act when a kinetic question meets static-only rows or a known counter-surface; the held-out sets have a felt pad & an unknown probe as the object, so every held-out case is "counter-surface unknown". The held-out sets cannot confirm or refute R1 & R3: they do not exercise them.
+- **The new entries are a mixed bag.** NeRF2Physics' three new cases land close (brick 0.515 against 0.540 measured, carpet 0.570 against 0.643, painted metal 0.350 against 0.262). SMDRA's two are the worst misses in the whole comparison (carpet 0.790 against 0.166, concrete 0.685 against 0.116), though both stay inside 2 std. SMDRA's probe & friction state are unknown, so its absolute values were already called weak evidence in B9; but the honest reading is that shoe-on-carpet & steel-on-mortar numbers do not describe whatever SMDRA's probe did.
+
+#### Each rule's effect
+
+All three datasets pooled. "Old + rule" adds one rule to the old table; "shipped − rule" takes one away from the new one.
+
+| variant | scored | mean abs error | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| before | 32 | 0.203 | 6/32 (19%) | 22/32 (69%) |
+| old + R1 (state conversion) | 32 | 0.172 | 8/32 (25%) | 24/32 (75%) |
+| old + R2 (measured floor) | 32 | 0.203 | 21/32 (66%) | 31/32 (97%) |
+| old + R2 & R3 (floor & surface kinds) | 32 | 0.182 | 25/32 (78%) | 32/32 (100%) |
+| old + R4 (no grade multiplier) | 32 | 0.203 | 5/32 (16%) | 19/32 (59%) |
+| old rules, R5's new entries | 37 | 0.215 | 8/37 (22%) | 25/37 (68%) |
+| shipped − R1 | 37 | 0.197 | 26/37 (70%) | 36/37 (97%) |
+| shipped − R2 | 37 | 0.179 | 6/37 (16%) | 23/37 (62%) |
+| shipped − R3 | 37 | 0.186 | 24/37 (65%) | 36/37 (97%) |
+| shipped + old grade multiplier (R4 undone) | 37 | 0.179 | 26/37 (70%) | 36/37 (97%) |
+| **shipped** | 37 | 0.179 | 25/37 (68%) | 36/37 (97%) |
+
+- **R2 does nearly all the work on honesty** (19% → 66% inside 1 std alone) & changes no mean.
+- **R1 does most of the work on error**, all of it on IDPP's cardboard & paper cases (0.191 → 0.153 there alone).
+- **R3 helps a little on both**, again only on IDPP.
+- **R4 makes no measurable difference** once R2 is in (one case out of 37). It was dropped because it was an unsupported knob, not because dropping it scores better.
+- **R5 alone would have made things look worse** (0.215): the new entries add cases the table is poor at.
+
+#### By tier, grade & kind of match (shipped table, 37 cases)
+
+| group | n | table: mean abs error | default: mean abs error | table inside 1 std | inside 2 std |
+|---|---|---|---|---|---|
+| tier 1, exact pair | 4 | 0.112 | 0.110 | 3/4 | 4/4 |
+| tier 2, rows in the asked state | 18 | 0.165 | 0.185 | 14/18 | 17/18 |
+| tier 3, rows of another state | 15 | 0.213 | 0.203 | 8/15 | 15/15 |
+| grade A | 13 | 0.268 | 0.204 | 4/13 | 13/13 |
+| grade C | 24 | 0.130 | 0.174 | 21/24 | 23/24 |
+| match: exact pair | 4 | 0.112 | 0.110 | 3/4 | 4/4 |
+| match: same kind of counter-surface | 5 | 0.088 | 0.151 | 5/5 | 5/5 |
+| match: different kind (std widened) | 4 | 0.125 | 0.219 | 3/4 | 3/4 |
+| match: counter-surface unknown | 24 | 0.217 | 0.198 | 14/24 | 24/24 |
+| converted from another state | 13 | 0.120 | 0.175 | 9/13 | 13/13 |
+| rows already in the asked state | 24 | 0.210 | 0.189 | 16/24 | 23/24 |
+
+Tier 1 was reached for the first time (4 cases, all converted static pairs); it ties the default. **Grade A is still worse than grade C**, & now also under-covered at 1 std (4 of 13): the entries with several sources are also the ones whose rows span the most test set-ups, many of them heavy or rubber-soled. Nothing in this pass addresses that. All 13 "exact pair, same kind or different kind" cases are IDPP.
+
+The one case still outside 2 std is LEGO on the gray towel (0.140 ± 0.122 against 0.544, 3.3 std; it was 9.6). The table's only ABS row is on stainless steel; the widened std says "this row is about another kind of surface" but not by enough for a plastic brick on towel pile.
+
+Every case before & after is printed by the script.
+
+#### Verdict
+
+- **Does it beat the default now?** On IDPP, yes (0.143 against 0.173), & that is where the rules were aimed, so it is the weakest evidence available. On the held-out datasets, no (0.263 against 0.211). Pooled it is a tie (0.179 against 0.184). The claim that survives is narrower: **when the table knows the counter-surface, or at least its kind, it beat the default (13 cases: 0.107 against 0.159); when it does not, it lost (24 cases: 0.217 against 0.198)**. The first group is all IDPP.
+- **Are the uncertainties honest?** Yes, to the resolution 37 cases allow: 68% & 97%, against 19% & 69%, & the improvement holds on the held-out cases. Honest here means wide: a typical answer is now ± 45 to 60% of its mean, about the default's own width.
+- **So what should the table do?** Where the counter-surface is unknown, its answer is no better than the default & should be treated as the default by whatever reads it: same width, no evidence of a better centre. This pass does not make the lookup return the default in that case, because choosing that cut after seeing these scores would be exactly the fitting this pass set out to avoid. It is the recommended next step, to be registered & then judged on data not used here. Until then Part A should lean on the std, which can now be trusted, & not on the mean.
+- **What "I don't know" looks like now:** sand, grass & felt return the labelled default; a material with one row against the wrong kind of surface returns that row ± 87%.
+
+#### Limits
+
+- The same 42 values have now been looked at twice. They are no longer a clean test of anything decided from this section on.
+- IDPP is one lab, 5 objects on 6 surfaces; 8 of its 26 scored cases are one cardboard box. R1's whole gain rests on cardboard & paper.
+- The surface kinds (R3) are a judgement. Their effect was measured on 9 IDPP cases.
+- K = 0.78 is a median over handbook pairs that are mostly metals & woods. Whether it holds for cardboard or towels was not tested independently.
+- The new carpet & concrete rows come from shoes at body weight & steel plates under hundreds of kN. They are real measurements of the wrong regime, & SMDRA suggests as much.
+- Three of the new sources' numbers were read from page images of tables (carpet, terry cloth), & one carpet row is second-hand. The carpet paper's body text is Japanese & was not read: its table labels one slider "PVC" & that slider is recorded as unknown.
+- SMDRA's default changed slightly (0.221 → 0.232 over all 8) because the default for an unknown state is built from every row in the table & the table grew.
+
+#### What this suggests next
+
+1. Register, then test on new data: "counter-surface unknown → return the default". If more measured pairs can be found (a second lab's object-on-surface table), that is worth more than any further rule.
+2. The centre is the open problem, not the width. Handbook values are high for light household objects on both IDPP & SMDRA. A correction for that would have to come from a source or from held-out measurements, not from these.
+3. Kinetic rows for cardboard, paper & plastics against wood & fabric would replace conversions with data.
+
+### B9, part 2: the search chain against weighed YCB products (2026-12-19)
+
+**On 18 branded products that someone put on a scale, the search chain is not yet usable as a source of mass.** The current chain (main `1292fe6`, after the B14 hardening) returned a mass for 11 of 18. Five of those are within 30% of the measured mass; the other six are off by 41% to 2,500%, the worst being pack weights taken for one item. The chain before hardening (main `8f6897d`) returned a mass for only 4 of 18. Neither chain ever reached an "exact" match. This is the first score of the chain against measured truth, & it is far below the 12-of-12 of the B13 smoke test, which used clean product shots of durable goods & the makers' own spec pages.
+
+Identification is not the weak step: the brand was read correctly off YCB's turntable photos for 16 of 18 objects. Turning a correctly identified grocery product into a weight is.
+
+Code: `eval/answer_keys/ycb_mass.py`, `ycb_products.csv`, `ycb_table2.csv`. Reproduce with `uv run python -m eval.answer_keys.ycb_mass --fetch-photos`, then `uv run --env-file .env python -m eval.answer_keys.ycb_mass --run` (paid on first run, free from cache after).
+
+#### Setup
+
+- **Answer key.** Mass in grams from Table 2 of the YCB paper (Calli et al. 2015), committed as `eval/answer_keys/ycb_table2.csv` (CC BY 4.0, attribution in `eval/answer_keys/README.md`). The paper does not name the scale or say whether food packages were weighed full; the numbers below show they were (soup: 305 g net on the label, 349 g measured).
+- **Objects, fixed before any run.** 18 of the 77: the ten packaged foods (ids 1 to 10), two cleaners (bleach cleanser, Windex bottle), & six durable or stationery products that normally carry a maker's name (power drill, padlock, large & small marker, timer, Rubik's cube). `ycb_products.csv` gives a reason for every one of the 77. Left out: imitation fruit (8), generic housewares (13), hand tools & small hardware (12), raw-material & generic items (9), sets of pieces with no single mass (7), sports balls (6, made to a rule-book weight), soft or flat items with no scan (3), & the peg test.
+- **Input photos.** YCB's own turntable photos. Each object's photo archive is about 1.5 GB, so only the first 25 MB of each was downloaded (a `.tgz` can be read from the front): about 450 MB of transfer in all, 134 MB kept. From the roughly nine photos that arrive, a fixed rule picks three from the side-on camera, spread around the turntable (`N1_51`, `N1_156` & `N1_249` or `N1_264`). Nobody chose the view where the logo shows. The object fills a small part of each 4272 x 2848 frame; photos were sent as they are, uncropped.
+- **Size given to the chain.** The size printed in the YCB table. Two-number rows (cans, markers) were read as diameter x height.
+- **Blocked sites.** The YCB project's own sites, which publish these masses. No chosen page in any trace comes from a YCB source.
+- **The chain was called as it is**, `run_pipeline(query, blocked_domains=..., cache=...)`, with default settings. Nothing in `physest/search/` was edited. Two runs: on main `8f6897d` (the chain as merged in B13) & on main `1292fe6` (with B14's photo check & second reading).
+- "Inside 1 std" means |estimate − measured| ≤ the estimate's own std.
+
+#### Scoreboard
+
+| | chain at `8f6897d` | chain at `1292fe6` (current) |
+|---|---|---|
+| brand identified | 16 of 18 | 16 of 18 (17 after the second reading: Master Lock) |
+| best match "exact" | 0 | 0 |
+| a mass returned | 4 of 18 | 11 of 18 |
+| within 30% of measured | 2 | 5 |
+| off by more than a factor of 2 | 2 | 5 |
+| measured inside 1 std | 2 of 4 | 5 of 11 |
+| measured inside 2 std | 2 of 4 | 10 of 11 |
+| median absolute error, of those with a mass | 36% | 41% |
+| mean absolute error, of those with a mass | 36% | 429% |
+| cost | $0.67 (151 requests, 36 web searches) | $0.99 (219 requests, 52 web searches) |
+
+"Inside 2 std: 10 of 11" is not good news. A near match carries a std of 50% of its own estimate, so an estimate twelve times too high (large marker: 193 ± 102 g against 16 g measured) still counts as inside 2 std. Against the truth those intervals are useless; the relative error is the number to read.
+
+#### Every object, current chain (main `1292fe6`)
+
+| object | identified as (brand / model) | match level | estimate | measured | error | in 1 std | in 2 std | cost | page used | failure reason / what happened |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Chips can | Pringles / the Original | near | 156 ± 78 g | 205 g | −24% | yes | yes | $0.064 | candimensions.com | net weight 5.5 oz (156 g) from a page about can sizes; the scale also saw the can |
+| Master chef can | Master Chef / Ground Coffee, NET WT 10.5 OZ (297 g) | near | 865 ± 432 g | 414 g | +109% | no | yes | $0.035 | ubereats.com | a 30.5 oz can; the photo check said "sibling" & the label's 10.5 oz was read correctly, but the larger can's weight was used unscaled |
+| Cracker box | Cheez-It / Baked Snack Crackers | near | (none) | 411 g | | - | - | $0.054 | walmart.com | no weight extracted from any of 9 pages read |
+| Sugar box | Domino / Premium Pure Cane Granulated, NET WT 1 LB (453 g) | near | (none) | 514 g | | - | - | $0.053 | walmart.com | no weight extracted from any of 9 pages read; the second reading "corrected" the right 1 lb box to a 3.5 oz sample carton |
+| Tomato soup can | Campbell's / Tomato Soup | near | 305 ± 152 g | 349 g | −13% | yes | yes | $0.053 | campbells.com | net weight; the scale also saw the can |
+| Mustard bottle | French's / Classic Yellow Mustard 40% More | near | (none) | 603 g | | - | - | $0.053 | wholeandnatural.com | the two pages with a weight were multi-bottle cases (7 lb & 10.7 lb), rightly rejected on size |
+| Tuna fish can | StarKist / Chunk Light Tuna In Water | near | (none) | 171 g | | - | - | $0.057 | starkist.com | no weight extracted from any of 9 pages read; second reading changed 5 oz to a 3 oz can |
+| Pudding box | Jell-O / Instant Pudding & Pie Filling Chocolate | near | 110 ± 55 g | 187 g | −41% | no | yes | $0.056 | amazon.com | the 3.9 oz box; 187 g on the scale fits the larger 5.9 oz box plus carton (not verified) |
+| Gelatin box | Jell-O / Strawberry | near | 85 ± 43 g | 97 g | −12% | yes | yes | $0.044 | meijer.com | net weight 3 oz; the scale also saw the carton |
+| Potted meat can | SPAM / Classic | none | (none) | 370 g | | - | - | $0.053 | kroger.com | no weight extracted from any of 9 pages read, though seven page titles say "NET WT 12 OZ (340g)"; second reading changed it to a 2 oz mini can |
+| Bleach cleanser | Soft Scrub / Bleach | near | 306 ± 92 g | 1131 g | −73% | no | no | $0.064 | ontimesupplies.com | a carton of six 36 oz bottles (item weight 6.24 lb, which is itself too light for six); scaled by the volume ratio 0.11 |
+| Windex bottle | Windex / Original | near | 757 ± 379 g | 1022 g | −26% | yes | yes | $0.057 | talotsing.com | today's 23 fl oz bottle; YCB's is an older, larger "23% free" bottle |
+| Power drill | Black & Decker / LITHIUM | near | 989 ± 494 g | 895 g | +10% | yes | yes | $0.062 | ebay.com | a 12 V sibling model, tool only. FLAG: density check failed, but the fault is the YCB table's size (below) |
+| Padlock | none, then Master Lock / SECURITY | near | 2722 ± 1361 g | 304 g | +795% | no | yes | $0.056 | globalindustrial.com | a set of 12 padlocks, 6 lb. FLAG: density check failed (37,119 kg/m³), yet the mass was still returned |
+| Large marker | Expo / dry erase Low Odor Chisel | near | 193 ± 102 g | 16 g | +1120% | no | yes | $0.057 | webstaurantstore.com | shipping weight of a 12-pack. No flag raised |
+| Small marker | Expo | near | 213 ± 107 g | 8 g | +2500% | no | yes | $0.057 | uline.com | "Unit Weight 0.47 lbs" of a pack. No flag raised |
+| Timer | Marathon | near | (none) | 102 g | | - | - | $0.052 | marathonwatch.com | the maker's pages list no weight |
+| Rubik's Cube | none | near | (none) | 94 g | | - | - | $0.058 | ebay.com | no logo visible in the three views; pages read were other makers' cubes |
+
+The chain at `8f6897d` gave a mass for four objects: tomato soup 305 ± 152 g (−13%), gelatin box 95 ± 48 g (−2%), cracker box 113 ± 57 g (−72%, a 4 oz snack box taken for the full box) & bleach cleanser 472 ± 236 g (−58%, from a page that prints "1.04 lb" for a 36 oz bottle). Its full table is in the PR description. For the power drill it found four pages with weights (1.27 to 1.68 kg) & rejected them all on size, because the YCB table's size for the drill is wrong.
+
+#### Why it fails
+
+1. **Net weight in a title or a size line is usually not read as the product's weight.** Pages titled "Domino Sugar, 1 lb Box", "SPAM Classic, NET WT 12 OZ (340g)" or "French's Mustard, 20 oz" came back as "no weight found". When the same fact sat in a labelled line ("Net Weight 10.75 oz (305g)", "Weight: 3 Ounces") it was read. On pages for four of the objects a size such as "20 oz" was dropped as a capacity "in an unknown volume unit". This accounts for most of the seven objects with no mass. It is also the cheapest thing to fix, & for three objects the describe step had already read the net weight off the label in the photo (coffee 297 g, sugar 453 g, &, in the earlier run, soup 305 g).
+2. **Pack & case pages.** Grocery & office-supply listings are often for 4, 12 or 24 units. The size check caught the mustard cases; with no size on the page, nothing caught the 12 markers or the 12 padlocks. The density check flagged the padlock (37,000 kg/m³) but only as a note beside a mass that was still returned.
+3. **No page had usable dimensions, so nothing could be "exact".** Grocery pages do not list package size. Every mass therefore came out as a near match with a 50% std, however right or wrong.
+4. **The second reading made things worse for three objects.** Given the measured size, it replaced a correctly read size with a smaller one it reasoned its way to: the 1 lb sugar box became a 3.5 oz sample, the 12 oz SPAM a 2 oz mini can, the 5 oz tuna a 3 oz can. It did recover the padlock's maker.
+5. **Different sizes of one product look the same.** Master Chef 10.5 oz against 30.5 oz, Jell-O 3.9 oz against 5.9 oz, Soft Scrub by the bottle against by the carton. The photo check called these "sibling", correctly, but a sibling's weight is then used as it is unless both sizes are known.
+
+#### Old products & the answer key itself
+
+YCB's objects were bought around 2014. Where that seems to explain a result:
+
+- **Windex bottle (−26%).** The label reads "23% FREE", a promotional bottle larger than today's 23 fl oz one. 1,022 g on the scale fits about 32 fl oz of liquid plus the bottle. The chain found the right product at today's size. This miss is the product having changed, not the chain.
+- **Master chef can (+109%).** The can in the photo is 10.5 oz. Every listing the search found is the 30.5 oz can; the small can does not appear to be sold online now.
+- **Mustard bottle (no mass).** "40% MORE" is another promotional size.
+- **Chips can.** Pages give 147 g, 149 g, 156 g & 158 g for "the Original": the can's contents have changed over the years.
+- **Power drill.** An older model than any found; the chain used a current 12 V sibling.
+
+Two things about the answer key matter as much as age:
+
+- **The scale saw contents plus packaging; a product page gives net weight.** On the three clean food hits the chain reads 12% to 24% low for exactly that reason (soup −13%, gelatin −12%, chips −24%). Perfect lookup of net weight would still under-read: 453 g net for 514 g of sugar box (−12%), 297 g for 414 g of coffee can (−28%). An estimate of package weight would need adding.
+- **The YCB table's size for the power drill is wrong** (35 x 46 x 184 mm; the photo shows an ordinary drill about 20 cm tall). That one row made the old chain reject every drill page & made the current chain raise a false density alarm. The table's nine-hole peg test size is also wrong, as noted in `docs/answer_keys.md`. YCB sizes should not be trusted as measured sizes without a look.
+
+#### Limits
+
+- **18 objects, 12 of them groceries.** The result says most about packaged food, which the chain was not built on. The six durable goods did no better (one usable mass, the drill).
+- **Harder photos than a product shot, by design:** the object is small in the frame & the three views are whatever the rule picked, so a label can face away. Cropping to the object would probably help identification; it was not tried, to keep the input untouched.
+- **One run per chain.** Model calls are cached, so a rerun repeats the result; a fresh run would differ in which pages search returns.
+- **Not a clean before-&-after of B14.** The two runs share cached describe calls but searched at different times.
+- Nothing was tuned on these objects. If the chain is changed in response, YCB stops being a clean test of it.
+
+#### What this suggests next
+
+1. Read net weight from titles & size lines ("1 lb Box", "NET WT 12 OZ (340g)", "20 oz"), & accept the net weight the describe step reads off the label as a candidate. Mark it as net, & add a packaging allowance with its own uncertainty.
+2. Detect pack & case listings ("12/Pack", "Pack of 24", "6/Carton", "Set") & divide or reject. When the density check fails, do not return the mass.
+3. Stop the second reading from overriding a size that is printed on the object.
+4. Make the std of a near match depend on why it is near. "Same product, no size on the page" & "a different size of the product" should not both be 50%.
+5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.

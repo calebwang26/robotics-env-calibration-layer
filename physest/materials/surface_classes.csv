@@ -1,0 +1,16 @@
+category,surface_class,reason
+wood,hard,Solid timber is rigid & does not deform under a light object.
+wood_panel,hard,Pressed boards are rigid sheets.
+metal,hard,Rigid & smooth.
+glass,hard,Rigid & smooth.
+stone,hard,Polished stone is rigid & smooth.
+ceramic,hard,Glazed tile & porcelain are rigid & smooth.
+plastic,hard,The plastics listed are rigid solids at room temperature.
+composite,hard,Laminate flooring is a rigid board with a hard wear layer.
+paper,fibrous,"Paper & board are mats of cellulose fibre, with a soft fibrous face."
+fabric,fibrous,Woven or pile textiles: fibres that give & catch.
+leather,fibrous,"A fibrous, compliant sheet; grouped with textiles & paper."
+elastomer,rubbery,Soft polymers that deform & grip.
+foam,foam,Cellular solids that compress under the object.
+mineral,rough_mineral,"Concrete, brick & sand: hard but rough or granular."
+plant,fibrous,Grass & turf: a mat of soft blades.

@@ -21,6 +21,7 @@ Usage:
 """
 
 import argparse
+import math
 import os
 import time
 
@@ -31,10 +32,12 @@ from physest.estimator.baselines import TypeMedian
 from physest.estimator.calibration import fit_coverage_scale, fit_scale, z_scores
 from physest.estimator.data import load_sets, lookalikes
 from physest.estimator.embed import cache_path, load_embeddings
+from physest.estimator.familiarity import Familiarity
 from physest.estimator.families import (PHOTO_SIMILARITY, STEM_WORDS, build_families,
-                                        drop_families_of, family_stats, split_by_family)
+                                        drop_families_of, family_stats, placeholder_rows,
+                                        split_by_family)
 from physest.estimator.head import HeadConfig, log_volume, train_head
-from physest.estimator.predict import HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE
+from physest.estimator.predict import FAMILIARITY, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE
 
 LOOKALIKE_SIMILARITY = 0.9
 PROTOCOLS = ["standard", "families removed", "look-alikes 0.9"]
@@ -109,6 +112,9 @@ def main():
     ap.add_argument("--save", metavar="FOLDER",
                     help="write the heads predict.py uses (standard training data, seed 0, "
                          "calibrated) into this folder, e.g. checkpoints/physest_estimator")
+    ap.add_argument("--drop-placeholders", action="store_true",
+                    help="leave listings whose photo is a logo or 'image coming soon' card out "
+                         "of training & validation (B17; the B15 tables were made without this)")
     a = ap.parse_args()
 
     t0 = time.time()
@@ -127,6 +133,12 @@ def main():
           f"{stats['in_families_of_50_plus']} products sit in families of 50 or more). "
           f"Rule: same main photo, or photo similarity >= {PHOTO_SIMILARITY}, or same first "
           f"{STEM_WORDS} title words; linked transitively.")
+    if a.drop_placeholders:
+        flags = placeholder_rows(pool + bench, embeddings)
+        placeholder_ids = {r["item_id"] for r, p in zip(pool + bench, flags) if p}
+        before = len(pool)
+        pool = [r for r in pool if r["item_id"] not in placeholder_ids]
+        print(f"dropped {before - len(pool)} training & validation listings with a placeholder photo")
     train, val = split_by_family(pool, family_of)
 
     def without_lookalikes(rows):
@@ -210,6 +222,32 @@ def main():
                 "encoder": "google/siglip2-base-patch16-224",
                 "validation_ALDE": metrics.alde(np.exp(mu_v), np.exp(log_mass(val)))})
             print(f"saved {os.path.join(a.save, name)}.pt & .json (sigma scale {head.sigma_scale:.2f})")
+        # The familiarity check that goes with the saved heads (see familiarity.py).
+        from physest.materials import default_table
+        fam = Familiarity.build(train, val, embeddings, default_table().density_range()[1])
+        fam.save(os.path.join(a.save, FAMILIARITY))
+        low, high = (math.exp(fam.density_prior[0] + s * 1.96 * fam.density_prior[1]) for s in (-1, 1))
+        print(f"saved {os.path.join(a.save, FAMILIARITY)}.npz & .json: decline below similarity "
+              f"{fam.low:.3f}, full trust above {fam.high:.3f}; density prior {low:.0f} to "
+              f"{high:.0f} kg/m^3 (95% range)")
+        # Does the check cost anything on ABO itself? Same saved heads, with & without it.
+        print("\n**Saved heads on ABO, without & with the familiarity check**\n")
+        print("| head | objects | share widened or declined | ALDE without | in 68% / 95% band "
+              "| ALDE with | in 68% / 95% band |\n|---|---|---|---|---|---|---|")
+        for method, name in SAVED.items():
+            head = saved_heads[method]
+            for label, rows in (("validation", val), ("ABO-500 test", test), ("ABO-500 all", bench)):
+                mu, sigma = head.predict_log_mass(rows)
+                sims = fam.similarity(np.stack([embeddings[r["item_id"]] for r in rows]))
+                volume = log_volume(rows) if name == HEAD_WITH_SIZE else None
+                mu2, sigma2, w = fam.adjust(mu, sigma, sims, volume)
+                true = log_mass(rows)
+                print(f"| {method}, {label} | {len(rows)} | {100 * np.mean(w < 1):.1f}% "
+                      f"({100 * np.mean(w == 0):.1f}% declined) | {np.mean(np.abs(mu - true)):.3f} | "
+                      f"{100 * metrics.coverage(true, mu, sigma):.0f}% / "
+                      f"{100 * metrics.coverage(true, mu, sigma, 1.96):.0f}% | "
+                      f"{np.mean(np.abs(mu2 - true)):.3f} | {100 * metrics.coverage(true, mu2, sigma2):.0f}% / "
+                      f"{100 * metrics.coverage(true, mu2, sigma2, 1.96):.0f}% |")
     print(f"\ntotal {time.time() - t0:.0f}s")
 
 
