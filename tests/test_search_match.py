@@ -223,11 +223,59 @@ def test_near_match_scales_by_volume_and_is_wider():
     est = to_estimate.to_estimate("kettle_01", NEAR, specs_with(dims=theirs, item_kg=1.0),
                                   dimensions_m=OURS)
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(1.0 / 1.1 ** 3)   # same density, smaller box
-    assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_REL_STD)
+    ratio = 1.0 / 1.1 ** 3
+    assert mass.mean == pytest.approx(ratio)            # same density, smaller box
+    # The near std, plus half of the correction as one more independent error.
+    assert mass.std == pytest.approx(mass.mean * math.hypot(
+        to_estimate.NEAR_REL_STD, to_estimate.SCALE_STD_SHARE * (1 - ratio)))
     assert mass.source == "near_match"
     assert mass.reference == PAGE.url and "volume ratio" in mass.note
     assert roundtrip(est) == est
+
+
+# ---------- scaling must not trust a nonsense size ----------
+def near_mass(theirs, photo_check=None, error=0.15, ours=OURS):
+    verdict = MatchVerdict(level="near", score=0.5, dimension_error=error)
+    return to_estimate.mass_from_match(verdict, specs_with(dims=theirs, item_kg=1.0),
+                                       ours, photo_check=photo_check)
+
+
+def test_photo_check_same_means_the_weight_is_never_scaled():
+    # The live failure: a multi-tool measured 10.2 x 3.1 x 1.3 cm, & its own
+    # page listed 10.2 x 15.2 x 3.1 cm (closed length, open length, width).
+    ours, listed = (0.102, 0.031, 0.013), (0.102, 0.152, 0.031)
+    mass = near_mass(listed, photo_check="same", error=3.9, ours=ours)
+    assert mass.mean == pytest.approx(1.0)
+    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)   # sizes disagree: wide
+    assert "not scaled" in mass.note and "does not fit ours" in mass.note
+    # Sizes that do agree earn the tighter near std; still no scaling.
+    mass = near_mass(scaled(OURS, 1.1), photo_check="same", error=0.10)
+    assert mass.mean == pytest.approx(1.0)
+    assert mass.std == pytest.approx(to_estimate.NEAR_REL_STD)
+
+
+def test_a_listed_size_of_another_shape_is_not_scaled_by():
+    ours, listed = (0.102, 0.031, 0.013), (0.102, 0.152, 0.031)
+    mass = near_mass(listed, photo_check="sibling", error=3.9, ours=ours)
+    assert mass.mean == pytest.approx(1.0)                              # not 0.09
+    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert "different shape" in mass.note
+
+
+def test_scale_factor_is_bounded():
+    # Same shape, but 1.3x bigger on every side: volume ratio 0.46, under the bound.
+    mass = near_mass(scaled(OURS, 1.3), error=0.30)
+    assert mass.mean == pytest.approx(1.0) and "outside 0.5 to 2.0" in mass.note
+    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert to_estimate.scale_factor(OURS, scaled(OURS, 1.25))[0] == pytest.approx(1 / 1.25 ** 3)
+
+
+def test_std_grows_with_the_scale_factor():
+    small, large = near_mass(scaled(OURS, 1.02)), near_mass(scaled(OURS, 0.80))
+    assert small.std / small.mean < large.std / large.mean
+    ratio = 1 / 0.8 ** 3                                # 1.95: nearly the upper bound
+    assert large.mean == pytest.approx(ratio)
+    assert large.std / large.mean > 0.5                 # never narrow after a big scale
 
 
 def test_near_match_without_sizes_is_unscaled_and_widest():

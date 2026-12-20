@@ -47,7 +47,9 @@ prints the trace & writes the estimate to data/estimates/<id>.json.
 import argparse
 import dataclasses
 import json
+import math
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -59,6 +61,7 @@ from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
 from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
 from physest.search.fetch import FetchError, fetch_page
+from physest.search.match import DIM_CLOSE_TOL, dimension_error
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
                                   model_text_found)
 from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES,
@@ -122,6 +125,32 @@ DENSITY_OVER_FACTOR = 1.2
 # objects such as mugs & bottles sit at roughly 5 to 30%.
 MIN_FILL_FRACTION = 0.01
 
+# The same checks failing means the chosen page's data can't be right for
+# this object, however well its text matched. The mass is then kept only as a
+# rough guide: it is relabelled a near match & its std is raised to at least
+# this fraction of the mean, & the run is flagged.
+SANITY_FAIL_REL_STD = 0.50
+
+# ---- the second reading's limits -----------------------------------------------------
+# A quantity in a product name: a number & a unit ("40 oz", "1.5 qt", "64GB").
+_QUANTITY = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(fl\.?\s*oz|oz|ml|litres?|liters?|l|qt|quarts?|gal|gallons?|"
+    r"inch(?:es)?|in|cm|mm|lbs?|kg|g|gb|tb|\")(?![a-z])", re.IGNORECASE)
+_UNIT_NAMES = {"litre": "l", "litres": "l", "liter": "l", "liters": "l", "quart": "qt",
+               "quarts": "qt", "gallon": "gal", "gallons": "gal", "inch": "in",
+               "inches": "in", '"': "in", "lbs": "lb", "floz": "oz", "fl.oz": "oz"}
+
+# ---- editions of one model --------------------------------------------------------
+# One maker often sells a model in several colours or editions, each with its
+# own page & a slightly different listed weight. Exact pages on the SAME site
+# whose weights differ by more than this are treated as such editions: the
+# estimate is their midpoint & half their range goes into the std. The photo
+# check is not asked to pick one: tried on a live case, it called the right
+# edition a "sibling" & the wrong one "same". A page that an earlier photo
+# check already ruled out is no longer exact, so it does not count. 2% is
+# above rounding & below any real edition difference seen so far.
+EDITION_TOL = 0.02
+
 # Two "exact" pages whose masses differ by more than this fraction disagree:
 # one of them is wrong, or they are different variants. The chosen page's
 # value is kept (the maker's own page is preferred when choosing), the
@@ -164,6 +193,7 @@ class CandidateTrace:
     maker: bool = False        # the page is on the brand's own website
     photo_check: PhotoCheck | None = None  # None: this page was not checked
     round: int = 1             # 1: first search; 2: found after the second reading
+    insane: str = ""           # if set, this page's mass failed the data sanity check: why
 
 
 @dataclass
@@ -268,7 +298,8 @@ def choose_candidate(traces):
     """Pick the page to build the estimate from. Returns (index or None, why).
 
     Order of preference, each a tie-break for the one before:
-      1. a page that yields a mass at all beats one that doesn't;
+      1. a page that yields a mass at all beats one that doesn't, & a mass
+         that passes the data sanity check beats one that fails it;
       2. better match level (exact > near > none);
       3. what the photo check said: "same" beats a page not checked yet,
          which beats "unclear" or "sibling";
@@ -288,7 +319,8 @@ def choose_candidate(traces):
         labelled = bool(specs.item_weight) and UNLABELLED_NOTE not in specs.item_weight.note
         dim_err = verdict.dimension_error if verdict.dimension_error is not None else 1e9
         checked = _CHECK_RANK[t.photo_check.relation if t.photo_check else None]
-        return (t.mass is not None, _LEVEL_RANK[verdict.level], checked, weight_rank, t.maker,
+        return (t.mass is not None, not t.insane, _LEVEL_RANK[verdict.level], checked,
+                weight_rank, t.maker,
                 unambiguous, labelled, verdict.score, -dim_err, -i)
 
     read = [i for i, t in enumerate(traces) if t.verdict is not None]
@@ -382,6 +414,70 @@ def density_check(mass_kg, dimensions_m, names):
             f"{box_density / main_density:.0%} of solid {main.name}", "")
 
 
+def page_density_flag(specs, names):
+    """A flag if the page's OWN weight & size can't both be right: together
+    they are denser than the solid material. Empty string otherwise."""
+    rows = [r for r in (resolve_material(n) for n in names) if r is not None and r.has_density]
+    if not rows or specs is None or specs.item_weight is None or not specs.dimensions_m:
+        return ""
+    volume = specs.dimensions_m[0] * specs.dimensions_m[1] * specs.dimensions_m[2]
+    densest = max(rows, key=lambda r: r.density_high)
+    box_density = specs.item_weight.value / volume
+    if box_density > densest.density_high * DENSITY_OVER_FACTOR:
+        return (f"page data check FAILED: the page's own weight ({specs.item_weight.value:.3g} "
+                f"kg) & size give {box_density:,.0f} kg/m^3, above solid {densest.name} "
+                f"({densest.density_high:,.0f}). Its weight or its size is wrong")
+    return ""
+
+
+def quantities(text):
+    """The quantities named in a text, as a set like {"40 oz", "1.5 qt"}."""
+    found = set()
+    for number, unit in _QUANTITY.findall(text or ""):
+        unit = "".join(unit.lower().split())
+        found.add(f"{float(number):g} {_UNIT_NAMES.get(unit, unit)}")
+    return found
+
+
+def revision_problem(description, revision, pages_read, dimensions_m):
+    """Why a second reading's correction must be refused, or "" if it may stand.
+
+    pages_read  the (title, url, specs, relation) list the second reading saw
+
+    Two rules, both checked here in code, not left to the model:
+      1. `model_text` of the first reading is text read off the object. Any
+         part of it that carries a number (a size, a model number) must
+         survive in the corrected name.
+      2. A correction that names a quantity the first reading did not (its
+         printed text or its search queries) changes the size or variant. It
+         stands only if the page it cites lists a size within DIM_CLOSE_TOL
+         of the measured one.
+    """
+    squashed = "".join(c for c in (revision.model_text or "").lower() if c.isalnum())
+    for token in (description.model_text or "").split():
+        core = "".join(c for c in token.lower() if c.isalnum())
+        if any(c.isdigit() for c in core) and core not in squashed:
+            return (f"it would drop '{token}', which the first reading read off the object")
+    before = quantities(" ".join([description.model_text or "", *description.search_queries]))
+    new = quantities(f"{revision.model_text or ''} {revision.query}") - before
+    if not new:
+        return ""
+    named = ", ".join(sorted(new))
+    if not dimensions_m:
+        return f"it names a new size ({named}) & there is no measured size to support it"
+    if not revision.support_page:
+        return f"it names a new size ({named}) without a page whose stated size supports it"
+    listed = pages_read[revision.support_page - 1][2].dimensions_m
+    if not listed:
+        return (f"it names a new size ({named}), but the page it cites "
+                f"([{revision.support_page}]) states no size")
+    error = dimension_error(dimensions_m, listed)
+    if error > DIM_CLOSE_TOL:
+        return (f"it names a new size ({named}), but the page it cites "
+                f"([{revision.support_page}]) is {error:.0%} off the measured size")
+    return ""
+
+
 def default_center_of_mass(dimensions_m):
     """com_x & com_y as the project's wide, centred default (see COM_NOTE).
     Length is taken as the x axis & width as y, as in the learned estimator."""
@@ -394,6 +490,13 @@ def default_center_of_mass(dimensions_m):
             std, note = COM_STD_M_WITHOUT_SIZE, COM_NOTE_WITHOUT_SIZE
         out[name] = ParamEstimate(mean=0.0, std=std, units="m", source="default", note=note)
     return out
+
+
+def _material_names(description):
+    """The describer's materials, contact material first."""
+    contact = ((description.contact_material,) if description.contact_material
+               else description.materials[:1])
+    return (*contact, *(m for m in description.materials if m not in contact))
 
 
 def _label(description):
@@ -452,20 +555,31 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     spent_before = len(ledger.read(cache.root))
     trace = PipelineTrace(query=query, blocked_domains=blocked_domains)
 
-    def finish(mass=None, material_names=()):
+    def finish(mass=None, material_names=(), specs=None):
         """Assemble the estimate from whatever was found & close the trace."""
         params = {}
-        if mass is not None:
-            params["mass"] = mass
         friction, trace.material, note = friction_from_materials(material_names, against)
         params["friction"] = friction
         trace.notes.append(note)
         if mass is not None:
+            # Sanity check of the chosen page's data, separate from the photo
+            # check (which asks "is this the product", not "are its numbers
+            # sane"): the mass against our measured size, & the page's own
+            # weight against its own size, both against what the material
+            # allows. A failure downgrades the mass & is flagged.
             note, flag = density_check(mass.mean, query.dimensions_m, material_names)
             if note:
                 trace.notes.append(note)
-            if flag:
-                trace.flags.append(flag)
+            failed = [f for f in (flag, page_density_flag(specs, material_names)) if f]
+            if failed:
+                trace.flags += failed
+                mass = dataclasses.replace(
+                    mass, source="near_match",
+                    std=max(mass.std, SANITY_FAIL_REL_STD * mass.mean),
+                    note="; ".join(n for n in (
+                        mass.note, "the data sanity check failed (see the flags), so this "
+                                   "is a rough guide only & its std was widened") if n))
+            params = {"mass": mass, **params}
         params.update(default_center_of_mass(query.dimensions_m))
         trace.notes.append("center of mass is the project's wide default (no evidence)")
         trace.cost = ledger.total(cache.root, since=spent_before)
@@ -536,8 +650,18 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         """(Re)compute one page's verdict & mass from everything known about it."""
         relation = t.photo_check.relation if t.photo_check else None
         t.verdict = check_match(query, described, pages[id(t)], t.specs, photo_check=relation)
-        t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m)
+        # Without a brand read off the object, a page can only be a
+        # look-alike of the same kind, whatever the photo check says.
+        t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m, photo_check=relation,
+                                 identified=bool(described.brand))
         t.maker = is_maker_page(described.brand, t.url)
+        # Data sanity, per page, so that a page with an impossible number
+        # (0.28 g for a mug) loses to a sane one instead of being chosen.
+        t.insane = ""
+        if t.mass is not None:
+            names = (*_material_names(described), *t.specs.materials)
+            _, flag = density_check(t.mass.mean, query.dimensions_m, names)
+            t.insane = flag or page_density_flag(t.specs, names)
 
     def photo_check_best(described, budget):
         """Check the best page against the photo; if the answer is not "same"
@@ -586,6 +710,12 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             trace.revision = revise(query, description, read_so_far)
         except VerifyError as e:
             trace.errors.append(f"second reading failed: {e}")
+        if trace.revision is not None and trace.revision.changed:
+            problem = revision_problem(description, trace.revision, read_so_far,
+                                       query.dimensions_m)
+            if problem:
+                trace.revision = dataclasses.replace(trace.revision, changed=False,
+                                                     rejected=problem)
         # One more search, at most: for the corrected name if the second
         # reading changed it; otherwise, if no page read so far gives a mass,
         # for the product's spec sheet.
@@ -629,13 +759,35 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     if trace.chosen is None:
         return finish(material_names=description.materials)
     chosen = trace.candidates[trace.chosen]
+
+    # Editions of one model (see EDITION_TOL): other exact pages on the chosen
+    # page's site with a different weight.
+    def editions():
+        host = urlparse(chosen.url).netloc.lower()
+        return [t for t in trace.candidates
+                if t is not chosen and t.mass is not None and t.verdict.level == "exact"
+                and urlparse(t.url).netloc.lower() == host
+                and abs(t.mass.mean - chosen.mass.mean) > EDITION_TOL * chosen.mass.mean]
+
     mass = chosen.mass
+    same_model = editions() if mass is not None and chosen.verdict.level == "exact" else []
+    if same_model:
+        values = [mass.mean] + [t.mass.mean for t in same_model]
+        middle, half_range = (max(values) + min(values)) / 2, (max(values) - min(values)) / 2
+        text = (f"{len(same_model)} other exact page(s) on the same site list this model at "
+                f"{', '.join(f'{t.mass.mean:.3g}' for t in same_model)} kg against "
+                f"{mass.mean:.3g} kg here (colours or editions); the midpoint is used & "
+                "half their range is added to the std")
+        trace.flags.append(text)
+        mass = dataclasses.replace(mass, mean=middle, std=math.hypot(mass.std, half_range),
+                                   note="; ".join(n for n in (mass.note, text) if n))
 
     # Other "exact" pages that disagree on mass: keep the chosen value, say
     # so, & widen the std until the furthest of them is within one std.
     if mass is not None and chosen.verdict.level == "exact":
         rivals = [t for t in trace.candidates
                   if t is not chosen and t.mass is not None and t.verdict.level == "exact"
+                  and not any(t is e for e in same_model)
                   and abs(t.mass.mean - mass.mean) > EXACT_DISAGREE_TOL * mass.mean]
         if rivals:
             who = "the maker's page" if chosen.maker else "the chosen page"
@@ -660,7 +812,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         names = (*contact, *page_materials, *others)
     else:
         names = (*contact, *others, *page_materials)
-    return finish(mass=mass, material_names=names)
+    return finish(mass=mass, material_names=names, specs=chosen.specs)
 
 
 # ---- printing & saving -------------------------------------------------------------------------
@@ -724,6 +876,8 @@ def format_trace(estimate, trace):
             out.append(f"      - {reason}")
         if t.mass is not None:
             out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg")
+        if t.insane:
+            out.append(f"    SANITY: {t.insane}")
 
     if trace.revision is not None:
         r = trace.revision
@@ -731,6 +885,9 @@ def format_trace(estimate, trace):
         if r.changed:
             out.append(f"corrected to: {r.brand or ''} {r.model_text or ''}".rstrip())
             out.append(f"new query:    {r.query}")
+        elif r.rejected:
+            out.append(f"it proposed: {r.brand or ''} {r.model_text or ''}".rstrip())
+            out.append(f"REFUSED:      {r.rejected}")
         else:
             out.append("nothing better than the first reading")
         out.append(f"reason:       {r.reason}")

@@ -9,7 +9,10 @@ project's shared record, an `ObjectEstimate` (see estimates/README.md): mass as
     -------   ----------------------    -----------------------------------------
     exact     item weight               mass = that weight, tight std, "exact_match"
     exact     shipping weight only      mass below that weight, wide std, noted
-    near      item weight               mass scaled to our size, wider std, "near_match"
+    near      item weight               mass scaled to our size if the sizes can be
+                                        trusted (see "Scaling" below), wider std,
+                                        "near_match"; NOT scaled when the photo check
+                                        confirmed the product
     near      shipping weight only      both adjustments, widest std
     none      anything                  no mass: the caller uses the learned estimator
     any       no weight on the page     no mass
@@ -29,6 +32,7 @@ import math
 
 from estimates.format import ObjectEstimate, ParamEstimate
 from physest.search.extract import UNLABELLED_NOTE
+from physest.search.match import DIM_CLOSE_TOL
 from physest.search.types import MatchVerdict, ProductSpecs
 
 # All stds are RELATIVE: a fraction of the estimated mass. An error in a listed
@@ -58,6 +62,34 @@ NEAR_REL_STD = 0.30
 # altogether. Wider again.
 NEAR_NO_DIMS_REL_STD = 0.50
 
+# ---- Scaling a near match's weight to our size ---------------------------------
+# A scaled weight is only as good as the two sizes it is computed from, & a
+# page's "size" is often not the item's: a package, an open length next to a
+# closed one, two numbers of three. One live run turned a correct 142 g into
+# 12 g this way. So scaling is done only when all of this holds:
+#
+# 1. The photo check did NOT confirm the page as this very product. If it
+#    did, the page's weight is the answer & a size difference is more likely
+#    bad page data than a real one, so the weight is used as listed.
+# 2. The two boxes have about the same shape. Sides are sorted & compared
+#    pairwise; sibling sizes of one product (a bottle 20% taller, a table a
+#    size up) change every side by a similar factor. If one side's factor is
+#    more than SHAPE_MISMATCH_MAX times another's, the listed size is not of
+#    a sibling of our object, whatever it is of.
+SHAPE_MISMATCH_MAX = 1.5
+# 3. The volume ratio is within these bounds. "Same density, different box"
+#    is a fair guess between neighbouring sizes. Past a factor of 2 either way
+#    it is not: walls, lids, handles & electronics don't grow with the box, &
+#    a page that far from our size is probably about something else.
+SCALE_MIN, SCALE_MAX = 0.5, 2.0
+# When one of these fails the weight is used unscaled with the wide
+# NEAR_NO_DIMS_REL_STD, & the note says why.
+#
+# A scaled weight also gets a wider std the further it was moved: this share
+# of the correction is counted as one more independent error. A weight scaled
+# by 1.1 gains 5%; one scaled by 2.0 gains 50%.
+SCALE_STD_SHARE = 0.5
+
 # Shipping weight only. The parcel weighs at least as much as the product, so
 # the listed number is an UPPER BOUND on the mass. A Gaussian can't express a
 # hard bound, so we centre the estimate below it: packaging is assumed to be
@@ -77,8 +109,32 @@ def _volume(dims):
     return dims[0] * dims[1] * dims[2]
 
 
-def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=None):
+def scale_factor(ours, listed):
+    """The volume ratio (ours / listed) for scaling a near match's weight, or
+    why it must not be used. Returns (ratio, "") or (None, reason). See the
+    "Scaling" constants above."""
+    sides = [a / b for a, b in zip(sorted(ours), sorted(listed))]
+    if max(sides) > SHAPE_MISMATCH_MAX * min(sides):
+        return None, (f"the page's listed size has a different shape from ours (side "
+                      f"ratios {min(sides):.2f} to {max(sides):.2f}), so it may be a "
+                      "package or an opened-out length")
+    ratio = _volume(ours) / _volume(listed)
+    if not SCALE_MIN <= ratio <= SCALE_MAX:
+        return None, (f"the volume ratio {ratio:.2f} is outside {SCALE_MIN} to {SCALE_MAX}, "
+                      "too far to scale a weight by")
+    return ratio, ""
+
+
+def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=None,
+                    photo_check=None, identified=True):
     """The mass estimate for one page, or None if the page supports none.
+
+    photo_check  the photo check's answer for this page ("same", "sibling",
+                 ...) or None if it was not run. "same" switches scaling off.
+    identified   False when no brand could be read off the object. A near
+                 match is then only a look-alike of the same kind: a photo
+                 check's "same" is not taken as confirmation, & the std is
+                 never below NEAR_NO_DIMS_REL_STD.
 
     Returns a ParamEstimate (mean & std in kg, source, reference, note). The
     reference is the page URL alone; `note` holds a plain-language remark
@@ -115,15 +171,34 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
             rel_stds.append(exact_std)
     else:
         source = "near_match"
-        if dimensions_m and specs.dimensions_m:
-            ratio = _volume(dimensions_m) / _volume(specs.dimensions_m)
-            mean *= ratio
-            rel_stds.append(NEAR_REL_STD)
-            notes.append(f"similar product; its weight scaled by the volume ratio {ratio:.2f} "
-                         "(ours / theirs)")
+        comparable = bool(dimensions_m and specs.dimensions_m)
+        if photo_check == "same" and identified:
+            # The photo check confirmed the product, so its weight is not
+            # scaled. The tighter near std only if the sizes also agree.
+            sizes_agree = (verdict.dimension_error is not None
+                           and verdict.dimension_error <= DIM_CLOSE_TOL)
+            rel_stds.append(NEAR_REL_STD if sizes_agree else NEAR_NO_DIMS_REL_STD)
+            notes.append("the photo check confirmed this product, so the page's weight is "
+                         "used as listed, not scaled"
+                         + ("" if sizes_agree or not comparable else
+                            "; the page's listed size does not fit ours, so the std is wide"))
+        elif comparable:
+            ratio, problem = scale_factor(dimensions_m, specs.dimensions_m)
+            if problem:
+                rel_stds.append(NEAR_NO_DIMS_REL_STD)
+                notes.append(f"similar product; weight used unscaled because {problem}")
+            else:
+                mean *= ratio
+                rel_stds.append(math.hypot(NEAR_REL_STD, SCALE_STD_SHARE * abs(ratio - 1)))
+                notes.append(f"similar product; its weight scaled by the volume ratio "
+                             f"{ratio:.2f} (ours / theirs)")
         else:
             rel_stds.append(NEAR_NO_DIMS_REL_STD)
             notes.append("similar product; sizes could not be compared, weight used unscaled")
+        if not identified and rel_stds[-1] < NEAR_NO_DIMS_REL_STD:
+            rel_stds[-1] = NEAR_NO_DIMS_REL_STD
+            notes.append("no brand could be read off the object, so this is a look-alike "
+                         "of the same kind, not a known sibling: wide std")
 
     std = mean * math.sqrt(sum(r * r for r in rel_stds))
 
