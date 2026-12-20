@@ -76,7 +76,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C3 | Payoff experiment, first slice (planning, no policy training; simulated "real"): mean error 1.3 cm with true parameters, 11.7 cm with the best estimate level, 22.2 cm at predictor level, 30.9 cm with defaults. Mass error hurts most; a centred-mass assumption alone costs about 10 cm | done (first slice) | coding agent 6 | [#28](https://github.com/calebwang26/robotics-env-calibration-layer/pull/28) |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
-| C6 | Link the whole pipeline: Part B's real estimates for real objects -> scene -> calibration by pushing (CMA-ES first; the trained editor slots in when its checkpoint is available) -> the C3 pushing task, against defaults, Part B alone & the truth | in progress | coding agent 12 | |
+| C6 | Whole pipeline linked & tested on 18 weighed YCB objects x 30 draws: Part B's real estimate -> scene -> calibration by pushing (CMA-ES) -> the pushing task. Mean miss, open-loop: truth 1.1 cm, defaults 43.7, Part B alone 18.8, defaults + 5 pushes 6.3, Part B + 5 pushes 5.4 (not pushing: 25.3). Part B helps a lot without calibration; with it the extra gain is small (0.9 cm [0.1, 1.7], touching 0 without the two markers). Only mass & size are measured; no simulator mismatch; Part B's search was tuned on these objects | done (first version) | coding agent 12 | [#52](https://github.com/calebwang26/robotics-env-calibration-layer/pull/52) |
 
 ## Setup & tooling
 
@@ -165,6 +165,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 
 - B28's more useful finding: text search alone had already read the right page for 5 of 10 unbranded objects, but only 2 gave a mass (one of them the weight of a pair, +94%). The matcher refuses right pages when there is no brand & no full size (Adafruit wheel: two pages say 11.7 g). Accepting right pages is the bigger loss, not finding them. `heldout4` is used up.
+
+- Linked pipeline (C6): (1) the CMA-ES fit ignores how confident the starting estimate is, so 2 pushes made good Part B masses worse (7% -> 21% median error); add the estimate's uncertainty to the fit. (2) C3's default is 0.65 kg whatever the size; add a size-based default as a fairer rival. (3) Rerun on objects Part B was not tuned on, with some simulator mismatch. (4) Part A's trained editor was trained on another scene, so it needs an adapter or retraining, not only its checkpoint.
 
 ## Waiting on the owner
 
