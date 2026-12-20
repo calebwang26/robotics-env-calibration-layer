@@ -500,22 +500,37 @@ def test_resolve_material_reads_through_extra_words():
     assert pipeline.resolve_material("unobtainium") is None
 
 
-def test_mass_too_heavy_for_the_material_is_flagged_and_downgraded(tmp_path, photo):
-    # 250 lb in a kettle-sized box is denser than solid stainless steel.
+def test_mass_denser_than_steel_is_blocked(tmp_path, photo):
+    # 250 lb in a kettle-sized box is denser than solid steel: not this object.
     page = MAKER_PAGE.replace("1.9 lb", "250 lb")
     answer = {**MAKER_ANSWER,
               "item_weights": [{"value": 250, "unit": "lb", "variant": "",
                                 "quote": "Item Weight\n250 lb"}]}
     est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
                         fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer})
+    assert "mass" not in est.params
+    assert any("BLOCKED" in f and "above solid" in f for f in trace.flags)
+    assert trace.candidates[0].mass is None
+
+
+def test_mass_too_heavy_for_the_material_is_flagged_and_downgraded(tmp_path, photo):
+    # 33 lb in a kettle-sized box (9 litres) is 1.8 times solid polypropylene:
+    # too heavy for an all-plastic kettle, but a size or a material may be the
+    # wrong number, so the mass is kept with a wide std & a flag.
+    page = MAKER_PAGE.replace("1.9 lb", "33 lb")
+    answer = {**MAKER_ANSWER, "materials": [],
+              "item_weights": [{"value": 33, "unit": "lb", "variant": "",
+                                "quote": "Item Weight\n33 lb"}]}
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
+                        fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer},
+                        description={**DESCRIPTION, "materials": ["polypropylene"]})
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(250 * LB)                 # reported as found ...
+    assert mass.mean == pytest.approx(33 * LB)                  # reported as found ...
     assert any("density check FAILED" in f and "above solid" in f for f in trace.flags)
     # ... but no longer as an exact match, & with a wide std.
     assert trace.candidates[trace.chosen].verdict.level == "exact"
     assert mass.source == "near_match" and "sanity check failed" in mass.note
     assert mass.std == pytest.approx(pipeline.SANITY_FAIL_REL_STD * mass.mean)
-    assert any("page data check FAILED" in f for f in trace.flags)   # the page's own numbers too
 
 
 def test_density_check_bounds():
@@ -523,7 +538,8 @@ def test_density_check_bounds():
     note, flag = pipeline.density_check(1.0, box, ["stainless steel"])
     assert "passed" in note and flag == ""                   # 1,000 kg/m^3: hollow steel
     note, flag = pipeline.density_check(12.0, box, ["stainless steel"])
-    assert note == "" and "above solid stainless_steel" in flag   # 12,000 > 8,000 x 1.2
+    assert note == "" and "above solid steel" in flag and "BLOCKED" in flag   # 12,000 > 8,050 x 1.2
+    assert "BLOCKED" in pipeline.density_check(12.0, box, ["unobtainium"])[1]  # any material
     note, flag = pipeline.density_check(0.05, box, ["stainless steel"])
     assert "under 1%" in flag                                # 50 kg/m^3: thinner than foil
     # A dense part is allowed if ANY named material is dense enough.
@@ -967,7 +983,7 @@ def test_quantities_are_read_the_same_however_they_are_written():
 def test_second_reading_may_not_drop_text_printed_on_the_object():
     d = described(model_text="KT-200 40 oz")
     r = Revision(changed=True, brand="Acme", model_text="KT-200 30 oz", query="Acme KT-200 30 oz")
-    assert "'40'" in pipeline.revision_problem(d, r, [page_row(OURS)], OURS)
+    assert "'40 oz'" in pipeline.revision_problem(d, r, [page_row(OURS)], OURS)
     keeps = Revision(changed=True, brand="Acme", model_text="Acme KT-200 kettle, 40 oz",
                      query="Acme KT-200 40 oz kettle")
     assert pipeline.revision_problem(d, keeps, [], OURS) == ""
@@ -1062,3 +1078,114 @@ def test_without_a_brand_a_near_match_is_a_lookalike_with_a_wide_std(tmp_path, p
     assert trace.candidates[0].photo_check.relation == "same"      # the fake says "same" ...
     assert mass.source == "near_match" and "look-alike" in mass.note
     assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_NO_DIMS_REL_STD)
+
+
+# ---------- packaged consumables: net weight, packs, no dimensions ----------
+GROCERY = {"category": "canned meat", "brand": "Brandt", "model_text": "Classic Luncheon NET WT 12 OZ (340g)",
+           "materials": ["steel"], "features": ["blue can"],
+           "search_queries": ["Brandt Classic Luncheon meat 12 oz can"], "confidence": 0.9}
+CAN = (0.10, 0.06, 0.08)
+NET_ANSWER = {**EMPTY_ANSWER, "net_content_weight": {
+    "value": 12, "unit": "OZ", "quote": "NET WT 12 OZ (340g)"}}
+
+
+def grocery_run(tmp_path, photo, title, page, answer, **kwargs):
+    url = "https://grocer.example/brandt-luncheon"
+    est, trace, _ = run(tmp_path, photo, results=[(url, title)], fetched=[(url, page)],
+                        answers={url: answer}, description=GROCERY, dims=CAN, **kwargs)
+    return est, trace
+
+
+def test_net_weight_gets_a_packaging_allowance_and_can_be_exact_without_dimensions(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat, NET WT 12 OZ (340g)"
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nCanned meat.", NET_ANSWER)
+    t = trace.candidates[0]
+    assert t.specs.net_weight.value == pytest.approx(12 * LB / 16) and t.specs.item_weight is None
+    assert t.verdict.level == "exact" and "lists no dimensions" in t.verdict.reasons[-1]
+    mass = est.params["mass"]
+    net = 12 * LB / 16
+    assert mass.mean == pytest.approx(net * (1 + to_estimate.PACKAGING_ALLOWANCE))
+    assert mass.std == pytest.approx(mass.mean * math.hypot(
+        to_estimate.EXACT_REL_STD, to_estimate.PACKAGING_REL_STD))
+    assert mass.source == "exact_match" and "net weight of the contents" in mass.note
+    assert "net weight of the contents" in trace.chosen_why
+
+
+def test_exact_without_dimensions_needs_the_photo_check_and_the_stated_size(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat, NET WT 12 OZ (340g)"
+    # The photo check does not say "same": near.
+    url = "https://grocer.example/brandt-luncheon"
+    est, trace = grocery_run(tmp_path, photo, title, title, NET_ANSWER,
+                             check=fake_check({url: "unclear"}))
+    assert trace.candidates[0].verdict.level == "near"
+    # Another size of the same product: near, whatever the photo check says.
+    big = "Brandt Classic Luncheon Meat, NET WT 25 OZ (708g)"
+    big_answer = {**EMPTY_ANSWER, "net_content_weight": {
+        "value": 25, "unit": "OZ", "quote": "NET WT 25 OZ (708g)"}}
+    est, trace = grocery_run(tmp_path / "b", photo, big, big, big_answer)
+    assert trace.candidates[0].verdict.level == "near"
+
+
+def test_a_pack_listing_is_divided_by_its_stated_count(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat 12 oz (Pack of 12)"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 9.6, "unit": "lb", "variant": "", "quote": "Item Weight: 9.6 lb"}]}
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nItem Weight: 9.6 lb", answer)
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(9.6 * LB / 12)
+    assert "divided by 12" in mass.note and "divided by 12" in trace.candidates[0].pack
+    assert mass.std / mass.mean > to_estimate.PACK_REL_STD
+
+
+def test_a_pack_listing_without_a_count_gives_no_mass(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat 12 oz, case pack"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 9.6, "unit": "lb", "variant": "", "quote": "Item Weight: 9.6 lb"}]}
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nItem Weight: 9.6 lb", answer)
+    assert "mass" not in est.params
+    assert any("count not stated" in n for n in trace.notes)
+
+
+def test_our_object_being_the_pack_is_not_divided(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat 12 oz (Pack of 12)"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 9.6, "unit": "lb", "variant": "", "quote": "Item Weight: 9.6 lb"}]}
+    url = "https://grocer.example/brandt-luncheon"
+    est, trace, _ = run(tmp_path, photo, results=[(url, title)],
+                        fetched=[(url, title + "\nItem Weight: 9.6 lb")], answers={url: answer},
+                        description={**GROCERY, "search_queries": ["Brandt Luncheon 12 pack case"]},
+                        dims=(0.4, 0.3, 0.1))
+    assert est.params["mass"].mean == pytest.approx(9.6 * LB)
+    assert trace.candidates[0].pack == ""
+
+
+def test_another_size_of_a_packaged_product_gives_no_mass(tmp_path, photo):
+    big = "Brandt Classic Luncheon Meat, NET WT 25 OZ (708g)"
+    big_answer = {**EMPTY_ANSWER, "net_content_weight": {
+        "value": 25, "unit": "OZ", "quote": "NET WT 25 OZ (708g)"}}
+    est, trace = grocery_run(tmp_path, photo, big, big, big_answer)
+    assert "mass" not in est.params
+    assert "another size" in trace.candidates[0].pack
+
+
+def test_a_box_denser_than_cardboard_is_fine_when_it_is_full_of_food(tmp_path, photo):
+    # 1 lb of sugar in a 0.48 litre box is denser than solid cardboard.
+    note, flag = pipeline.density_check(0.535, CAN, ["cardboard"], packaged=True)
+    assert note and not flag
+    assert "FAILED" in pipeline.density_check(0.535, CAN, ["cardboard"])[1]
+    # ... but nothing is denser than steel, & that holds with no material at all.
+    assert "BLOCKED" in pipeline.density_check(6.0, CAN, [], packaged=True)[1]
+    # A few times the described material is downgraded, not blocked.
+    flag = pipeline.density_check(1.3, CAN, ["rubber"])[1]
+    assert "FAILED" in flag and "BLOCKED" not in flag
+
+
+def test_a_mass_far_denser_than_the_material_is_blocked(tmp_path, photo):
+    # 6 lb "for" a small steel can: 5,700 kg/m^3 would pass, so use 30 lb.
+    title = "Brandt Classic Luncheon Meat 12 oz"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 30, "unit": "lb", "variant": "", "quote": "Item Weight: 30 lb"}]}
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nItem Weight: 30 lb", answer)
+    assert "mass" not in est.params
+    assert any("BLOCKED" in f for f in trace.flags)
+    assert "BLOCKED" in trace.candidates[0].insane

@@ -14,6 +14,10 @@ project's shared record, an `ObjectEstimate` (see estimates/README.md): mass as
                                         "near_match"; NOT scaled when the photo check
                                         confirmed the product
     near      shipping weight only      both adjustments, widest std
+    any       net weight only           contents + a packaging allowance, std widened
+              (a packaged consumable)   to cover the allowance
+    any       a listing for N units     the weight divided by N if N is stated outright,
+                                        no mass if it is not
     none      anything                  no mass: the caller uses the learned estimator
     any       no weight on the page     no mass
     any       several item weights,     midpoint of them, std widened by half
@@ -100,6 +104,23 @@ SCALE_STD_SHARE = 0.5
 SHIPPING_ITEM_FRACTION = 0.85
 SHIPPING_REL_STD_OF_PARCEL = 0.15
 
+# ---- Net weight: the contents of a packaged consumable -------------------------
+# A food or cleaner's page states the NET weight: what is inside. The object
+# on the table is contents + can, box or bottle. On three weighed YCB foods
+# the scale read 12 to 24% above the label's net weight (RESULTS.md, "B9,
+# part 2"). So: mass = net weight x (1 + 18%), the middle of that range, &
+# the allowance brings its own std of 15% of the mass. That is wider than the
+# 12-to-24% range itself on purpose, because three foods are thin evidence: a
+# film bag adds 2% (1 std below), a glass jar 50% (2 std above).
+PACKAGING_ALLOWANCE = 0.18
+PACKAGING_REL_STD = 0.15
+
+# ---- A listing for several units ---------------------------------------------------
+# "Pack of 12" markers: the listed weight is for 12. It is divided by the
+# count, & because the pack's own box & the rounding of a small per-unit
+# number are unknown, this much relative std is added.
+PACK_REL_STD = 0.15
+
 # No std is ever smaller than this. Listings round to 1 g at best, & a 5%
 # std on a 20 g object would claim 1 g precision that no page supports.
 MIN_MASS_STD_KG = 0.005
@@ -126,7 +147,7 @@ def scale_factor(ours, listed):
 
 
 def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=None,
-                    photo_check=None, identified=True):
+                    photo_check=None, identified=True, pack_count=1):
     """The mass estimate for one page, or None if the page supports none.
 
     photo_check  the photo check's answer for this page ("same", "sibling",
@@ -135,6 +156,10 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
                  match is then only a look-alike of the same kind: a photo
                  check's "same" is not taken as confirmation, & the std is
                  never below NEAR_NO_DIMS_REL_STD.
+    pack_count   how many units the listing is for (extract.pack_count): 1, a
+                 stated count (item & shipping weights are divided by it; a
+                 net weight is per unit already), or None when the listing is
+                 for several units but does not say how many: no mass.
 
     Returns a ParamEstimate (mean & std in kg, source, reference, note). The
     reference is the page URL alone; `note` holds a plain-language remark
@@ -143,16 +168,27 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
     """
     if verdict.level not in ("exact", "near"):
         return None
-    weight = specs.item_weight or specs.shipping_weight
+    if pack_count is None:
+        return None
+    weight = specs.item_weight or specs.net_weight or specs.shipping_weight
     if weight is None or weight.value <= 0:
         return None
+    net_only = specs.item_weight is None and specs.net_weight is not None
 
     mean, notes = weight.value, []
     # Relative-std contributions, combined at the end as independent errors
     # (root of the sum of squares), the usual rule for unrelated uncertainties.
     rel_stds = []
 
-    if specs.item_weight is None:
+    if net_only:
+        # Net weight only: the contents. Add the packaging (see the constants).
+        mean = weight.value * (1 + PACKAGING_ALLOWANCE)
+        rel_stds.append(PACKAGING_REL_STD)
+        notes.append(f"page gives only the net weight of the contents, {weight.value:.3g} kg; "
+                     f"{PACKAGING_ALLOWANCE:.0%} added for the packaging, which is a guess "
+                     "(12 to 24% on three weighed foods), so the std is wide")
+        exact_std = EXACT_REL_STD
+    elif specs.item_weight is None:
         # Shipping weight only: an upper bound (see the constants above).
         mean = weight.value * SHIPPING_ITEM_FRACTION
         rel_stds.append(SHIPPING_REL_STD_OF_PARCEL / SHIPPING_ITEM_FRACTION)
@@ -200,6 +236,12 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
             notes.append("no brand could be read off the object, so this is a look-alike "
                          "of the same kind, not a known sibling: wide std")
 
+    if pack_count > 1 and not net_only:
+        mean /= pack_count
+        rel_stds.append(PACK_REL_STD)
+        notes.append(f"the listing is for {pack_count} units, so its weight was divided by "
+                     f"{pack_count}")
+
     std = mean * math.sqrt(sum(r * r for r in rel_stds))
 
     # The page listed several item weights (sizes, or with & without a battery)
@@ -209,7 +251,7 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
     # like the mean was (a near match's volume ratio applies to it too).
     spread = specs.item_weight_spread
     if specs.item_weight is not None and spread:
-        scaled_spread = spread * (mean / weight.value)
+        scaled_spread = spread * (mean / weight.value)  # scaled & divided like the mean
         std = math.hypot(std, scaled_spread)
         notes.append(f"page lists several item weights; midpoint used & std widened by "
                      f"{scaled_spread:.3g} kg to cover them")

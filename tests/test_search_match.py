@@ -407,3 +407,52 @@ def test_photo_check_caps_exact_and_never_raises():
                              photo_check="same").level == "near"
     with pytest.raises(ValueError):
         match.check_match(QUERY, DESCRIPTION, PAGE, exact, photo_check="maybe")
+
+
+# ---------- stated sizes, product names & pack counts ----------
+def test_stated_size_match_compares_across_units():
+    assert match.stated_size_match("NET WT 12 OZ (340g)", "SPAM Classic, 340 g can")
+    assert match.stated_size_match("NET WT 1 LB", "Domino Sugar 16 oz Box")
+    assert not match.stated_size_match("NET WT 12 OZ", "SPAM Classic 7 oz")
+    assert not match.stated_size_match("12 FL OZ", "12 oz can")            # volume vs weight
+    assert not match.stated_size_match("Classic", "SPAM Classic 12 oz")    # nothing printed
+    assert match.quantities("10 3/4 OZ (305g)") == {"305 g"}               # not "4 oz"
+
+
+def test_name_words_in_title_is_conservative():
+    assert match.name_words_in_title("Baked Snack Crackers", "Cheez-It",
+                                     "Cheez-It Baked Snack Crackers Original 12.4 oz")
+    assert not match.name_words_in_title("Original", "Cheez-It", "Cheez-It Original")  # one word
+    assert not match.name_words_in_title("Tomato Soup Condensed", "Brandt", "Brandt Chicken Soup")
+
+
+def test_pack_count_reads_only_explicit_counts():
+    assert extract.pack_count("EXPO Dry Erase Markers, Chisel Tip, 12/Pack")[0] == 12
+    assert extract.pack_count("Master Lock Padlock, Set of 12")[0] == 12
+    assert extract.pack_count("Soft Scrub Cleanser 6 x 36 oz")[0] == 6
+    assert extract.pack_count("Markers, black, one dozen")[0] == 12
+    assert extract.pack_count("Mustard 20 oz", "sold by the case") == (None, "by the case")
+    for single in ("Cheez-It Crackers 12.4 oz Box", "Leather phone case", "Tea bags 100 ct",
+                   "Board 2 x 4 inch", "Markers 12-Count"):
+        assert extract.pack_count(single) == (1, "")
+
+
+def test_net_weight_only_mass_and_pack_division():
+    specs = ProductSpecs(url=PAGE.url, net_weight=SpecValue(0.340, "kg", "NET WT 12 OZ (340g)"))
+    exact = MatchVerdict(level="exact", score=0.85)
+    mass = to_estimate.mass_from_match(exact, specs)
+    assert mass.mean == pytest.approx(0.340 * 1.18) and "net weight" in mass.note
+    # A net weight is per unit already: a pack count does not divide it.
+    assert to_estimate.mass_from_match(exact, specs, pack_count=12).mean == mass.mean
+    assert to_estimate.mass_from_match(exact, specs, pack_count=None) is None
+    item = specs_with(item_kg=1.2)
+    assert to_estimate.mass_from_match(exact, item, pack_count=12).mean == pytest.approx(0.1)
+
+
+def test_stated_size_conflict_and_brand_plus_name_word():
+    assert match.stated_size_conflict("NET WT 10.5 OZ (297 g)", "30.5 oz Can - Case of 6")
+    assert not match.stated_size_conflict("NET WT 12 OZ (340g)", "340 g")
+    assert not match.stated_size_conflict("Classic", "12 oz")        # nothing printed on ours
+    assert not match.stated_size_conflict("12 FL OZ", "340 g")       # volume vs weight
+    assert match.name_word_in_title("Classic; Glorious", "Brandt", "Brandt Classic, 12 oz")
+    assert not match.name_word_in_title("Brandt", "Brandt", "Brandt Classic, 12 oz")

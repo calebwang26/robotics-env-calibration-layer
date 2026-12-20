@@ -12,6 +12,9 @@ Two product sets:
   dev      the 12 products of the first live run (tracker item B13). The
            chain's rules were changed after looking at these results, so a
            score on this set says little.
+  heldout3 10 packaged goods (9 foods & drinks, 1 battery), chosen before the
+           rules for net weight, pack listings & dimension-less "exact" were
+           run on any of them.
   heldout2 10 more branded products, chosen before the B19 rule changes were
            run on them (the 20 below had been looked at by then).
   heldout  20 products chosen & written down here BEFORE the hardened chain
@@ -318,6 +321,68 @@ HELDOUT2 = [
       must=[("feather m0",), ("basic", "proto")], tags=("siblings",)),
 ]
 
+# ---- third list: packaged goods (B19, the fixes from the YCB run) ----------------
+# Chosen 2026-12-19, before the net-weight, pack-count, sanity-block &
+# exact-without-dimensions rules were run on any of them. The earlier lists
+# hold no packaged consumables, & those rules are about exactly that.
+#
+# What "published weight" means here: for the foods, the label's net weight
+# plus the weight of each empty packaging part as weighed by Open Food Facts
+# contributors (the "packagings" entries of the product's record). So it is a
+# weighed number put online by volunteers, not a maker's figure, & that site
+# is blocked from the search for these products. No package sizes are
+# published, so the chain gets a photo (the front of the pack) & no size.
+_OFF = "https://images.openfoodfacts.org/images/products/"
+_OFF_BLOCK = ("openfoodfacts.org",)
+
+
+def _off(id, name, image, net_g, packaging_g, parts, must, **kw):
+    return P(id, name + " (no size given)", _OFF + image, None, (net_g + packaging_g) / 1000,
+             f"openfoodfacts.org record: net {net_g:g} g + packaging {packaging_g:g} g ({parts})",
+             must=must, block=_OFF_BLOCK, tags=("packaged",), **kw)
+
+
+HELDOUT3 = [
+    _off("barilla_spaghetti_500", "Barilla Spaghetti n.5, 500 g box",
+         "807/680/019/5057/front_en.3881.full.jpg", 500, 15.88, "cardboard box",
+         must=[("barilla",), ("spaghetti",)], must_not=("integral", "whole", "gluten")),
+    _off("nutella_1kg", "Nutella 1 kg glass jar",
+         "301/762/042/5035/front_en.583.full.jpg", 1000, 453.7,
+         "glass jar 443, lid 8, backing 2.2, seal 0.3, labels 0.2",
+         must=[("nutella",)], must_not=("biscuit", "b-ready", "go")),
+    _off("barilla_pesto_190", "Barilla Pesto alla Genovese, 190 g glass jar",
+         "807/680/951/3753/front_en.347.full.jpg", 190, 153.27,
+         "glass jar 142.56, metal lid 9.56, label 1.15",
+         must=[("barilla",), ("pesto",)], must_not=("rosso", "calabrese")),
+    _off("lindt_noir_100", "Lindt Excellence dark chocolate bar, 100 g",
+         "304/692/002/2651/front_en.159.full.jpg", 100, 11.6, "card sleeve 10.19, foil 1.41",
+         must=[("lindt",)]),
+    _off("mars_bar_51", "Mars bar, 51 g",
+         "500/015/940/7236/front_en.125.full.jpg", 51, 0.5, "wrapper",
+         must=[("mars",)], must_not=("ice", "protein", "drink")),
+    _off("quaker_cruesli_450", "Quaker Cruesli nut mix cereal, 450 g box",
+         "316/893/001/0265/front_en.297.full.jpg", 450, 58.9, "card box 52, inner bag 6.9",
+         must=[("cruesli", "cruesly")]),
+    _off("lu_prince_300", "LU Prince chocolate biscuits, 300 g",
+         "762/221/044/9283/front_en.605.full.jpg", 300, 6.89, "film 3.35, card sleeve 3.54",
+         must=[("prince",)]),
+    _off("alesto_almonds_200", "Alesto shelled almonds, 200 g bag",
+         "000/002/072/4696/front_en.384.full.jpg", 200, 6.69, "plastic bag",
+         must=[("alesto",), ("amande", "almond", "mandel")]),
+    # A drink: pages give a volume, not a net weight. 1 l of water is taken as 1,000 g.
+    _off("san_pellegrino_1l", "S.Pellegrino sparkling water, 1 l PET bottle",
+         "800/227/001/4901/front_en.304.full.jpg", 1000, 38.58,
+         "PET bottle 34.33, cap 2.35, label 1.9; 1 l of water taken as 1,000 g",
+         must=[("pellegrino",)], must_not=("glass", "verre", "vetro", "aranciata", "limonata")),
+    # Not a consumable, but almost always sold in packs: the pack-count rule's case.
+    P("energizer_9v", "Energizer Max 9V alkaline battery",
+      "https://upload.wikimedia.org/wikipedia/commons/2/28/Energizer_9v_PP3_Alkaline_battery.jpg",
+      (48.5 * MM, 26.5 * MM, 17.5 * MM), 0.045,
+      "data.energizer.com/pdfs/522.pdf: 'Typical Weight: 45 grams'",
+      must=[("energizer",), ("9v", "9 v", "9-volt", "9 volt", "522")],
+      must_not=("lithium", "recharge"), tags=("packs",)),
+]
+
 # The dev set in the same form. `must` is the product's plain name; nothing is blocked.
 _DEV_MUST = {
     "stanley_bottle": [("stanley",), ("1.5", "1-5", "1.4 l", "1.4l")],
@@ -335,7 +400,7 @@ _DEV_MUST_NOT = {"msr_pocketrocket2": ("deluxe",), "raspberry_pi_3b": ("b+", "pl
 DEV = [P(pid, name, photo, dims, kg, where, must=_DEV_MUST[pid],
          must_not=_DEV_MUST_NOT.get(pid, ()))
        for pid, name, photo, dims, kg, where in DEV]
-SETS = {"dev": DEV, "heldout": HELDOUT, "heldout2": HELDOUT2}
+SETS = {"dev": DEV, "heldout": HELDOUT, "heldout2": HELDOUT2, "heldout3": HELDOUT3}
 
 
 def same_product(product, title, url):
