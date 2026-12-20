@@ -1,0 +1,244 @@
+"""Step B4, the match checker: is this product page our object?
+
+Search (step B3) returns candidate pages. Before any spec from a page is
+trusted, this step decides how the page relates to the object we scanned:
+
+    "exact"  the same product           -> its listed weight is our weight
+    "near"   a similar product          -> its weight is a useful reference
+    "none"   not usefully related       -> ignore the page
+
+The decision uses deterministic evidence only (no model call), gathered first
+& combined second, so every verdict can be explained line by line:
+
+    dimensions   our measured size vs the page's listed size. The strongest
+                 check: three independent numbers have to line up.
+    model text   a model number printed on the object, found on the page
+    brand        the brand seen on the object, found on the page
+    category     the kind of thing ("office chair"), found on the page
+    image        OPTIONAL photo-similarity score supplied by the caller. No
+                 image model is wired in yet; the argument is the hook.
+
+Thresholds are named constants below, each with the reasoning behind it. They
+are first guesses, to be tuned once there is a labelled set of matches.
+"""
+
+import re
+
+from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
+                                  ObjectQuery, ProductSpecs)
+
+# ---- thresholds -------------------------------------------------------------------
+# Dimension error is relative: |listed - ours| / ours, worst of the three sides.
+#
+# "Agree" means "could be the same object". Two honest sources of mismatch
+# remain even then: listings round (to 0.5 in, or to 1 cm: up to 5% on a 10 cm
+# side), & a size measured from a 3D scan is off by a few millimeters. 5% is
+# about the sum of the two for a hand-sized object.
+DIM_AGREE_TOL = 0.05
+# "Close" means "same kind of product, similar size": the next size up of the
+# same bottle, or a competitor's version. At 20% per side the volume (& so
+# roughly the mass) can differ by up to 1.7x, which is about the limit of a
+# reference point being useful; beyond it the page describes a different-sized
+# thing.
+DIM_CLOSE_TOL = 0.20
+# A difference this small in absolute terms never counts against a side. Without
+# it thin objects fail unfairly: 2 mm on a 1 cm-thick phone is "20% off" but is
+# just scan & rounding noise. 3 mm is roughly the scan accuracy we expect.
+DIM_ABS_SLACK_M = 0.003
+
+# Printed text counts as a model number only if it is at least this long &
+# contains a digit ("KSM150", "TG-6"). Shorter or all-letter text ("PRO",
+# "MAX") is on thousands of unrelated pages, so finding it proves nothing.
+MODEL_TEXT_MIN_CHARS = 4
+
+# Image-similarity hook (0 to 1, higher = more alike). PLACEHOLDER values: no
+# image model has been chosen, & these numbers mean nothing until one is, at
+# which point they must be set from that model's score distribution.
+IMAGE_SAME_MIN = 0.90       # at or above: counts as identity evidence, like a brand match
+IMAGE_DIFFERENT_MAX = 0.50  # at or below: counts against an "exact" verdict
+
+# Scores are a ranking aid for choosing among several candidates, NOT
+# probabilities: nothing has been calibrated.
+_SCORE = {"exact": 0.85, "near": 0.50, "none": 0.10}
+_SCORE_BONUS = 0.10  # exact with both model & brand; near with a strong signal
+
+
+# ---- evidence ---------------------------------------------------------------------
+def dimension_error(ours, listed):
+    """Relative size mismatch between two (x, y, z) sizes in meters.
+
+    Both triples are sorted first, so axis order doesn't matter: our scan might
+    call the long side "x" while the listing gives height first. Returns the
+    worst side's |listed - ours| / ours: 0.0 is a perfect match, 0.10 means one
+    side is 10% off. This is the number stored in MatchVerdict.dimension_error.
+    """
+    return max(abs(b - a) / a for a, b in zip(sorted(ours), sorted(listed)))
+
+
+def _dimension_level(ours, listed):
+    """'agree', 'close' or 'disagree', applying the absolute slack per side."""
+    worst = 0.0
+    for a, b in zip(sorted(ours), sorted(listed)):
+        diff = abs(b - a)
+        if diff > DIM_ABS_SLACK_M:
+            worst = max(worst, diff / a)
+    if worst <= DIM_AGREE_TOL:
+        return "agree"
+    return "close" if worst <= DIM_CLOSE_TOL else "disagree"
+
+
+def _squash(text):
+    """Lowercase & drop everything but letters & digits, so "TG-6", "tg 6" &
+    "TG6" all compare equal."""
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def _words(text):
+    return re.findall(r"[a-z0-9]+", (text or "").lower())
+
+
+def _candidate_text(candidate):
+    # The URL is included because its last part often spells out the brand &
+    # model ("/products/acme-tg-6-bottle"), which helps when the page text
+    # was never fetched & only the title & snippet are available.
+    return " ".join([candidate.title, candidate.snippet, candidate.page_text, candidate.url])
+
+
+def model_text_found(model_text, text):
+    """True / False if the object's model number is / isn't in the page text;
+    None if there is no usable model number (see MODEL_TEXT_MIN_CHARS)."""
+    model = _squash(model_text)
+    if len(model) < MODEL_TEXT_MIN_CHARS or not any(c.isdigit() for c in model):
+        return None
+    return model in _squash(text)
+
+
+def brand_found(brand, text):
+    """True / False if the brand is / isn't named on the page; None if the
+    describer saw no brand. All of the brand's words must appear, in order."""
+    brand_words = _words(brand)
+    if not brand_words:
+        return None
+    return " ".join(brand_words) in " ".join(_words(text))
+
+
+def category_found(category, text):
+    """True if every word of the category ("office chair") is on the page,
+    allowing a plural "s"; None if there is no category to look for."""
+    wanted = [w for w in _words(category) if len(w) >= 3]
+    if not wanted:
+        return None
+    have = set(_words(text))
+    return all(w in have or w + "s" in have or w.rstrip("s") in have for w in wanted)
+
+
+# ---- the verdict ------------------------------------------------------------------
+def check_match(query: ObjectQuery, description: ObjectDescription, candidate: Candidate,
+                specs: ProductSpecs, image_similarity: float | None = None) -> MatchVerdict:
+    """Decide whether a candidate page is our object: exact, near or none.
+
+    query             our object: its measured dimensions, if known
+    description       what the vision model said it is (brand, model text, category)
+    candidate         the page found by search
+    specs             what step B5 extracted from that page (its listed dimensions)
+    image_similarity  optional 0-to-1 photo similarity from a future image model.
+                      Leave as None (the default) & it plays no part.
+
+    What "exact" PROMISES: the page's listed dimensions agree with our measured
+    ones on all three sides (within DIM_AGREE_TOL, in any axis order), AND the
+    page names the brand or the model number seen on the object (or the image
+    hook reports the same product). Size & identity both have to line up.
+
+    What "exact" does NOT promise:
+    - That it is the same variant. Colours share a size; so can a steel & an
+      aluminium version, which differ in weight.
+    - That the page's weight is right, or is an item weight rather than a
+      shipping weight. That is step B5's job & is checked there.
+    - That the listed dimensions are the product's own. If the page gave
+      package dimensions & B5 let them through, agreement here is an accident.
+    - Anything when our own dimensions are missing: without a size to compare,
+      the best possible verdict is "near", however well the text matches.
+    - Any probability. `score` only ranks candidates against each other.
+
+    "near" means the page is a usable reference for a similar product: same
+    model in another size, same size from another brand, or same kind of thing
+    at a comparable size. "none" means there is no evidence it is related, or
+    the size contradicts it with nothing to explain why.
+
+    Every verdict carries `reasons`: one short line per piece of evidence, then
+    the rule that decided the level.
+    """
+    text = _candidate_text(candidate)
+    reasons = []
+
+    # 1. Dimensions.
+    dim_err, dim = None, "unknown"
+    if query.dimensions_m and specs.dimensions_m:
+        dim_err = dimension_error(query.dimensions_m, specs.dimensions_m)
+        dim = _dimension_level(query.dimensions_m, specs.dimensions_m)
+        ours = " x ".join(f"{d * 100:.1f}" for d in sorted(query.dimensions_m))
+        theirs = " x ".join(f"{d * 100:.1f}" for d in sorted(specs.dimensions_m))
+        reasons.append(f"dimensions {dim}: ours {ours} cm vs listed {theirs} cm "
+                       f"(worst side {dim_err:.0%} off)")
+    else:
+        missing = "ours" if not query.dimensions_m else "the listing's"
+        reasons.append(f"dimensions not compared: {missing} are missing")
+
+    # 2. Text.
+    model = model_text_found(description.model_text, text)
+    brand = brand_found(description.brand, text)
+    category = category_found(description.category, text)
+    if model is not None:
+        reasons.append(f"model text '{description.model_text}' "
+                       f"{'found' if model else 'NOT found'} on the page")
+    if brand is not None:
+        reasons.append(f"brand '{description.brand}' "
+                       f"{'found' if brand else 'NOT found'} on the page")
+    if category is not None:
+        reasons.append(f"category '{description.category}' "
+                       f"{'found' if category else 'NOT found'} on the page")
+
+    # 3. Optional image evidence.
+    image_same = image_different = False
+    if image_similarity is not None:
+        image_same = image_similarity >= IMAGE_SAME_MIN
+        image_different = image_similarity <= IMAGE_DIFFERENT_MAX
+        verdict_word = "same" if image_same else "different" if image_different else "inconclusive"
+        reasons.append(f"image similarity {image_similarity:.2f}: {verdict_word}")
+
+    # 4. Combine. `identity` = something says it is this very product;
+    #    `same_kind` = something says it is at least this sort of product.
+    identity = bool(model) or bool(brand) or image_same
+    same_kind = identity or bool(category)
+
+    if dim == "agree":
+        if identity and not image_different:
+            level, why = "exact", "size agrees on all three sides & the page names this product"
+        elif identity:
+            level, why = "near", "size & text agree but the photos look different"
+        else:
+            level, why = "near", "size agrees but nothing on the page identifies this product"
+    elif dim == "close":
+        if same_kind:
+            level, why = "near", "similar size & the same kind of product"
+        else:
+            level, why = "none", "similar size only; nothing says it is the same kind of product"
+    elif dim == "disagree":
+        if model:
+            level, why = "near", "model number matches but the size does not: likely another size or variant"
+        else:
+            level, why = "none", "size contradicts the listing & no model number ties them together"
+    else:  # no dimensions to compare
+        if model or (brand and category) or image_same:
+            level, why = "near", "text matches, but with no size check it cannot be called exact"
+        else:
+            level, why = "none", "too little evidence: no size check & no model or brand-plus-category match"
+    reasons.append(f"verdict {level}: {why}")
+
+    score = _SCORE[level]
+    if level == "exact" and model and brand:
+        score += _SCORE_BONUS
+    elif level == "near" and (dim == "agree" or model):
+        score += _SCORE_BONUS
+    return MatchVerdict(level=level, score=round(score, 2), dimension_error=dim_err,
+                        reasons=tuple(reasons))

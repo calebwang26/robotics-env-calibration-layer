@@ -1,0 +1,150 @@
+"""Step B6, search half: turn a match verdict & page specs into a mass estimate.
+
+The match checker (B4) says how a product page relates to our object; the spec
+extractor (B5) says what the page lists. This file combines the two into the
+project's shared record, an `ObjectEstimate` (see estimates/README.md): mass as
+"best guess +- one standard deviation", with where it came from.
+
+    verdict   what the page gave        result
+    -------   ----------------------    -----------------------------------------
+    exact     item weight               mass = that weight, tight std, "exact_match"
+    exact     shipping weight only      mass below that weight, wide std, noted
+    near      item weight               mass scaled to our size, wider std, "near_match"
+    near      shipping weight only      both adjustments, widest std
+    none      anything                  no mass: the caller uses the learned estimator
+    any       no weight on the page     no mass
+
+Only mass is written here. Friction & center of mass come from the material
+tables & defaults in the other half of B6.
+
+EVERY STD BELOW IS A FIRST GUESS. None has been measured against data yet. The
+plan is to calibrate them in the evaluation step (B9): collect (estimate, true
+mass) pairs per row of the table above & set each std to the spread actually
+observed. Until then, treat them as "the right order of magnitude".
+"""
+
+import math
+
+from estimates.format import ObjectEstimate, ParamEstimate
+from physest.search.extract import UNLABELLED_NOTE
+from physest.search.types import MatchVerdict, ProductSpecs
+
+# All stds are RELATIVE: a fraction of the estimated mass. An error in a listed
+# weight scales with the weight (rounding to 2 digits, a missing lid), so a
+# fixed number of grams would be too loose for a mug & too tight for a chair.
+
+# Exact match, page states an item weight. What is still uncertain: listings
+# round (to 0.1 lb or 1 oz); the stated weight may or may not include a lid,
+# batteries or accessories; seller-entered weights are noisy (TRACKER.md notes
+# 1.0 lb is the most common value in ABO); & units vary slightly in
+# manufacture. 5% is a guess at the sum for a correctly matched product.
+EXACT_REL_STD = 0.05
+
+# Exact match, but the page says only "weight" without saying item or shipping.
+# It is probably the item weight, but if it is a boxed weight the true mass is
+# lower by the packaging share (see below), so the std is doubled.
+EXACT_UNLABELLED_REL_STD = 0.10
+
+# Near match: a similar product, not ours. Its weight is first scaled by the
+# ratio of bounding-box volumes (ours / theirs), which assumes both fill their
+# boxes with the same average density. That assumption is the main error:
+# products of one kind differ in wall thickness & material. 30% is a guess at
+# that spread within a product category.
+NEAR_REL_STD = 0.30
+# Near match where the sizes can't be compared (ours or the listing's is
+# missing), so no scaling is possible & the reference may be a different size
+# altogether. Wider again.
+NEAR_NO_DIMS_REL_STD = 0.50
+
+# Shipping weight only. The parcel weighs at least as much as the product, so
+# the listed number is an UPPER BOUND on the mass. A Gaussian can't express a
+# hard bound, so we centre the estimate below it: packaging is assumed to be
+# 15% of the parcel (light for dense goods, far more for fragile ones in foam),
+# & the std is also 15% of the parcel weight. That puts the listed shipping
+# weight exactly one std above the mean: about 84% of the probability sits
+# below the bound, & masses down to 55% of the parcel weight are within 2 std.
+SHIPPING_ITEM_FRACTION = 0.85
+SHIPPING_REL_STD_OF_PARCEL = 0.15
+
+# No std is ever smaller than this. Listings round to 1 g at best, & a 5%
+# std on a 20 g object would claim 1 g precision that no page supports.
+MIN_MASS_STD_KG = 0.005
+
+
+def _volume(dims):
+    return dims[0] * dims[1] * dims[2]
+
+
+def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=None):
+    """The mass estimate for one page, or None if the page supports none.
+
+    Returns a ParamEstimate (mean & std in kg, source, reference). The
+    reference is the page URL, followed by " | " & a plain-language note
+    whenever the number is anything other than a straight item weight, so a
+    reader of the saved file can see what was done to it.
+    """
+    if verdict.level not in ("exact", "near"):
+        return None
+    weight = specs.item_weight or specs.shipping_weight
+    if weight is None or weight.value <= 0:
+        return None
+
+    mean, notes = weight.value, []
+    # Relative-std contributions, combined at the end as independent errors
+    # (root of the sum of squares), the usual rule for unrelated uncertainties.
+    rel_stds = []
+
+    if specs.item_weight is None:
+        # Shipping weight only: an upper bound (see the constants above).
+        mean = weight.value * SHIPPING_ITEM_FRACTION
+        rel_stds.append(SHIPPING_REL_STD_OF_PARCEL / SHIPPING_ITEM_FRACTION)
+        notes.append(f"page lists only a shipping weight of {weight.value:.3g} kg, which is an "
+                     f"upper bound; item assumed to be {SHIPPING_ITEM_FRACTION:.0%} of it")
+        exact_std = None
+    elif UNLABELLED_NOTE in weight.note:
+        exact_std = EXACT_UNLABELLED_REL_STD
+        notes.append("page says only 'weight', taken as the item weight")
+    else:
+        exact_std = EXACT_REL_STD
+
+    if verdict.level == "exact":
+        source = "exact_match"
+        if exact_std is not None:
+            rel_stds.append(exact_std)
+    else:
+        source = "near_match"
+        if dimensions_m and specs.dimensions_m:
+            ratio = _volume(dimensions_m) / _volume(specs.dimensions_m)
+            mean *= ratio
+            rel_stds.append(NEAR_REL_STD)
+            notes.append(f"similar product; its weight scaled by the volume ratio {ratio:.2f} "
+                         "(ours / theirs)")
+        else:
+            rel_stds.append(NEAR_NO_DIMS_REL_STD)
+            notes.append("similar product; sizes could not be compared, weight used unscaled")
+
+    std = max(mean * math.sqrt(sum(r * r for r in rel_stds)), MIN_MASS_STD_KG)
+    reference = specs.url + (" | " + "; ".join(notes) if notes else "")
+    return ParamEstimate(mean=mean, std=std, units="kg", source=source, reference=reference)
+
+
+def to_estimate(object_id: str, verdict: MatchVerdict, specs: ProductSpecs,
+                dimensions_m=None, label: str = "") -> ObjectEstimate:
+    """Build the shared-format record for one object from one candidate page.
+
+    object_id     the object's id (ObjectQuery.id)
+    verdict       step B4's output for this page
+    specs         step B5's output for this page
+    dimensions_m  OUR measured size (x, y, z) in meters, if known. Stored on
+                  the record & used to scale a near match's weight.
+    label         free-text description for humans
+
+    The result always validates against the shared format. `params` holds
+    "mass" when the page supports an estimate & is EMPTY otherwise (verdict
+    "none", or no weight on the page): an empty `params` is the signal for the
+    caller to fall back to the learned estimator (B7). Check with
+    `"mass" in estimate.params`.
+    """
+    mass = mass_from_match(verdict, specs, dimensions_m)
+    return ObjectEstimate(id=object_id, label=label, dimensions_m=dimensions_m,
+                          params={"mass": mass} if mass is not None else {})
