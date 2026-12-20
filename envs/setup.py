@@ -52,6 +52,7 @@ PART_B = {
     # Physics 101, photo + size, ALDE 1.37, 1.6x too light on average).
     "catalog_b16": (PartBGuess(0.0, 0.63, -0.71, 0.36, 0.49),),
     "everyday_b17": (PartBGuess(-0.49, 1.64, -0.71, 0.36, 0.49),),
+    "mixed_b17": (PartBGuess(0.0, 0.63, -0.71, 0.36, 0.49), PartBGuess(-0.49, 1.64, -0.71, 0.36, 0.49)),
 }
 
 
@@ -210,6 +211,7 @@ WIDE = Setup(mass_low=0.05, mass_high=10.0, log_sampling=True, log_mass=True,
 WIDE_FRICTION = Setup(mass_low=0.05, mass_high=10.0, log_sampling=True, log_mass=True,
                       guess_std=0.5, scale_pushes=True, friction_low=0.1, friction_high=1.2,
                       log_friction=True, friction_guess_std=0.5)
-PART_B_GUESSES = replace(WIDE_FRICTION, guess_std=None, friction_guess_std=None, part_b="mixed")
+# Part B's errors as of B16 & B17 part 2. Change part_b when they are re-measured.
+PART_B_GUESSES = replace(WIDE_FRICTION, guess_std=None, friction_guess_std=None, part_b="mixed_b17")
 PRESETS = {"narrow": NARROW, "wide": WIDE, "wide_friction": WIDE_FRICTION,
            "part_b": PART_B_GUESSES}

@@ -106,7 +106,9 @@ def test_part_b_guesses_match_the_measured_errors(kind, bias, std):
 
 def test_part_b_mix_contains_both_kinds():
     from envs.setup import PART_B_GUESSES
-    rng = np.random.default_rng(2)
-    err = np.array([np.log(n[MASS] / r[MASS]) for n, r, _, _ in
-                    (PART_B_GUESSES.sample_pair(rng) for _ in range(6000)) if 0.3 < r[MASS] < 1.0])
-    assert 0.25 < err.mean() < 0.65  # halfway between the two kinds' biases
+    from dataclasses import replace
+    for mix, lo, hi in (("mixed", 0.25, 0.65), ("mixed_b17", -0.45, -0.05)):
+        setup, rng = replace(PART_B_GUESSES, part_b=mix), np.random.default_rng(2)
+        err = np.array([np.log(n[MASS] / r[MASS]) for n, r, _, _ in
+                        (setup.sample_pair(rng) for _ in range(6000)) if 0.3 < r[MASS] < 1.0])
+        assert lo < err.mean() < hi  # halfway between the two kinds' biases

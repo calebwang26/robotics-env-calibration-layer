@@ -216,7 +216,7 @@ All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES 
 
 ## Calibrating from Part B's real guesses (2026-12-19)
 
-**Training on Part B's measured errors makes the editor safe to use with its real guesses.** With guesses as poor as Part B's for everyday objects, the editor trained on a mix of catalog & everyday errors keeps the worst tenth of mass errors under 20%, against 49% for the editor trained on kind guesses, & its uncertainty becomes honest again. It loses nothing on catalog guesses. Friction stays the weak parameter, at about 12%, because Part B's friction guesses carry almost no information.
+**Training on Part B's measured errors makes the editor safe to use with its real guesses.** Retrained on Part B's newest errors (end of this section), it gets mass to a median of 5 to 6% & keeps the worst tenth under 22%. With guesses as poor as Part B's for everyday objects, the editor trained on a mix of catalog & everyday errors keeps the worst tenth of mass errors under 20%, against 49% for the editor trained on kind guesses, & its uncertainty becomes honest again. It loses nothing on catalog guesses. Friction stays the weak parameter, at about 12%, because Part B's friction guesses carry almost no information.
 
 ### Where the guess errors come from
 
@@ -286,7 +286,27 @@ The saved editors, scored with these profiles (no retraining; `--no-train --test
 | | **editor, mixed** | 6.8 | **27** | 12.0 | 7.9 | 2.9 | 57% / 60% |
 | | CMA-ES, 60 objects | 7.2 | 56 | 8.2 | 8.4 | 2.1 | |
 
-The mixed editor is still the best of the three on everyday objects, but by less, & no editor is honest about its uncertainty there. None was trained on guesses that are too light, which also make pushes too weak (CMA-ES suffers from that too: its worst tenth is above 56%). Retraining the mixed editor on the B17 profile is the obvious next run.
+The mixed editor is still the best of the three on everyday objects, but by less, & no editor is honest about its uncertainty there. None was trained on guesses that are too light, which also make pushes too weak (CMA-ES suffers from that too: its worst tenth is above 56%).
+
+### Retrained on the newest errors
+
+A fourth editor, trained the same way on a 50/50 mix of the two newest profiles (`mixed_b17`, now what `--setup part_b` means). One seed, 649 s to generate & train.
+
+| tested with | editor | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | **mixed, newest errors** | 4.7 | 15 | 8.2 | 6.0 | 2.0 | 61% / 65% |
+| everyday, after B17 | mixed | 6.8 | 27 | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | **mixed, newest errors** | **6.2** | **22** | **10.5** | 7.4 | 2.4 | 61% / 62% |
+| catalog (B15) | mixed | 5.1 | 17 | 9.9 | 6.0 | 2.2 | 62% / 62% |
+| | mixed, newest errors | 4.8 | 15 | 8.4 | 6.1 | 2.0 | 60% / 65% |
+| everyday (B15) | mixed | 5.9 | 20 | 12.4 | 6.6 | 2.6 | 61% / 63% |
+| | mixed, newest errors | 6.6 | 21 | 11.8 | 7.3 | 2.8 | 60% / 64% |
+
+- **Best of the four on Part B's current guesses**, in every column but one (com, 0.1 behind on catalog guesses), & honest about its uncertainty (61% to 65%).
+- **It gives up little on the older profiles**: on B15's everyday guesses it is 0.7 points behind the editor trained for them.
+- **Friction improved most** (12.0% to 10.5% on everyday objects), probably because the revised table's guesses carry a little more information & the editor now knows how much.
+- CMA-ES still has the better friction (5 to 8%) & a much worse worst tenth on mass (30 to 56%).
 
 ### Limits
 
@@ -297,7 +317,7 @@ The mixed editor is still the best of the three on everyday objects, but by less
 
 ### What this suggests next
 
-1. Retrain the mixed editor with the B16 & B17 profiles (about 8 minutes), then use `--setup part_b` for anything fed by Part B.
+1. Use `--setup part_b` (the editor trained on the newest errors) for anything fed by Part B.
 2. Cap push force, or start each object with a gentle probing push & size later pushes to what it shows (A8).
 3. Rerun this whenever Part B's measured errors change.
 

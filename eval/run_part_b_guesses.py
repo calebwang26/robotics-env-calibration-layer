@@ -8,6 +8,7 @@ Editors, all 100k pairs & 30 epochs:
     assumed   trained on the kind guesses (the wide_friction setup)
     catalog   trained on Part B's errors for unfamiliar catalog products
     mixed     trained half on those, half on its errors for everyday objects
+    mixed_b17 the same, with the errors measured after B16 & B17 part 2
 Each is tested on the same real objects under all three kinds of guess (see
 PART_B in envs/setup.py for where the numbers come from).
 
@@ -37,7 +38,8 @@ from eval.run_wide_mass import MIN_MASS
 
 CATALOG = replace(PART_B_GUESSES, part_b="catalog")
 EVERYDAY = replace(PART_B_GUESSES, part_b="everyday")
-TRAIN = {"assumed": WIDE_FRICTION, "catalog": CATALOG, "mixed": PART_B_GUESSES}
+TRAIN = {"assumed": WIDE_FRICTION, "catalog": CATALOG,
+         "mixed": replace(PART_B_GUESSES, part_b="mixed"), "mixed_b17": PART_B_GUESSES}
 TEST = {"assumed": WIDE_FRICTION, "catalog": CATALOG, "everyday": EVERYDAY,
         # Part B's errors after B16 & B17 part 2, which landed while this ran.
         "catalog_b16": replace(PART_B_GUESSES, part_b="catalog_b16"),
