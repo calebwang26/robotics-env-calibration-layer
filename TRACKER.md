@@ -23,9 +23,9 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | A2 | Data generator | done | master agent | [#1](https://github.com/calebwang26/robotics-env-calibration-layer/pull/1) |
 | A3 | Editor model & training loop (code only; not yet fully trained) | done | master agent | [#1](https://github.com/calebwang26/robotics-env-calibration-layer/pull/1) |
 | A4 | Baselines & scoreboard | done | master agent | [#1](https://github.com/calebwang26/robotics-env-calibration-layer/pull/1) |
-| A5 | First real training run, results in `RESULTS.md` | todo | Titanicspike |  |
+| A5 | First real training run, results in `RESULTS.md`: editor 13.9% mean parameter error vs 25.2% for the mean prior; CMA-ES 7.5% on 30 envs | done | Titanicspike | [#4](https://github.com/calebwang26/robotics-env-calibration-layer/pull/4) |
 | A6 | More shapes & held-out shape test | todo | Titanicspike |  |
-| A7 | GPU data generation (MuJoCo Warp), 100k+ pairs | todo | Titanicspike |  |
+| A7 | GPU data generation (MuJoCo Warp). Not needed for this scene: 20k pairs take 15 s on CPU | not planned | Titanicspike | |
 | A8 | Active probing | todo | Titanicspike |  |
 | A9 | Differentiable scene (MJX) | todo | Titanicspike |  |
 | A10 | Gradient refinement | todo | Titanicspike |  |
@@ -35,13 +35,13 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| B1 | Data: train the predictor on ABO (direct download), holding out the ABO-500 test objects. No hand-weighed objects (owner's decision); testing uses public datasets only | in progress | calebwang26 (with coding agent) | |
+| B1 | Data: ABO listings loader. 31,493 usable training products (weight & all three dimensions), ABO-500 benchmark objects excluded. No hand-weighed objects (owner's decision) | done | coding agent | [#5](https://github.com/calebwang26/robotics-env-calibration-layer/pull/5) |
 | B2 | Object describer | todo | calebwang26 (with coding agent) | |
 | B3 | Search with cache | todo | calebwang26 (with coding agent) | |
 | B4 | Match checker | todo | calebwang26 (with coding agent) | |
 | B5 | Spec extractor | todo | calebwang26 (with coding agent) | |
 | B6 | Estimate builder & material tables | todo | calebwang26 (with coding agent) | |
-| B7 | Learned estimator | todo | calebwang26 (with coding agent) | |
+| B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline | in progress | coding agent | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation (four setups) | todo | calebwang26 (with coding agent) | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
@@ -72,8 +72,16 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - `editor/train.py`: printed `train_nll` is the last batch only; checkpoints store bare weights with no model config or parameter ranges; no `--seed` flag.
 - `datagen/generate.py` has no `--split` or `--workers` flags.
 - Scene simplifications to state in `RESULTS.md`: inertia stays that of a uniform box when the center of mass shifts; observations are noise-free.
-- A7 may not be needed yet: CPU generation is estimated at a few minutes for 100k pairs on this scene.
 - A8 needs a model change first: the editor is fixed at 3 pushes.
+
+## Follow-ups noticed in review (Part B)
+
+- ABO weights are seller-entered & noisy (1.0 lb is the most common value); item weight can't be told apart from packaged weight in the metadata.
+- Only 29.3% of ABO listings have all three dimensions, which is what limits the usable set.
+- Colour & size variants of the ABO-500 benchmark objects have different ids & remain in training.
+- The ABO download function has no automated test.
+- `.gitignore`'s `data/` rule also hides any folder named `data` inside packages; the loader lives in `physest/datasets/` for that reason.
+- Category skew: 493 product types, 235 with fewer than 10 rows; grocery alone is 10.1%.
 
 ## Waiting on the owner
 
