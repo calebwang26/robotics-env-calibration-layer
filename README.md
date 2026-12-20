@@ -150,7 +150,7 @@ uv run python -m editor.train --data data/train.npz --epochs 30    # train the e
 uv run python -m eval.run_phase1                                   # editor vs baselines table
 ```
 
-For objects from 0.05 to 10 kg, generate with `--setup wide` (log-scale mass, pushes scaled to the object's weight); `--setup wide_friction` also widens friction to 0.1 to 1.2; `--setup part_b` trains for the guesses Part B actually makes. `RESULTS.md` compares the setups; `eval.run_wide_mass` & `eval.run_wide_friction` reproduce it.
+For objects from 0.05 to 10 kg, generate with `--setup wide` (log-scale mass, pushes scaled to the object's weight); `--setup wide_friction` also widens friction to 0.1 to 1.2; `--setup part_b` trains for the guesses Part B actually makes; `--setup part_b_close` also mixes in close pairs, so self-correction works (see RESULTS.md); `--setup shapes` practices on boxes & cylinders of many sizes, & `--setup shapes_wrong` also gives the simulator a mistaken shape in half the pairs, which makes the editor robust to one (A6). `RESULTS.md` compares the setups; `eval.run_wide_mass`, `eval.run_wide_friction` & `eval.run_shapes` reproduce it.
 
 ## Contributing
 

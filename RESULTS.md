@@ -321,6 +321,200 @@ A fourth editor, trained the same way on a 50/50 mix of the two newest profiles 
 2. Cap push force, or start each object with a gentle probing push & size later pushes to what it shows (A8).
 3. Rerun this whenever Part B's measured errors change.
 
+## Close pairs & self-correction (2026-12-20)
+
+**Training on close pairs makes self-correction work, & with 300k pairs the editor now beats CMA-ES on every measure, using 5 simulations instead of 300.** With Part B's current everyday-object guesses, mass goes from 6.3% (today's `--setup part_b` editor) to 1.2% after 5 rounds, the worst tenth from above 22% to above 7%, & friction from 10.6% to 2.3%. Without close pairs, extra rounds make mass & friction slightly worse.
+
+### Why
+
+Self-correction: predict, re-simulate the pushes with the prediction, give the editor that new comparison, repeat; "keep best" keeps the round whose simulation best matches the recording, which needs no ground truth (as in the A5 section above). From round 2 on, the editor starts from a guess that is already close, but it had rarely seen one in training. A close pair (`close_share` in `envs/setup.py`) is an ordinary Part B pair whose guess is replaced by one near the truth, off by a spread drawn evenly on a log scale from 0.01 to 0.15 of each range (mass about 5% to 80% off). The pushes stay sized to Part B's first guess, as they are in later rounds. `--setup part_b_close` makes a third of the pairs close.
+
+### Setup
+
+Four editors on Part B's current guesses, 30 epochs, one seed each: 100k & 300k pairs, each with & without close pairs. The 100k editor without close pairs is the `--setup part_b` one from the section above. Each is tested on 1,000 objects with catalog guesses & 1,000 with everyday guesses. Round r costs r simulations. "Recording fit" is how far the simulated box is from the recorded one, on average.
+
+```
+uv run python -m eval.run_close_pairs   # ~60 min on the RTX 5060 Ti (100k: 10 min, 300k: 22 to 26 min each)
+```
+
+### Results
+
+Everyday-object guesses (B17):
+
+| editor | rounds | mass median | mass, worst tenth above | friction median | com % of range | new push cm | recording fit cm |
+|---|---|---|---|---|---|---|---|
+| 100k (today's) | 1 | 6.3 | 22.5 | 10.6 | 7.5 | 2.5 | 2.92 |
+| | 5, keep best | 7.0 | 28.2 | 11.1 | 7.7 | 2.5 | 2.14 |
+| 100k, close pairs | 1 | 6.9 | 24.6 | 12.3 | 8.1 | 2.9 | 3.28 |
+| | 5, keep best | 2.8 | 15.1 | 4.4 | 4.7 | 1.5 | 1.03 |
+| 300k | 1 | 3.0 | 13.4 | 5.9 | 4.6 | 1.7 | 2.01 |
+| | 5, keep best | 3.6 | 16.3 | 6.7 | 4.4 | 1.7 | 1.50 |
+| **300k, close pairs** | 1 | 3.2 | 13.7 | 6.9 | 4.7 | 1.9 | 2.18 |
+| | 5, keep best | **1.2** | **7.0** | **2.3** | **2.4** | **0.9** | 0.69 |
+| | 10, keep best | 1.1 | 6.6 | 2.0 | 2.1 | 0.9 | 0.61 |
+| CMA-ES, 300 simulations, 60 objects (section above) | | 7.2 | 55.6 | 8.2 | 8.4 | 2.1 | |
+
+Catalog guesses (B16):
+
+| editor | rounds | mass median | mass, worst tenth above | friction median | com % of range | new push cm | recording fit cm |
+|---|---|---|---|---|---|---|---|
+| 100k (today's) | 1 | 4.7 | 15.6 | 8.1 | 5.9 | 2.0 | 1.95 |
+| | 5, keep best | 5.4 | 19.0 | 9.0 | 5.6 | 1.9 | 1.66 |
+| 100k, close pairs | 5, keep best | 2.4 | 9.6 | 3.7 | 3.4 | 1.2 | 0.78 |
+| 300k | 1 | 2.4 | 8.5 | 4.7 | 3.5 | 1.4 | 1.35 |
+| **300k, close pairs** | 5, keep best | **1.0** | **4.9** | **2.0** | **1.6** | **0.8** | 0.54 |
+| | 10, keep best | 0.9 | 4.4 | 1.9 | 1.5 | 0.8 | 0.47 |
+| CMA-ES, 300 simulations, 60 objects | | 4.1 | 30.4 | 5.3 | 6.0 | 2.0 | |
+
+All rounds for every editor are in `data/close_pairs.txt` (not committed; rerun to get it).
+
+- **Close pairs are what make extra rounds help.** Without them, every round after the first fits the recording better but moves mass & friction further from the truth (center of mass barely changes). Probably the editor matches the trajectory by trading one parameter against another; this was not checked. With them, rounds 2 to 5 cut the errors by half to two thirds.
+- **Close pairs cost a little in round 1** (6.3% to 6.9% mass at 100k), since a third of the data is spent on them. By round 2 they are well ahead.
+- **More data helps on its own, & a lot.** 300k pairs halve the round-1 errors of 100k (mass 6.3% to 3.0%). This also has 3 times the training steps; earlier (wider mass range) data mattered even at equal steps. The curve may still not be flat.
+- **The two add up.** 300k with close pairs is the best editor on every measure.
+- **It levels off at about 10 rounds** (20 rounds: mass 1.0%, worst tenth above 6.4%, friction 2.0% on everyday guesses).
+- **Friction, the editor's weak spot so far, is now better than CMA-ES** (2.3% against 8.2% on everyday guesses).
+
+### Limits
+
+- One seed per editor. The CMA-ES rows are from the section above: the first 60 of the same test objects, against 1,000 for the editors, so those numbers are rough.
+- Everything is sim to sim & noise-free. With a real recording, the fit cannot get to 0.5 cm, & later rounds may chase noise. Observation noise is the next thing to test.
+- Same scene, box & push style as before.
+
+### What this suggests next
+
+1. Make the 300k close-pair editor (`--setup part_b_close`, 300k pairs) the default, with 5 to 10 rounds of self-correction.
+2. Add observation noise to the recordings, to see how much of this survives a real camera.
+3. Try more data again (1M pairs is about 75 minutes on the GPU) & a higher share of close pairs.
+
+## Camera noise (2026-12-20)
+
+**Training with noise makes the editor robust to it: with 10 mm & 5 degrees of camera noise in every frame, it still gets mass to 2.7% & friction to 5.1% (everyday guesses, 10 rounds), better than CMA-ES's 6.3% & 9.4%.** The editor trained on perfect recordings falls apart from 5 mm on (18.7% & 30.5%), & self-correction does not rescue it. The price of training with noise is small: on perfect recordings, mass 1.1% becomes 1.4%, & the worst tenth goes from above 6.4% to above 10.4%.
+
+### Setup
+
+Noise (`envs/noise.py`) is added to the box's recorded position & angle, never to the pusher, which a robot knows from its own joints. Jitter is new in every frame; an offset, as from a badly calibrated camera, is constant within a push & cannot be averaged away. 2 mm & 1 degree is what Part C uses.
+
+- **clean:** the 300k close-pair editor from the section above, never shown noise.
+- **noisy:** the same setup, retrained (300k pairs, a third close, 30 epochs, one seed) with new noise on every batch. Each object gets its own jitter (0 to 10 mm) & offset (0 to 5 mm), small sizes more often than large ones.
+- **CMA-ES:** 300 simulations from the middle of the range, on the first 200 of the same objects.
+
+1,000 test objects per kind of guess, the same objects & the same noise (scaled) at every level. Self-correction's "keep best" compares with the noisy recording, which is all a robot has. "Path fit" compares with the true path.
+
+```
+uv run python -m eval.run_noise   # ~60 min: training 23 min on the RTX 5060 Ti, then scoring on the CPU
+```
+
+### Results
+
+Everyday-object guesses (B17), 10 rounds of self-correction for both editors. Each cell is mass median / mass, worst tenth above / friction median, in %:
+
+| camera noise | clean editor | **noisy editor** | CMA-ES, 200 objects |
+|---|---|---|---|
+| none | **1.1** / **6.4** / **2.0** | 1.4 / 10.4 / 2.7 | 7.1 / 54.4 / 7.9 |
+| 1 mm & 0.5 deg | 2.0 / 11.3 / 3.3 | **1.4** / **10.6** / **2.6** | 7.1 / 52.2 / 8.1 |
+| 2 mm & 1 deg | 4.2 / 24.3 / 6.6 | **1.5** / **10.8** / **3.1** | 7.6 / 49.2 / 7.6 |
+| 5 mm & 2.5 deg | 18.7 / 62.9 / 30.5 | **1.8** / **12.6** / **3.4** | 9.2 / 47.0 / 9.0 |
+| 10 mm & 5 deg | 42.3 / 83.5 / 82.2 | **2.7** / **14.7** / **5.1** | 6.3 / 35.3 / 9.4 |
+| 2 mm & 1 deg + 2 mm offset per push | 5.2 / 29.0 / 8.4 | **1.5** / **11.3** / **2.9** | 7.6 / 42.1 / 9.2 |
+
+Catalog guesses (B16), same layout:
+
+| camera noise | clean editor | **noisy editor** | CMA-ES, 200 objects |
+|---|---|---|---|
+| none | **0.9** / **4.3** / **1.9** | 1.2 / 6.3 / 2.1 | 4.7 / 36.5 / 6.0 |
+| 2 mm & 1 deg | 3.2 / 12.7 / 5.5 | **1.2** / **6.3** / **2.3** | 5.2 / 31.3 / 6.8 |
+| 5 mm & 2.5 deg | 15.0 / 37.2 / 25.3 | **1.5** / **7.0** / **2.9** | 6.1 / 28.2 / 6.1 |
+| 10 mm & 5 deg | 37.5 / 64.0 / 75.9 | **2.3** / **10.5** / **4.5** | 6.2 / 34.1 / 6.0 |
+| 2 mm & 1 deg + 2 mm offset per push | 4.6 / 15.9 / 7.3 | **1.3** / **6.1** / **2.5** | 5.7 / 27.2 / 5.5 |
+
+Every level, round & column (com, new push error, path fit) is in `data/noise.txt` (not committed; rerun to get it).
+
+- **The clean editor is fragile.** Already at 2 mm, Part C's level, its mass error is about 4 times larger. At 10 mm its friction (82%) is worse than the guess it started from (44%). Extra rounds fit the noisy recording better without getting the parameters closer.
+- **The noisy editor barely notices noise up to 5 mm,** & loses only a little at 10 mm. Self-correction still helps it at every level (everyday, 10 mm: round 1 mass 5.2%, round 10 2.7%).
+- **A constant offset per push is no worse than jitter alone** for the noisy editor.
+- **CMA-ES hardly changes with noise,** because it averages over 90 frames. It is still well behind the noisy editor everywhere, & its worst tenth is 2 to 6 times worse.
+- **Training with noise costs a little on perfect recordings,** mostly in the worst tenth (6.4% to 10.4% on everyday guesses) & the center of mass (2.1% to 3.6% of range).
+
+### Limits
+
+- **The test noise has the same form as the training noise** (bell curves, independent frames, constant offsets), & stays inside the training range. A real tracker also drops frames, lags, & makes errors that grow with speed or that follow the box's angle. Noise above 10 mm was not tested.
+- One seed. Still sim to sim: the simulator playing reality is the same one the editor learns from, so nothing is wrong but the four numbers & the camera.
+
+### What this suggests next
+
+1. Train with noise from now on: the default setup should include it.
+2. Measure the real camera's noise when there is a setup to record pushes with, & test with that noise model.
+3. Make the simulator that plays reality differ from the one the editor learns from (e.g. a different contact model or time step), the next-biggest gap to a real robot.
+
+## More shapes (A6, 2026-12-20)
+
+**The editor works on shapes it never practiced on, as long as the simulator has the right shape: on unseen L-shapes its mass error is 2.0% to 2.5% (everyday guesses), against 1.6% on the box it was trained on. The real risk is a wrong shape in the simulator. Training with mistaken shapes in half the pairs makes the editor much more robust to that, also on the unseen L: with the L's outline box in the simulator, mass 6.5% becomes 4.1% & the worst tenth above 40% becomes above 21%.** It costs a little when the shape is right (box, mass 1.6% to 1.9%).
+
+### Setup
+
+Shapes (`envs/shapes.py`) are 6 cm tall: boxes 9 to 14 by 6 to 11 cm, cylinders 8 to 13 cm across standing on end, L-shapes 9 to 12 by 8 to 10 cm with 3 to 4.5 cm arms. Positions & the center of mass are measured from the center of the outline area. A wrong shape in the simulator keeps that point, so both recordings follow the same spot on the object.
+
+Three editors, each 300k pairs, a third close, 30 epochs, training noise, one seed:
+
+- **box only:** the noise-trained editor from the camera-noise section. Only ever saw the 12 x 8 cm box.
+- **varied:** boxes & cylinders of random sizes, always the right shape in the simulator (`--setup shapes`).
+- **varied+wrong:** the same objects & pushes, but in half the pairs the simulator's shape is mistaken (`--setup shapes_wrong`): each side off by about 10%, & half of those also the wrong kind (a box taken for a cylinder, a cylinder for its outline box).
+
+No editor saw an L-shape. Each is tested with the simulator given the **right shape**, a **size off** by about 10% per side, or the object's **outline box**, which is what `scenes/builder.py` uses for every object. 1,000 test objects per kind & guess, 2 mm & 1 degree of camera noise (Part C's level), 5 rounds of self-correction, CMA-ES (300 simulations) on the first 200.
+
+```
+uv run python -m eval.run_shapes   # ~1 h 10 min: training 57 min on the RTX 5060 Ti, then scoring
+```
+
+### Results
+
+Everyday-object guesses (B17). Each cell is mass median / mass, worst tenth above / friction median, in %:
+
+| real object | simulator has | box only | varied | **varied+wrong** | CMA-ES, 200 objects |
+|---|---|---|---|---|---|
+| 12 x 8 cm box | right shape | **1.6** / 12.3 / 3.3 | 1.7 / **12.1** / **3.1** | 1.8 / 13.6 / 3.3 | 6.4 / 45.4 / 7.4 |
+| | size off | 3.7 / 25.4 / 5.7 | 4.3 / 29.3 / 6.4 | **2.6** / **16.3** / **4.5** | 12.6 / 68.0 / 13.8 |
+| boxes | right shape | **1.6** / **12.1** / **3.1** | **1.6** / 12.6 / 3.4 | 1.9 / 14.6 / 3.5 | 7.1 / 45.4 / 7.3 |
+| | size off | 4.1 / 26.8 / 6.4 | 4.8 / 28.6 / 7.1 | **2.7** / **15.5** / **4.7** | 12.7 / 72.9 / 15.5 |
+| cylinders | right shape | 1.8 / 14.8 / 4.2 | **1.6** / **11.6** / **3.5** | 1.9 / 15.1 / 3.7 | 6.7 / 36.7 / 7.8 |
+| | size off | 4.6 / 33.6 / 8.2 | 5.3 / 34.4 / 8.4 | **2.5** / **16.6** / **4.8** | 11.9 / 53.0 / 11.4 |
+| | outline box | 7.3 / 35.7 / 13.1 | 6.8 / 33.9 / 12.3 | **4.2** / **19.9** / **7.7** | 28.2 / 69.2 / 36.0 |
+| **L-shapes (unseen)** | right shape | 2.3 / 16.0 / 4.2 | **2.0** / **14.0** / **4.0** | 2.5 / 15.2 / 4.5 | 6.7 / 40.1 / 7.8 |
+| | size off | 4.8 / 26.2 / 7.4 | 4.7 / 26.7 / 7.8 | **3.2** / **17.3** / **6.3** | 17.6 / 74.2 / 21.3 |
+| | outline box | 6.5 / 40.3 / 10.5 | 7.4 / 43.3 / 11.9 | **4.1** / **20.9** / **7.6** | 16.8 / 59.5 / 21.4 |
+
+Catalog guesses (B16) tell the same story at lower errors. L-shapes with the outline box: box only 5.6 / 24.2 / 8.3, varied 6.4 / 29.3 / 9.5, **varied+wrong 3.4 / 13.9 / 6.4**. Every kind, condition & column (round 1, center of mass, new-push error, path fit, worst tenth without tipped objects) is in `data/shapes.txt` (not committed; rerun to get it).
+
+How well the simulator then predicts new pushes (median cm, everyday guesses). "True numbers" puts the exact mass, friction & center of mass into the simulator's shape:
+
+| real object | simulator has | true numbers | box only | varied | varied+wrong |
+|---|---|---|---|---|---|
+| L-shapes | right shape | 0 | 1.01 | 1.01 | 1.11 |
+| | size off | 1.45 | 2.30 | 2.25 | 2.17 |
+| | outline box | 2.49 | 3.87 | 3.74 | 3.39 |
+| cylinders | outline box | 4.34 | 5.56 | 5.35 | 4.93 |
+
+- **Held-out shapes are not the problem.** With the right shape, all three editors' median mass error on L-shapes they never saw is within 0.7 points of their score on boxes. Practicing on varied shapes helped only the kind it practiced on (cylinders, worst tenth 14.8% to 11.6%).
+- **Practicing on the right shapes does not prepare the editor for wrong ones.** "Varied" is no better than "box only" when the shape is off.
+- **Practicing on mistaken shapes does.** It cuts the worst tenth by a third to a half for every kind & mistake, including the unseen L & the outline box, a mistake it practiced only on cylinders.
+- **A wrong shape limits prediction whatever the numbers.** With the outline box, even the exact mass, friction & center of mass mispredict a new push of an L by 2.5 cm & of a cylinder by 4.3 cm. The best editor adds about 1 cm to that. Getting the shape right is worth more here than better numbers.
+- **CMA-ES fits the recording better with a wrong shape** (path fit 3.3 cm against 5.8 cm on L-shapes with the outline box) **while getting the numbers 4 times worse.** It bends mass & friction to make up for the shape. A good fit is no proof of good numbers.
+- **Tipping is not what makes the worst tenth.** With everyday guesses 11% to 18% of objects tip by 15 degrees or more in some push (cylinders & L-shapes most), but leaving them out leaves the worst tenth about the same (`data/shapes.txt`, "same, never tipped").
+
+### Limits
+
+- One seed per editor. Only three kinds of shape, all 6 cm tall & lying flat, & only one L orientation. The test's size & kind mistakes are of the same form as the training's.
+- The editor isn't told the shape; it sees it only through the nominal recording.
+- An L's small x-y inertia cross term is left out (`envs/shapes.py`).
+- Still sim to sim.
+
+### What this suggests next
+
+1. Train with mistaken shapes from now on, as with noise: the cost on the right shape is small next to the gain on a wrong one.
+2. Collide each object with its scanned shape in `scenes/builder.py` instead of its outline box. No editor can recover what the outline box loses in prediction.
+3. Try telling the editor the nominal shape, & test taller objects & other L orientations.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)

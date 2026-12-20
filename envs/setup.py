@@ -15,6 +15,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from envs.push_box import PARAM_HIGH, PARAM_LOW, PARAM_NAMES, sample_pushes, sample_theta
+from envs.shapes import KINDS, sample_shape, wrong_shape
 
 MASS = PARAM_NAMES.index("mass")
 FRICTION = PARAM_NAMES.index("friction")
@@ -73,6 +74,14 @@ class Setup:
     part_b         a key of PART_B: take the nominal mass, friction & center of
                    mass from Part B's measured errors. Replaces guess_std &
                    friction_guess_std; needs log sampling & a widened friction.
+    close_share    this share of pairs gets a nominal guess close to the truth
+                   instead, as in a later self-correction round. The pushes are
+                   still sized to the first guess, as they are in those rounds.
+    shapes         kinds of object (envs.shapes.KINDS), drawn evenly with random
+                   sizes. Empty: always the original 12 x 8 cm box.
+    wrong_shape_share
+                   this share of pairs has a mistaken shape in the nominal
+                   simulation, as when the scan or the scene builder is off
     """
 
     mass_low: float = float(PARAM_LOW[MASS])
@@ -86,11 +95,18 @@ class Setup:
     log_friction: bool = False
     friction_guess_std: float | None = None
     part_b: str | None = None
+    close_share: float = 0.0
+    shapes: tuple[str, ...] = ()
+    wrong_shape_share: float = 0.0
 
     def __post_init__(self):
         if self.part_b is not None:
             assert self.part_b in PART_B, f"part_b must be one of {list(PART_B)}"
             assert self.log_sampling and not self.default_friction
+        assert 0.0 <= self.close_share <= 1.0
+        assert set(self.shapes) <= set(KINDS), f"shapes must be among {KINDS}"
+        assert 0.0 <= self.wrong_shape_share <= 1.0
+        assert self.shapes or not self.wrong_shape_share, "wrong shapes need a list of shapes"
 
     @property
     def low(self):
@@ -180,7 +196,25 @@ class Setup:
             else:
                 guess = theta_real[FRICTION] * np.exp(self.friction_guess_std * noise)
                 theta_nom[FRICTION] = np.clip(guess, self.friction_low, self.friction_high)
+        # Last of all & only when asked for, so other setups keep their data.
+        if self.close_share and rng.uniform() < self.close_share:
+            theta_nom = self.close_guess(rng, theta_real)
         return theta_nom, theta_real, start, actions
+
+    def sample_shapes(self, rng):
+        """(nominal, real) shapes for one pair. Give it a random stream of its
+        own, so that the same objects & pushes can be compared across shapes."""
+        real = sample_shape(rng, self.shapes)
+        wrong, mistake = rng.uniform() < self.wrong_shape_share, wrong_shape(rng, real)
+        return (mistake if wrong else real), real
+
+    def close_guess(self, rng, theta_real):
+        """A guess near theta_real: off by a spread drawn evenly on a log scale
+        from 0.01 to 0.15 of each range (in to_unit coordinates). For mass that
+        is about 5% to 80% off; for the center of mass 1% to 15% of its range."""
+        spread = np.exp(rng.uniform(np.log(0.01), np.log(0.15)))
+        u = self.to_unit(theta_real) + spread * rng.normal(size=len(theta_real))
+        return self.from_unit(np.clip(u, 0.0, 1.0))
 
     def sample_friction(self, rng):
         if self.log_friction:
@@ -213,5 +247,11 @@ WIDE_FRICTION = Setup(mass_low=0.05, mass_high=10.0, log_sampling=True, log_mass
                       log_friction=True, friction_guess_std=0.5)
 # Part B's errors as of B16 & B17 part 2. Change part_b when they are re-measured.
 PART_B_GUESSES = replace(WIDE_FRICTION, guess_std=None, friction_guess_std=None, part_b="mixed_b17")
+# A third of the pairs close, for self-correction (see eval/run_close_pairs.py).
+PART_B_CLOSE = replace(PART_B_GUESSES, close_share=1 / 3)
+# Practice on boxes & cylinders of many sizes; L-shapes are kept back for testing.
+SHAPES = replace(PART_B_CLOSE, shapes=("box", "cylinder"))
+SHAPES_WRONG = replace(SHAPES, wrong_shape_share=0.5)
 PRESETS = {"narrow": NARROW, "wide": WIDE, "wide_friction": WIDE_FRICTION,
-           "part_b": PART_B_GUESSES}
+           "part_b": PART_B_GUESSES, "part_b_close": PART_B_CLOSE,
+           "shapes": SHAPES, "shapes_wrong": SHAPES_WRONG}

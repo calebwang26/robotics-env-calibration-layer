@@ -112,3 +112,16 @@ def test_part_b_mix_contains_both_kinds():
         err = np.array([np.log(n[MASS] / r[MASS]) for n, r, _, _ in
                         (setup.sample_pair(rng) for _ in range(6000)) if 0.3 < r[MASS] < 1.0])
         assert lo < err.mean() < hi  # halfway between the two kinds' biases
+
+
+def test_close_pairs_keep_the_object_and_pushes():
+    from envs.setup import PART_B_CLOSE, PART_B_GUESSES
+    close = 0
+    for seed in range(600):
+        n0, r0, _, act0 = PART_B_GUESSES.sample_pair(np.random.default_rng(seed))
+        n1, r1, _, act1 = PART_B_CLOSE.sample_pair(np.random.default_rng(seed))
+        assert np.array_equal(r0, r1) and np.array_equal(act0, act1)  # same object & pushes
+        if not np.array_equal(n0, n1):
+            close += 1
+            assert np.abs(PART_B_CLOSE.to_unit(n1) - PART_B_CLOSE.to_unit(r1)).max() < 0.8
+    assert 150 < close < 250  # about a third
