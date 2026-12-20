@@ -87,7 +87,6 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Waiting on the owner
 
-- AWS setup (owner): $200 budget alert, a dedicated limited user saved as the `recl` profile, & a GPU quota request.
 - Should B11 (joints from manuals) move ahead of the search layer, & should Part A gain a "calibrate a drawer or door" item?
 
 ## Owner decisions
