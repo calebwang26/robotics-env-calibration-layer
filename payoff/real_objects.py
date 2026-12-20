@@ -8,6 +8,55 @@ pushing, make a push planned in simulation land closer than defaults do?
 
     uv run python -m payoff.real_objects --replay     # once: Part B from its cache, free
     uv run python -m payoff.real_objects              # the experiment
+
+RULES, fixed before the full run. (Seen before fixing them: a smoke run of 4
+draws on 3 objects, the sugar box, power drill & large marker. It checked that
+the code works; no setting was changed after it.)
+
+What is real & what is not. Only each object's MASS & SIZE are measurements
+(YCB, Calli et al. 2015). The "real" world is a simulated BOX with that mass &
+size, lying on its largest face; cans & markers do not roll. Nobody measured
+friction or the center of mass, so the true values are DRAWN: friction uniform
+in 0.2 to 0.8 (as in C3), center of mass from a bell curve around the middle
+with a std of 7% of the side (the spread B23 found in real X-rayed objects),
+cut off at 25%.
+
+Objects. All 18 included rows of eval/answer_keys/ycb_products.csv, 30 draws
+each: 540 episodes. A draw is one friction, center of mass & target (15 to 35
+cm away), the same for every condition, with the same planner randomness.
+
+Part B. Its real pipeline, replayed from cached answers. Where search gives no
+mass, its learned-estimator fallback answers. Its means are used as they are.
+
+Conditions. ROWS below: the truth, the defaults of C3 (0.65 kg, friction 0.38,
+centered, whatever the object's size), Part B, & the last two each followed by
+calibration with a small budget (2 pushes, about 100 simulated worlds) & a
+large one (5 pushes, about 300). Test pushes are sized from the estimate at
+hand & the search starts there. The camera sees the box's position with 2 mm &
+its angle with 1 degree of noise. Calibration happens in the same simulator
+that plays reality, so there is no model mismatch: an EASY case.
+
+Scores. Distance from the target after two pushes, lost boxes counted as 1 m,
+as in C3. Open-loop (both pushes planned up front) is the main score;
+closed-loop (second push re-planned) is reported next to it.
+
+Main comparisons, paired by episode, open-loop:
+    A. defaults against Part B: does Part B help when you cannot push first?
+    B. defaults + calibration against Part B + calibration, for each budget:
+       does Part B add anything once you can?
+Intervals are 95% bootstrap intervals over the 18 OBJECTS, since draws of one
+object are not independent evidence. One that includes 0 means "no difference
+shown".
+
+Splits. Objects whose Part B mass is within a factor of 1.3 of the scale
+("good") against the rest ("bad"); & everything again without the two markers,
+whose 8 & 16 g lie far outside what C3's default was made for (0.1 to 2 kg), so
+that they alone cannot decide comparison A.
+
+Known bias. Part B's search was tuned on these very YCB objects, so it looks
+better here than it would on new ones.
+
+One run. Nothing is tuned after seeing it; a bug fix would be reported.
 """
 
 import argparse
@@ -316,11 +365,13 @@ def report(results, objects):
     print("\n### Final distance from the target\n\n" + error_table(results))
     print("\n### Paired differences\n\n" + difference_table(results))
     print("\n### Parameter error\n\n" + parameter_table(results))
-    for good in (True, False):
-        names = [o["scan"] for o in objects if is_good(o) == good]
+    splits = {"Part B's mass is good": [o["scan"] for o in objects if is_good(o)],
+              "Part B's mass is bad": [o["scan"] for o in objects if not is_good(o)],
+              "Without the markers": [o["scan"] for o in objects if "marker" not in o["scan"]]}
+    for title, names in splits.items():
         some = [e for e in results if e["object"] in names]
         if some:
-            print(f"\n### Part B's mass is {'good' if good else 'bad'}: {len(names)} objects "
+            print(f"\n### {title}: {len(names)} objects "
                   f"({', '.join(names)})\n\n{error_table(some)}\n\n"
                   f"{difference_table(some, COMPARISONS[:3])}\n\n{parameter_table(some)}")
     print("\n### Open-loop, per object\n\n" + object_table(results, objects))
