@@ -143,3 +143,11 @@ def test_fixed_guess_keeps_the_truths():
     flat = rs.with_guess(cases, rs.FLAT_MEAN, rs.FLAT_STD)
     assert flat[0].truth == 0.4 and flat[0].mean == 0.5 and flat[0].tags == {"k": 1}
     assert rs.FLAT_STD == pytest.approx(0.2887, abs=1e-4)
+
+
+def test_report_runs_on_the_shipped_files():
+    # A smoke test added after the one scoring run: the report still builds &
+    # still covers every case. It pins no score.
+    text = rs.build_report()
+    assert "22 (21 scored with a measured rebound, 1 fitted, 0 unmapped)" in text
+    assert text.count("(bennett2005)") == 9 and "(fitted)" in text

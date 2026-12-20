@@ -1309,6 +1309,167 @@ Two things about the answer key matter as much as age:
 5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.
 
 
+### B25: bounciness (coefficient of restitution): a sourced table, a simulator mapping & a held-out check (2026-12-20)
+
+**Plain summary.** Restitution is how much of its speed an object keeps when it bounces (0 = lands dead, 1 = bounces back to where it fell from). Three things were built & checked. (1) A table of published values, like the friction table. (2) A way to make MuJoCo, which has no restitution setting, produce a chosen bounce. (3) A test of the table against measured bounces it never saw. **The simulator mapping works. The table does not: on the held-out bounces it is about twice as wrong as ignoring the material & always answering "0.74, give or take 0.26".** The recommendation is not to carry a looked-up restitution per object.
+
+#### Why a lookup was unlikely to work
+
+Restitution belongs to two bodies, not one material, & also changes with impact speed, size, shape, wall thickness & temperature. The table shows this by itself. Two rows from **one** lab about the same pair differ by 0.05; two rows from **different** sources about the same pair differ by 0.31, on a scale that runs from 0 to 1:
+
+| Two published rows that share | typical gap in e | row pairs |
+|---|---|---|
+| the exact pair, within one source | 0.046 | 28 |
+| the exact pair, two different sources | 0.311 | 15 |
+| a material, different surfaces of one kind | 0.188 | 175 |
+| a material, anything | 0.195 | 232 |
+| nothing at all (any two rows) | 0.295 | 1,596 |
+
+Steel on steel is published as 1.00 (3 mm bearing balls), 0.95 (a 16 mm ball on a hardened plate), 0.64 to 0.72 (the same ball on mild steel), 0.60 to 0.70 (a vendor page) & "below 0.55" (a 30 mm sphere on a structural steel wall at speed). All are right for their own test. Knowing the pair narrows the answer about as much as knowing nothing does.
+
+#### 1. The table (`physest/materials/restitution*.csv`, `restitution.py`, `RESTITUTION.md`)
+
+59 published values for pairs of bodies (57 used) from 8 sources that were opened & read, each with the source's wording, the geometry & whatever conditions the source states. 52 of the 59 are small spheres; 41 state neither a speed nor a drop height. `restitution_estimate(material, against=None)` answers in the shared estimate format from five tiers (exact pair, same surface kind, material only, family-derived, wide default), with a std never below the table's own measured disagreement at that level.
+
+Of the 55 materials: 20 answer from their own rows, 11 from a family, **24 get the default** (paper, cardboard, fabric, leather, cork, ceramic, wood panels, carpet & others; no source was found that reports a rebound for them). A typical answer is ± 0.15 to 0.19; the default is 0.74 ± 0.255.
+
+#### 2. Making MuJoCo bounce (`scenes/restitution.py`, documented in `scenes/README.md`)
+
+A MuJoCo contact is a spring & a damper acting while two shapes overlap. With a constant impedance & the direct `solref = (-stiffness, -damping)` format, the bounce depends only on the damping ratio, by the formula for a spring-damper that can push but not pull. `bounce_contact(e, timestep)` returns the settings; `drop_test` measures the result.
+
+Dropping a 4 cm ball 30 cm with a well-resolved contact (2 ms long, 0.02 ms step):
+
+| Target e | 0.1 | 0.2 | 0.3 | 0.5 | 0.7 | 0.9 |
+|---|---|---|---|---|---|---|
+| achieved | 0.085 | 0.190 | 0.291 | 0.494 | 0.696 | 0.899 |
+
+At time steps a scene would use (10 steps per contact, corrected for the impact speed; mean / worst error over 11 nearby drop heights; dent = how far the ball sinks into the floor during the impact):
+
+| Step | Drop | target 0.2 | target 0.5 | target 0.8 | dent |
+|---|---|---|---|---|---|
+| 0.5 ms | 2 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 1 mm |
+| 0.5 ms | 30 cm | −0.01 / −0.05 | −0.00 / −0.04 | +0.00 / +0.02 | 3 mm |
+| 2 ms | 30 cm | −0.02 / −0.05 | −0.01 / −0.04 | +0.00 / +0.02 | 10 to 15 mm |
+| 5 ms (the scene builder's) | 2 cm | −0.05 / −0.12 | −0.02 / −0.05 | −0.01 / +0.06 | 7 to 9 mm |
+| 5 ms (the scene builder's) | 30 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 27 to 36 mm |
+
+What was found:
+
+- The mapping hits the target to within about 0.02 when the contact is well resolved, & within about 0.06 at 10 steps per contact. It does not depend on mass (1 g, 100 g & 10 kg agree to three digits).
+- The usual textbook formula is wrong for this kind of contact: settings built with it for a target of 0.10 bounce at 0.25.
+- **It breaks on the time step.** A contact needs about 10 steps (0.44 for a 0.5 target at 5 steps, 0.29 at 2). At the scene builder's 5 ms step that is a 50 ms contact, during which a ball arriving at 2.4 m/s sinks about 3 cm into the table. The bounce height comes out right & the motion in between does not. A dent near 1 mm needs a step near 0.2 to 0.5 ms, i.e. 10 to 25 times more simulation steps.
+- It breaks on slow impacts with long contacts: uncorrected, a 0.2 target at 5 ms does not bounce at all from 30 cm, because the dent is deeper than the rebound. The correction is exact at one impact speed only.
+- It describes a square-on hit only. A box landing flat matches the ball (0.48 for a 0.5 target); the same box tilted 20° rebounds to 0.26, because the edge hit turns falling speed into spin.
+- MuJoCo's default contact gives no visible bounce on a drop. The scene builder is unchanged & still uses that default.
+
+Not checked: resting contact & stacks under these settings, friction during the impact, spinning objects, object-on-object impacts.
+
+#### 3. The held-out check (`eval/answer_keys/restitution*.{py,csv,md}`)
+
+**How honest this test is.** The rules, the cases, the mapping & the script were committed (`565faaa`) before the script was run on the real table, & it was run once; the tables below are that run, unedited, & nothing was changed afterwards. But the held-out numbers had been read while searching for data, before the rules were written, so this is weaker than a sealed test. No dataset of measured restitution for identified everyday objects was found: IDPP's "elasticity" clips are unidentified balls in online videos, & its `gt_restitution` key holds friction. What was found is 21 drop tests of balls from 3 sources (a school lab report, a conference paper, an unreviewed preprint) & one value fitted to a tossed cube. 17 of the 21 are hollow, inflated or layered balls. This is the wrong kind of object for a tabletop robot & it is all there is.
+
+**Headline: every directly measured case**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 21 | 0.197 | -0.018 | 12/21 (37% to 76%) | 20/21 (77% to 99%) |
+| table's wide default (0.74 ± 0.255) | 21 | 0.102 | +0.051 | 19/21 (71% to 97%) | 21/21 (85% to 100%) |
+| flat guess (0.5 ± 0.289) | 21 | 0.214 | -0.189 | 16/21 (55% to 89%) | 21/21 (85% to 100%) |
+| table without the vendor page | 21 | 0.237 | -0.110 | 10/21 (28% to 68%) | 19/21 (71% to 97%) |
+| table, primary measurements only | 21 | 0.237 | -0.110 | 9/21 (24% to 63%) | 19/21 (71% to 97%) |
+
+**Object kind: solid**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 4 | 0.167 | -0.073 | 3/4 (30% to 95%) | 4/4 (51% to 100%) |
+| table's wide default (0.74 ± 0.255) | 4 | 0.107 | +0.074 | 4/4 (51% to 100%) | 4/4 (51% to 100%) |
+| flat guess (0.5 ± 0.289) | 4 | 0.166 | -0.166 | 3/4 (30% to 95%) | 4/4 (51% to 100%) |
+
+**Object kind: structured**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 17 | 0.204 | -0.005 | 9/17 (31% to 74%) | 16/17 (73% to 99%) |
+| table's wide default (0.74 ± 0.255) | 17 | 0.101 | +0.046 | 15/17 (66% to 97%) | 17/17 (82% to 100%) |
+| flat guess (0.5 ± 0.289) | 17 | 0.225 | -0.194 | 13/17 (53% to 90%) | 17/17 (82% to 100%) |
+
+**By lookup tier (table only, direct cases)**
+
+| Tier | n | mean abs error | mean rel error | bias | inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| 1 | 8 | 0.132 | 19% | +0.089 | 7/8 (88%) | 8/8 (100%) |
+| 2 | 4 | 0.339 | 44% | -0.339 | 0/4 (0%) | 3/4 (75%) |
+| 3 | 7 | 0.171 | 28% | -0.035 | 4/7 (57%) | 7/7 (100%) |
+| 5 | 2 | 0.260 | 66% | +0.260 | 1/2 (50%) | 2/2 (100%) |
+
+Rank correlation between the table's guess & the truth: **+0.06** (1 would mean the table puts the cases in the right order; 0 means it does not order them at all).
+
+By the rule fixed beforehand, the table is **worse** than its own default (error 0.197 against 0.102). Its uncertainty is not shown to be overconfident (20 of 21 truths inside 2 std), which only says the error bars are wide enough to cover a wrong answer.
+
+What went wrong, case by case:
+
+- **The same material pair gives opposite answers depending on which body is the ball.** "Rubber against a hard surface" in the table is a glass ball landing on a rubber block (0.37 to 0.46, one lab). A golf ball or tennis ball landing on steel, tile or wood measured 0.68 to 0.89. Those four cases (all of tier 2) are far too low, by 0.26 to 0.48, & none is inside 1 std. A material name does not say which body is small & which is the slab.
+- **Lab spheres bounce more than real objects.** A glass marble on concrete measured 0.66; the table says 0.85 from millimetre-sized spheres.
+- **The exact-pair tier was the table's best (error 0.132, 8 cases) & still lost to the default on those same 8 cases (0.081; this comparison was computed after the run, to explain it).** All 8 exact-pair answers (rubber, steel & wood on concrete, rubber on rubber) rest on the one uncited vendor page & no other source. Taking that page out makes the table worse (0.237), not better, because the cases then fall to wider tiers.
+- **The one box on a table is the largest miss.** For a 10 cm acrylic cube tossed on a wooden table the fitted restitution is 0.125; the table's exact-pair answer (angular wood particles on an acrylic plate) is 0.62 ± 0.19, which is 2.6 std away. That paper also reports that simulators reproduce such near-inelastic impacts well & that MuJoCo "exhibited more elastic behavior, though this was accompanied by softer impacts and larger penetration depths", which matches the dent problem measured in part 2.
+
+**Every case**
+
+| Case | kind | asked as | tier | truth | table | error | stds off |
+|---|---|---|---|---|---|---|---|
+| range golf ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.858 | 0.900 ± 0.188 | +0.042 | 0.2 |
+| tennis ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.712 | 0.900 ± 0.188 | +0.188 | 1.0 |
+| billiard ball on concrete (bennett2005) | solid | - / concrete | 3 | 0.804 | 0.500 ± 0.169 | -0.304 | 1.8 |
+| hand ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.752 | 0.900 ± 0.188 | +0.148 | 0.8 |
+| wooden ball on concrete (bennett2005) | solid | wood / concrete | 1 | 0.603 | 0.475 ± 0.188 | -0.128 | 0.7 |
+| steel ball bearing on concrete (bennett2005) | solid | steel / concrete | 1 | 0.597 | 0.550 ± 0.188 | -0.047 | 0.2 |
+| glass marble on concrete (bennett2005) | solid | glass / concrete | 3 | 0.658 | 0.846 ± 0.225 | +0.188 | 0.8 |
+| ball of rubber bands on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.828 | 0.900 ± 0.188 | +0.072 | 0.4 |
+| hollow, hard plastic ball on concrete (bennett2005) | structured | - / concrete | 3 | 0.688 | 0.500 ± 0.169 | -0.188 | 1.1 |
+| golf ball on steel plate (haron2012) | structured | rubber / steel | 2 | 0.894 | 0.415 ± 0.188 | -0.479 | 2.5 |
+| table tennis ball on steel plate (haron2012) | structured | - / steel | 3 | 0.792 | 0.700 ± 0.153 | -0.092 | 0.6 |
+| hockey ball on steel plate (haron2012) | structured | - / steel | 3 | 0.647 | 0.700 ± 0.153 | +0.053 | 0.3 |
+| cricket ball on steel plate (haron2012) | structured | cork / steel | 5 | 0.609 | 0.740 ± 0.255 | +0.131 | 0.5 |
+| table tennis ball on wood plate (haron2012) | structured | - / wood | 3 | 0.758 | 0.620 ± 0.159 | -0.138 | 0.9 |
+| golf ball on wood plate (haron2012) | structured | rubber / wood | 2 | 0.675 | 0.415 ± 0.188 | -0.260 | 1.4 |
+| hockey ball on wood plate (haron2012) | structured | - / wood | 3 | 0.386 | 0.620 ± 0.159 | +0.234 | 1.5 |
+| cricket ball on wood plate (haron2012) | structured | cork / wood | 5 | 0.350 | 0.740 ± 0.255 | +0.390 | 1.5 |
+| tennis ball on concrete (chanda2026) | structured | rubber / concrete | 1 | 0.763 | 0.900 ± 0.188 | +0.137 | 0.7 |
+| tennis ball on ceramic tile (chanda2026) | structured | rubber / ceramic | 2 | 0.744 | 0.415 ± 0.188 | -0.329 | 1.7 |
+| tennis ball on wooden board (chanda2026) | structured | rubber / wood | 2 | 0.705 | 0.415 ± 0.188 | -0.290 | 1.5 |
+| tennis ball on rubber mat (chanda2026) | structured | rubber / rubber | 1 | 0.642 | 0.940 ± 0.188 | +0.298 | 1.6 |
+| 10 cm acrylic cube on wooden table (acosta2021) (fitted) | solid | acrylic / wood | 1 | 0.125 | 0.620 ± 0.188 | +0.495 | 2.6 |
+
+#### Verdict
+
+1. **Do not carry a looked-up restitution per object.** The table is worse than a constant on the only measured bounces that could be found, it cannot order them, & it has no entry at all for 24 of the 55 materials, which include most of what sits on a table. The friction table earned its place by beating its default on held-out data; this one did not.
+2. **For slow pushing, restitution does not matter.** The pusher & the object stay in contact; nothing separates & nothing rebounds. Parts A & C of this project are in that regime, so leaving MuJoCo's default no-bounce contact in place costs nothing there.
+3. **It matters when something arrives fast & can leave again:** an object dropped or released from a height, a toss, a strike, something knocked off the table onto the floor, & how long a placed object takes to settle. Even there the outcome for a box-like object depends at least as much on which corner lands first as on the coefficient (0.5 became 0.26 for a tilted box in simulation).
+4. **If a task needs bounce, measure it from the motion, don't look it up.** One number per object & surface, started from a wide prior & fitted from an observed drop or toss, is the kind of thing Part A's calibration is for. The lookup can supply the prior's width (about ± 0.26) & nothing more.
+5. **Simulating it has a price.** A believable bounce in MuJoCo needs a time step about 10 to 25 times smaller than the scene builder's 5 ms.
+
+What is uncertain, plainly:
+
+- What prior to start from. Balls measured 0.35 to 0.89 (the default 0.74 ± 0.26 covers them). The single box-shaped tabletop object measured 0.125, & that is a fitted simulator parameter, not a rebound height. One point suggests household objects on tables bounce far less than balls; it does not establish it.
+- Whether a table restricted to "object on a table" rows would do better. No such rows were found to build it from.
+- The held-out set is 21 cases from 3 sources with repeated objects (a tennis ball 5 times); every share above moves in steps of 5%, & the 95% ranges in the tables are wide.
+
+#### Limits
+
+- The held-out answers were seen before the rules were written (stated above).
+- The mapping of sports balls to a material ("a golf ball is rubber") is a judgement; each row has its reason in `restitution_mapping.csv`. 6 cases with an unknown plastic or resin were asked by surface alone, the rule used for friction in B9.
+- The table's sources are almost all small-sphere experiments; nothing was hand-measured, per the project rule.
+- The simulator check is a ball & a box on a plane in MuJoCo 4.2.0 on one machine.
+
+#### Reproduce
+
+```
+uv run --locked python -m physest.materials.restitution     # the table's own numbers
+uv run --locked python -m scenes.restitution                # every simulator table
+uv run --locked python -m eval.answer_keys.restitution      # the held-out report
+```
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
