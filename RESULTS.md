@@ -1047,3 +1047,102 @@ Every case before & after is printed by the script.
 1. Register, then test on new data: "counter-surface unknown → return the default". If more measured pairs can be found (a second lab's object-on-surface table), that is worth more than any further rule.
 2. The centre is the open problem, not the width. Handbook values are high for light household objects on both IDPP & SMDRA. A correction for that would have to come from a source or from held-out measurements, not from these.
 3. Kinetic rows for cardboard, paper & plastics against wood & fabric would replace conversions with data.
+
+### B9, part 2: the search chain against weighed YCB products (2026-12-19)
+
+**On 18 branded products that someone put on a scale, the search chain is not yet usable as a source of mass.** The current chain (main `1292fe6`, after the B14 hardening) returned a mass for 11 of 18. Five of those are within 30% of the measured mass; the other six are off by 41% to 2,500%, the worst being pack weights taken for one item. The chain before hardening (main `8f6897d`) returned a mass for only 4 of 18. Neither chain ever reached an "exact" match. This is the first score of the chain against measured truth, & it is far below the 12-of-12 of the B13 smoke test, which used clean product shots of durable goods & the makers' own spec pages.
+
+Identification is not the weak step: the brand was read correctly off YCB's turntable photos for 16 of 18 objects. Turning a correctly identified grocery product into a weight is.
+
+Code: `eval/answer_keys/ycb_mass.py`, `ycb_products.csv`, `ycb_table2.csv`. Reproduce with `uv run python -m eval.answer_keys.ycb_mass --fetch-photos`, then `uv run --env-file .env python -m eval.answer_keys.ycb_mass --run` (paid on first run, free from cache after).
+
+#### Setup
+
+- **Answer key.** Mass in grams from Table 2 of the YCB paper (Calli et al. 2015), committed as `eval/answer_keys/ycb_table2.csv` (CC BY 4.0, attribution in `eval/answer_keys/README.md`). The paper does not name the scale or say whether food packages were weighed full; the numbers below show they were (soup: 305 g net on the label, 349 g measured).
+- **Objects, fixed before any run.** 18 of the 77: the ten packaged foods (ids 1 to 10), two cleaners (bleach cleanser, Windex bottle), & six durable or stationery products that normally carry a maker's name (power drill, padlock, large & small marker, timer, Rubik's cube). `ycb_products.csv` gives a reason for every one of the 77. Left out: imitation fruit (8), generic housewares (13), hand tools & small hardware (12), raw-material & generic items (9), sets of pieces with no single mass (7), sports balls (6, made to a rule-book weight), soft or flat items with no scan (3), & the peg test.
+- **Input photos.** YCB's own turntable photos. Each object's photo archive is about 1.5 GB, so only the first 25 MB of each was downloaded (a `.tgz` can be read from the front): about 450 MB of transfer in all, 134 MB kept. From the roughly nine photos that arrive, a fixed rule picks three from the side-on camera, spread around the turntable (`N1_51`, `N1_156` & `N1_249` or `N1_264`). Nobody chose the view where the logo shows. The object fills a small part of each 4272 x 2848 frame; photos were sent as they are, uncropped.
+- **Size given to the chain.** The size printed in the YCB table. Two-number rows (cans, markers) were read as diameter x height.
+- **Blocked sites.** The YCB project's own sites, which publish these masses. No chosen page in any trace comes from a YCB source.
+- **The chain was called as it is**, `run_pipeline(query, blocked_domains=..., cache=...)`, with default settings. Nothing in `physest/search/` was edited. Two runs: on main `8f6897d` (the chain as merged in B13) & on main `1292fe6` (with B14's photo check & second reading).
+- "Inside 1 std" means |estimate − measured| ≤ the estimate's own std.
+
+#### Scoreboard
+
+| | chain at `8f6897d` | chain at `1292fe6` (current) |
+|---|---|---|
+| brand identified | 16 of 18 | 16 of 18 (17 after the second reading: Master Lock) |
+| best match "exact" | 0 | 0 |
+| a mass returned | 4 of 18 | 11 of 18 |
+| within 30% of measured | 2 | 5 |
+| off by more than a factor of 2 | 2 | 5 |
+| measured inside 1 std | 2 of 4 | 5 of 11 |
+| measured inside 2 std | 2 of 4 | 10 of 11 |
+| median absolute error, of those with a mass | 36% | 41% |
+| mean absolute error, of those with a mass | 36% | 429% |
+| cost | $0.67 (151 requests, 36 web searches) | $0.99 (219 requests, 52 web searches) |
+
+"Inside 2 std: 10 of 11" is not good news. A near match carries a std of 50% of its own estimate, so an estimate twelve times too high (large marker: 193 ± 102 g against 16 g measured) still counts as inside 2 std. Against the truth those intervals are useless; the relative error is the number to read.
+
+#### Every object, current chain (main `1292fe6`)
+
+| object | identified as (brand / model) | match level | estimate | measured | error | in 1 std | in 2 std | cost | page used | failure reason / what happened |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Chips can | Pringles / the Original | near | 156 ± 78 g | 205 g | −24% | yes | yes | $0.064 | candimensions.com | net weight 5.5 oz (156 g) from a page about can sizes; the scale also saw the can |
+| Master chef can | Master Chef / Ground Coffee, NET WT 10.5 OZ (297 g) | near | 865 ± 432 g | 414 g | +109% | no | yes | $0.035 | ubereats.com | a 30.5 oz can; the photo check said "sibling" & the label's 10.5 oz was read correctly, but the larger can's weight was used unscaled |
+| Cracker box | Cheez-It / Baked Snack Crackers | near | (none) | 411 g | | - | - | $0.054 | walmart.com | no weight extracted from any of 9 pages read |
+| Sugar box | Domino / Premium Pure Cane Granulated, NET WT 1 LB (453 g) | near | (none) | 514 g | | - | - | $0.053 | walmart.com | no weight extracted from any of 9 pages read; the second reading "corrected" the right 1 lb box to a 3.5 oz sample carton |
+| Tomato soup can | Campbell's / Tomato Soup | near | 305 ± 152 g | 349 g | −13% | yes | yes | $0.053 | campbells.com | net weight; the scale also saw the can |
+| Mustard bottle | French's / Classic Yellow Mustard 40% More | near | (none) | 603 g | | - | - | $0.053 | wholeandnatural.com | the two pages with a weight were multi-bottle cases (7 lb & 10.7 lb), rightly rejected on size |
+| Tuna fish can | StarKist / Chunk Light Tuna In Water | near | (none) | 171 g | | - | - | $0.057 | starkist.com | no weight extracted from any of 9 pages read; second reading changed 5 oz to a 3 oz can |
+| Pudding box | Jell-O / Instant Pudding & Pie Filling Chocolate | near | 110 ± 55 g | 187 g | −41% | no | yes | $0.056 | amazon.com | the 3.9 oz box; 187 g on the scale fits the larger 5.9 oz box plus carton (not verified) |
+| Gelatin box | Jell-O / Strawberry | near | 85 ± 43 g | 97 g | −12% | yes | yes | $0.044 | meijer.com | net weight 3 oz; the scale also saw the carton |
+| Potted meat can | SPAM / Classic | none | (none) | 370 g | | - | - | $0.053 | kroger.com | no weight extracted from any of 9 pages read, though seven page titles say "NET WT 12 OZ (340g)"; second reading changed it to a 2 oz mini can |
+| Bleach cleanser | Soft Scrub / Bleach | near | 306 ± 92 g | 1131 g | −73% | no | no | $0.064 | ontimesupplies.com | a carton of six 36 oz bottles (item weight 6.24 lb, which is itself too light for six); scaled by the volume ratio 0.11 |
+| Windex bottle | Windex / Original | near | 757 ± 379 g | 1022 g | −26% | yes | yes | $0.057 | talotsing.com | today's 23 fl oz bottle; YCB's is an older, larger "23% free" bottle |
+| Power drill | Black & Decker / LITHIUM | near | 989 ± 494 g | 895 g | +10% | yes | yes | $0.062 | ebay.com | a 12 V sibling model, tool only. FLAG: density check failed, but the fault is the YCB table's size (below) |
+| Padlock | none, then Master Lock / SECURITY | near | 2722 ± 1361 g | 304 g | +795% | no | yes | $0.056 | globalindustrial.com | a set of 12 padlocks, 6 lb. FLAG: density check failed (37,119 kg/m³), yet the mass was still returned |
+| Large marker | Expo / dry erase Low Odor Chisel | near | 193 ± 102 g | 16 g | +1120% | no | yes | $0.057 | webstaurantstore.com | shipping weight of a 12-pack. No flag raised |
+| Small marker | Expo | near | 213 ± 107 g | 8 g | +2500% | no | yes | $0.057 | uline.com | "Unit Weight 0.47 lbs" of a pack. No flag raised |
+| Timer | Marathon | near | (none) | 102 g | | - | - | $0.052 | marathonwatch.com | the maker's pages list no weight |
+| Rubik's Cube | none | near | (none) | 94 g | | - | - | $0.058 | ebay.com | no logo visible in the three views; pages read were other makers' cubes |
+
+The chain at `8f6897d` gave a mass for four objects: tomato soup 305 ± 152 g (−13%), gelatin box 95 ± 48 g (−2%), cracker box 113 ± 57 g (−72%, a 4 oz snack box taken for the full box) & bleach cleanser 472 ± 236 g (−58%, from a page that prints "1.04 lb" for a 36 oz bottle). Its full table is in the PR description. For the power drill it found four pages with weights (1.27 to 1.68 kg) & rejected them all on size, because the YCB table's size for the drill is wrong.
+
+#### Why it fails
+
+1. **Net weight in a title or a size line is usually not read as the product's weight.** Pages titled "Domino Sugar, 1 lb Box", "SPAM Classic, NET WT 12 OZ (340g)" or "French's Mustard, 20 oz" came back as "no weight found". When the same fact sat in a labelled line ("Net Weight 10.75 oz (305g)", "Weight: 3 Ounces") it was read. On pages for four of the objects a size such as "20 oz" was dropped as a capacity "in an unknown volume unit". This accounts for most of the seven objects with no mass. It is also the cheapest thing to fix, & for three objects the describe step had already read the net weight off the label in the photo (coffee 297 g, sugar 453 g, &, in the earlier run, soup 305 g).
+2. **Pack & case pages.** Grocery & office-supply listings are often for 4, 12 or 24 units. The size check caught the mustard cases; with no size on the page, nothing caught the 12 markers or the 12 padlocks. The density check flagged the padlock (37,000 kg/m³) but only as a note beside a mass that was still returned.
+3. **No page had usable dimensions, so nothing could be "exact".** Grocery pages do not list package size. Every mass therefore came out as a near match with a 50% std, however right or wrong.
+4. **The second reading made things worse for three objects.** Given the measured size, it replaced a correctly read size with a smaller one it reasoned its way to: the 1 lb sugar box became a 3.5 oz sample, the 12 oz SPAM a 2 oz mini can, the 5 oz tuna a 3 oz can. It did recover the padlock's maker.
+5. **Different sizes of one product look the same.** Master Chef 10.5 oz against 30.5 oz, Jell-O 3.9 oz against 5.9 oz, Soft Scrub by the bottle against by the carton. The photo check called these "sibling", correctly, but a sibling's weight is then used as it is unless both sizes are known.
+
+#### Old products & the answer key itself
+
+YCB's objects were bought around 2014. Where that seems to explain a result:
+
+- **Windex bottle (−26%).** The label reads "23% FREE", a promotional bottle larger than today's 23 fl oz one. 1,022 g on the scale fits about 32 fl oz of liquid plus the bottle. The chain found the right product at today's size. This miss is the product having changed, not the chain.
+- **Master chef can (+109%).** The can in the photo is 10.5 oz. Every listing the search found is the 30.5 oz can; the small can does not appear to be sold online now.
+- **Mustard bottle (no mass).** "40% MORE" is another promotional size.
+- **Chips can.** Pages give 147 g, 149 g, 156 g & 158 g for "the Original": the can's contents have changed over the years.
+- **Power drill.** An older model than any found; the chain used a current 12 V sibling.
+
+Two things about the answer key matter as much as age:
+
+- **The scale saw contents plus packaging; a product page gives net weight.** On the three clean food hits the chain reads 12% to 24% low for exactly that reason (soup −13%, gelatin −12%, chips −24%). Perfect lookup of net weight would still under-read: 453 g net for 514 g of sugar box (−12%), 297 g for 414 g of coffee can (−28%). An estimate of package weight would need adding.
+- **The YCB table's size for the power drill is wrong** (35 x 46 x 184 mm; the photo shows an ordinary drill about 20 cm tall). That one row made the old chain reject every drill page & made the current chain raise a false density alarm. The table's nine-hole peg test size is also wrong, as noted in `docs/answer_keys.md`. YCB sizes should not be trusted as measured sizes without a look.
+
+#### Limits
+
+- **18 objects, 12 of them groceries.** The result says most about packaged food, which the chain was not built on. The six durable goods did no better (one usable mass, the drill).
+- **Harder photos than a product shot, by design:** the object is small in the frame & the three views are whatever the rule picked, so a label can face away. Cropping to the object would probably help identification; it was not tried, to keep the input untouched.
+- **One run per chain.** Model calls are cached, so a rerun repeats the result; a fresh run would differ in which pages search returns.
+- **Not a clean before-&-after of B14.** The two runs share cached describe calls but searched at different times.
+- Nothing was tuned on these objects. If the chain is changed in response, YCB stops being a clean test of it.
+
+#### What this suggests next
+
+1. Read net weight from titles & size lines ("1 lb Box", "NET WT 12 OZ (340g)", "20 oz"), & accept the net weight the describe step reads off the label as a candidate. Mark it as net, & add a packaging allowance with its own uncertainty.
+2. Detect pack & case listings ("12/Pack", "Pack of 24", "6/Carton", "Set") & divide or reject. When the density check fails, do not return the mass.
+3. Stop the second reading from overriding a size that is printed on the object.
+4. Make the std of a near match depend on why it is near. "Same product, no size on the page" & "a different size of the product" should not both be 50%.
+5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.
