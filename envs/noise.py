@@ -17,10 +17,12 @@ TRAIN_JITTER_MM, TRAIN_OFFSET_MM = 10.0, 5.0  # the most an editor sees in train
 
 
 def _apply(obs, err, xp):
-    """err [..., 3]: errors in x (m), y (m) & yaw (radians)."""
+    """err [..., 3]: errors in x (m), y (m) & yaw (radians). Columns after the
+    first four (the pusher, or a visibility flag) are left as they are."""
     s, c, ds, dc = obs[..., 2], obs[..., 3], xp.sin(err[..., 2]), xp.cos(err[..., 2])
-    return xp.stack([obs[..., 0] + err[..., 0], obs[..., 1] + err[..., 1],
-                     s * dc + c * ds, c * dc - s * ds, obs[..., 4], obs[..., 5]], -1)
+    box = xp.stack([obs[..., 0] + err[..., 0], obs[..., 1] + err[..., 1],
+                    s * dc + c * ds, c * dc - s * ds], -1)
+    return xp.concatenate([box, obs[..., 4:]], -1)
 
 
 def add_noise(obs, jitter_mm=0.0, offset_mm=0.0, seed=0):

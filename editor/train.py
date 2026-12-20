@@ -23,9 +23,11 @@ def pick_device():
 
 
 def train(raw, setup=NARROW, epochs=30, batch=256, lr=3e-4, seed=0, verbose=True,
-          augment=None):
+          augment=None, random_pushes=False, dims=None):
     """Train an editor on a dict of arrays from datagen.generate. Returns it.
-    augment: applied to each batch of "real" recordings, e.g. envs.noise.training_noise."""
+    augment: applied to each batch of "real" recordings, e.g. envs.noise.training_noise.
+    random_pushes: each training example keeps only its first 1 to all pushes, so
+    one editor serves any number of test pushes. Validation uses them all."""
     device = pick_device()
     ds = {k: torch.as_tensor(v, dtype=torch.float32, device=device) for k, v in raw.items()}
     n = len(ds["theta_nom"])
@@ -36,7 +38,7 @@ def train(raw, setup=NARROW, epochs=30, batch=256, lr=3e-4, seed=0, verbose=True
         print(f"device={device}  train={n_train}  val={n_val}")
 
     torch.manual_seed(seed)
-    model = Editor(setup).to(device)
+    model = Editor(setup, **(dims or {})).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     total_steps = epochs * (n_train // batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=total_steps, pct_start=0.05)
@@ -44,8 +46,14 @@ def train(raw, setup=NARROW, epochs=30, batch=256, lr=3e-4, seed=0, verbose=True
 
     def run(idx):
         real = ds["obs_real"][idx]
+        mask = None
+        if random_pushes and model.training:
+            n_push = real.shape[1]
+            keep = torch.randint(1, n_push + 1, (len(idx), 1), device=device)
+            mask = torch.arange(n_push, device=device)[None] < keep
         mean, logvar = model(ds["obs_nom"][idx], augment(real) if augment else real,
-                             ds["actions"][idx], ds["theta_nom"][idx])
+                             ds["actions"][idx], ds["theta_nom"][idx],
+                             ds["context"][idx] if "context" in ds else None, mask)
         target = target_all[idx]
         return gaussian_nll(mean, logvar, target), (mean - target).abs().mean(0)
 

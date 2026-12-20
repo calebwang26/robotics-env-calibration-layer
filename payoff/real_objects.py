@@ -88,12 +88,15 @@ GOOD_MASS = 1.3                  # Part B's mass is "good" if within this factor
 @dataclass(frozen=True)
 class Row:
     """One condition: what the planner starts from ("truth", "defaults" or
-    "part_b") & the calibration budget (test pushes, simulated worlds), if any."""
+    "part_b") & the calibration budget (test pushes, simulated worlds), if any.
+    editor: a checkpoint of Part A's editor (payoff/editor.py) to calibrate with
+    instead of CMA-ES; then `worlds` is not used."""
 
     name: str
     start: str
     pushes: int = 0
     worlds: int = 0
+    editor: str = ""
 
 
 SMALL, LARGE = (2, 100), (5, 300)
@@ -195,9 +198,23 @@ def starting_estimate(start, true, obj):
 
 
 def make_calibrator(sim, row, seed):
-    """The one place that picks the calibration method. To use Part A's trained
-    editor, return another function `(estimate, pushes) -> estimate` here."""
+    """The one place that picks the calibration method: CMA-ES, or Part A's
+    trained editor when the row names one."""
+    if row.editor:
+        from payoff.editor import EditorCalibrator
+        return EditorCalibrator(sim, _load_editor(row.editor))
     return CmaCalibrator(sim, row.worlds, seed)
+
+
+_EDITORS = {}
+
+
+def _load_editor(path):
+    """Once per process."""
+    if path not in _EDITORS:
+        from editor.model import load_editor
+        _EDITORS[path] = load_editor(path)
+    return _EDITORS[path]
 
 
 def planner_config(size, base=PlannerConfig()):
