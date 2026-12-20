@@ -35,7 +35,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| B1 | Data: use open datasets with photos & true weights for training (owner's direction, 2026-12-19); which ones, & how big a hand-weighed test set is still needed, not yet decided | in progress | calebwang26 (with coding agent) | |
+| B1 | Data: train the predictor on ABO (Amazon Berkeley Objects; direct download, no request form), holding out the ABO-500 test objects; hand-weighed test set size still undecided | in progress | calebwang26 (with coding agent) | |
 | B2 | Object describer | todo | calebwang26 (with coding agent) | |
 | B3 | Search with cache | todo | calebwang26 (with coding agent) | |
 | B4 | Match checker | todo | calebwang26 (with coding agent) | |
