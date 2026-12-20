@@ -51,7 +51,7 @@ PUSHER_HALF_HEIGHT = 0.02   # m
 PUSHER_MASS = 0.1           # kg; light, so the force goes into the box, not the pusher
 PUSHER_DAMPING = 1.0        # N per (m/s): slows the pusher once the force stops
 PUSHER_BOX_FRICTION = 0.3   # fixed & known to the planner, see above
-MAX_FORCE = 30.0            # N; the strongest push allowed (the limit in push_box)
+MAX_FORCE = 30.0            # N; the strongest push allowed (payoff's own cap; push_box allows 300 N)
 
 START_GAP = 0.003           # m between pusher & box when the pusher is put down
 MAX_START_DISTANCE = 0.13   # m; further than any point of the box is from its center
