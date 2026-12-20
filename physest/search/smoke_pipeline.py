@@ -12,6 +12,11 @@ Two product sets:
   dev      the 12 products of the first live run (tracker item B13). The
            chain's rules were changed after looking at these results, so a
            score on this set says little.
+  heldout3 10 packaged goods (9 foods & drinks, 1 battery), chosen before the
+           rules for net weight, pack listings & dimension-less "exact" were
+           run on any of them.
+  heldout2 10 more branded products, chosen before the B19 rule changes were
+           run on them (the 20 below had been looked at by then).
   heldout  20 products chosen & written down here BEFORE the hardened chain
            (B14) was run on them, & not used to change any rule afterwards.
            14 are branded; 6 show no brand or logo in the photo. For those 6
@@ -254,6 +259,130 @@ HELDOUT = [
       block=("uline.com",), tags=("unbranded",)),
 ]
 
+# A second held-out set (tracker item B19). The 20 above were looked at while
+# fixing the chain, so they no longer count as unseen. These 10 were chosen &
+# written down on 2026-12-19 before the B19 rules were run on any of them.
+# All branded; the reference is the maker's own page (Adafruit designs & makes
+# its two boards). Photos are the makers' product shots.
+_LEATHERMAN = "https://www.leatherman.com/cdn/shop/files/"
+_VICTORINOX = "https://imageengine.victorinox.com/transform/"
+_AT = ("https://www.audio-technica.com/media/catalog/product/cache/"
+       "4c54125f062bf26160bb6e241a5e0899/a/t/")
+HELDOUT2 = [
+    P("leatherman_wingman", "Leatherman Wingman multi-tool",
+      _LEATHERMAN + "wingman_20260402201906_plfc.jpg",
+      (3.8 * IN, 1.27 * IN, 0.56 * IN), 7 * LB / 16,
+      "leatherman.com/products/wingman: 'Weight 7 oz'",
+      must=[("wingman",)], tags=("siblings",)),
+    P("leatherman_signal", "Leatherman Signal multi-tool",
+      _LEATHERMAN + "signal_20260402201811_dz9x.jpg",
+      (4.5 * IN, 1.5 * IN, 0.63 * IN), 7.5 * LB / 16,
+      "leatherman.com/products/signal: 'Weight 7.5 oz'",
+      must=[("signal",)], tags=("siblings",)),
+    P("victorinox_tinker", "Victorinox Tinker pocket knife",
+      _VICTORINOX + "f0cc93cf-2dd3-4fa9-b5e9-01c14762e8a4/SAK_1_4603__S1",
+      (3.6 * IN, 1.0 * IN, 0.6 * IN), 2.2 * LB / 16,
+      "victorinox.com .../Tinker/p/1.4603: 'Weight: 2.2 oz'",
+      must=[("tinker",)], must_not=("super", "deluxe", "small"), tags=("siblings",)),
+    P("victorinox_climber", "Victorinox Climber pocket knife",
+      _VICTORINOX + "b930a3ee-e28e-40e8-bb94-6f4dbc02bddf/SAK_1_3703__S1",
+      (3.6 * IN, 1.0 * IN, 0.7 * IN), 2.9 * LB / 16,
+      "victorinox.com .../Climber/p/1.3703: 'Weight: 2.9 oz'",
+      must=[("climber",)], tags=("siblings",)),
+    P("arduino_leonardo", "Arduino Leonardo board (no size given)",
+      "https://store.arduino.cc/cdn/shop/files/A000057_03.front_1200x900.jpg",
+      None, 0.020,
+      "store.arduino.cc/products/arduino-leonardo-with-headers tech specs: 'Weight 20 g'",
+      must=[("leonardo",)], tags=("siblings",)),
+    P("ath_m40x", "Audio-Technica ATH-M40x headphones (no size given)",
+      _AT + "ath-m40x_01a.png", None, 0.240,
+      "audio-technica.com/en-us/ath-m40x: 'Weight 240 g (8.5 oz), without cable and connector'",
+      must=[("m40x",)], tags=("siblings",)),
+    P("at2035", "Audio-Technica AT2035 microphone",
+      _AT + "at2035_01a.png", (170.0 * MM, 52.0 * MM, 52.0 * MM), 0.403,
+      "audio-technica.com/en-us/at2035: 'Weight 403 g (14.2 oz)'",
+      must=[("at2035",)], must_not=("pk", "studio")),
+    P("nalgene_16", "Nalgene 16 oz wide mouth bottle",
+      "https://nalgene.com/wp-content/uploads/2020/12/2020-0416-Graphic-1.jpg",
+      (70 * MM, 70 * MM, 165 * MM), 0.0885,
+      "nalgene.com/product/16oz-wide-mouth-bottle/: 'Weight 3.125 oz (88.5g)' "
+      "(the photo shows only the top half of the bottle)",
+      must=[("nalgene",), ("16", "500ml", "500 ml", "0.5l", "0.5 l", "0,5")],
+      must_not=("narrow",), tags=("siblings",)),
+    P("adafruit_cpx", "Adafruit Circuit Playground Express board (no size given)",
+      "https://cdn-shop.adafruit.com/970x728/3333-05.jpg", None, 0.0089,
+      "adafruit.com/product/3333: 'Weight: 8.9g' (the board is held in a hand in the photo)",
+      must=[("circuit playground",), ("express",)], must_not=("bluefruit",),
+      tags=("siblings",)),
+    P("adafruit_feather_m0", "Adafruit Feather M0 Basic Proto board",
+      "https://cdn-shop.adafruit.com/970x728/2772-09.jpg",
+      (51 * MM, 23 * MM, 8 * MM), 0.0046,
+      "adafruit.com/product/2772: 'Weight: 4.6g'",
+      must=[("feather m0",), ("basic", "proto")], tags=("siblings",)),
+]
+
+# ---- third list: packaged goods (B19, the fixes from the YCB run) ----------------
+# Chosen 2026-12-19, before the net-weight, pack-count, sanity-block &
+# exact-without-dimensions rules were run on any of them. The earlier lists
+# hold no packaged consumables, & those rules are about exactly that.
+#
+# What "published weight" means here: for the foods, the label's net weight
+# plus the weight of each empty packaging part as weighed by Open Food Facts
+# contributors (the "packagings" entries of the product's record). So it is a
+# weighed number put online by volunteers, not a maker's figure, & that site
+# is blocked from the search for these products. No package sizes are
+# published, so the chain gets a photo (the front of the pack) & no size.
+_OFF = "https://images.openfoodfacts.org/images/products/"
+_OFF_BLOCK = ("openfoodfacts.org",)
+
+
+def _off(id, name, image, net_g, packaging_g, parts, must, **kw):
+    return P(id, name + " (no size given)", _OFF + image, None, (net_g + packaging_g) / 1000,
+             f"openfoodfacts.org record: net {net_g:g} g + packaging {packaging_g:g} g ({parts})",
+             must=must, block=_OFF_BLOCK, tags=("packaged",), **kw)
+
+
+HELDOUT3 = [
+    _off("barilla_spaghetti_500", "Barilla Spaghetti n.5, 500 g box",
+         "807/680/019/5057/front_en.3881.full.jpg", 500, 15.88, "cardboard box",
+         must=[("barilla",), ("spaghetti",)], must_not=("integral", "whole", "gluten")),
+    _off("nutella_1kg", "Nutella 1 kg glass jar",
+         "301/762/042/5035/front_en.583.full.jpg", 1000, 453.7,
+         "glass jar 443, lid 8, backing 2.2, seal 0.3, labels 0.2",
+         must=[("nutella",)], must_not=("biscuit", "b-ready", "go")),
+    _off("barilla_pesto_190", "Barilla Pesto alla Genovese, 190 g glass jar",
+         "807/680/951/3753/front_en.347.full.jpg", 190, 153.27,
+         "glass jar 142.56, metal lid 9.56, label 1.15",
+         must=[("barilla",), ("pesto",)], must_not=("rosso", "calabrese")),
+    _off("lindt_noir_100", "Lindt Excellence dark chocolate bar, 100 g",
+         "304/692/002/2651/front_en.159.full.jpg", 100, 11.6, "card sleeve 10.19, foil 1.41",
+         must=[("lindt",)]),
+    _off("mars_bar_51", "Mars bar, 51 g",
+         "500/015/940/7236/front_en.125.full.jpg", 51, 0.5, "wrapper",
+         must=[("mars",)], must_not=("ice", "protein", "drink")),
+    _off("quaker_cruesli_450", "Quaker Cruesli nut mix cereal, 450 g box",
+         "316/893/001/0265/front_en.297.full.jpg", 450, 58.9, "card box 52, inner bag 6.9",
+         must=[("cruesli", "cruesly")]),
+    _off("lu_prince_300", "LU Prince chocolate biscuits, 300 g",
+         "762/221/044/9283/front_en.605.full.jpg", 300, 6.89, "film 3.35, card sleeve 3.54",
+         must=[("prince",)]),
+    _off("alesto_almonds_200", "Alesto shelled almonds, 200 g bag",
+         "000/002/072/4696/front_en.384.full.jpg", 200, 6.69, "plastic bag",
+         must=[("alesto",), ("amande", "almond", "mandel")]),
+    # A drink: pages give a volume, not a net weight. 1 l of water is taken as 1,000 g.
+    _off("san_pellegrino_1l", "S.Pellegrino sparkling water, 1 l PET bottle",
+         "800/227/001/4901/front_en.304.full.jpg", 1000, 38.58,
+         "PET bottle 34.33, cap 2.35, label 1.9; 1 l of water taken as 1,000 g",
+         must=[("pellegrino",)], must_not=("glass", "verre", "vetro", "aranciata", "limonata")),
+    # Not a consumable, but almost always sold in packs: the pack-count rule's case.
+    P("energizer_9v", "Energizer Max 9V alkaline battery",
+      "https://upload.wikimedia.org/wikipedia/commons/2/28/Energizer_9v_PP3_Alkaline_battery.jpg",
+      (48.5 * MM, 26.5 * MM, 17.5 * MM), 0.045,
+      "data.energizer.com/pdfs/522.pdf: 'Typical Weight: 45 grams'",
+      must=[("energizer",), ("9v", "9 v", "9-volt", "9 volt", "522")],
+      must_not=("lithium", "recharge"), tags=("packs",)),
+]
+
 # The dev set in the same form. `must` is the product's plain name; nothing is blocked.
 _DEV_MUST = {
     "stanley_bottle": [("stanley",), ("1.5", "1-5", "1.4 l", "1.4l")],
@@ -271,7 +400,7 @@ _DEV_MUST_NOT = {"msr_pocketrocket2": ("deluxe",), "raspberry_pi_3b": ("b+", "pl
 DEV = [P(pid, name, photo, dims, kg, where, must=_DEV_MUST[pid],
          must_not=_DEV_MUST_NOT.get(pid, ()))
        for pid, name, photo, dims, kg, where in DEV]
-SETS = {"dev": DEV, "heldout": HELDOUT}
+SETS = {"dev": DEV, "heldout": HELDOUT, "heldout2": HELDOUT2, "heldout3": HELDOUT3}
 
 
 def same_product(product, title, url):
@@ -347,12 +476,19 @@ def main(argv=None):
     ap.add_argument("--photo-dir", default=os.path.join("data", "search_smoke", "photos"))
     ap.add_argument("--trace-dir", default=os.path.join("data", "search_smoke", "traces"),
                     help="the full readable trace of each product is written here")
+    ap.add_argument("--fallback", action="store_true",
+                    help="when search gives no mass, ask the learned estimator. Off by "
+                         "default, so the table scores search alone; with it, those rows "
+                         "are marked [learned estimator] & counted separately")
+    ap.add_argument("--checkpoints", default=None,
+                    help="folder with the estimator's trained heads (default: its own)")
     a = ap.parse_args(argv)
 
     cache = Cache(a.cache_dir)
     spent_before = len(ledger.read(a.cache_dir))
     os.makedirs(a.trace_dir, exist_ok=True)
-    rows, n = [], {"run": 0, "mass": 0, "in1": 0, "in2": 0, "exact": 0, "exact_right": 0}
+    rows, n = [], {"run": 0, "mass": 0, "in1": 0, "in2": 0, "exact": 0, "exact_right": 0,
+                   "fb": 0, "fb_in1": 0, "fb_in2": 0}
     for product in SETS[a.which]:
         pid, name, published = product["id"], product["name"], product["kg"]
         if a.only and pid not in a.only:
@@ -363,8 +499,9 @@ def main(argv=None):
             rows.append(f"| {name} | PHOTO FAILED: {type(e).__name__} {e} |")
             continue
         query = ObjectQuery(id=pid, image_paths=(photo,), dimensions_m=product["dims"])
-        estimate, trace = pipeline.run_pipeline(query, blocked_domains=product["block"],
-                                                cache=cache)
+        estimate, trace = pipeline.run_pipeline(
+            query, blocked_domains=product["block"], cache=cache,
+            estimator=None if a.fallback else False, estimator_checkpoints=a.checkpoints)
         with open(os.path.join(a.trace_dir, pid + ".txt"), "w", encoding="utf-8") as f:
             f.write(pipeline.format_trace(estimate, trace))
         with open(os.path.join(a.trace_dir, pid + ".json"), "w", encoding="utf-8") as f:
@@ -381,7 +518,17 @@ def main(argv=None):
         status = right_page_status(product, trace)
         mass = estimate.params.get("mass")
         n["run"] += 1
-        if mass is not None:
+        if mass is not None and trace.fallback:
+            # Not a search result: the estimator's answer, scored on its own.
+            z = abs(mass.mean - published) / mass.std
+            est = (f"{mass.mean * 1000:.1f} +- {mass.std * 1000:.1f} g "
+                   f"[learned estimator, source {mass.source}]")
+            err = f"{(mass.mean - published) / published:+.0%}"
+            in1, in2 = ("yes" if z <= 1 else "no"), ("yes" if z <= 2 else "no")
+            n["fb"] += 1
+            n["fb_in1"] += z <= 1
+            n["fb_in2"] += z <= 2
+        elif mass is not None:
             z = abs(mass.mean - published) / mass.std
             est = f"{mass.mean * 1000:.1f} +- {mass.std * 1000:.1f} g"
             err = f"{(mass.mean - published) / published:+.0%}"
@@ -412,6 +559,10 @@ def main(argv=None):
     print(f"\n{n['run']} products: mass for {n['mass']}, within 1 std {n['in1']}, within 2 std "
           f"{n['in2']}; verdict 'exact' for {n['exact']}, of which the chosen page passes the "
           f"automatic same-product test for {n['exact_right']}")
+    if a.fallback:
+        print(f"no mass from search for {n['run'] - n['mass']}; the learned estimator answered "
+              f"for {n['fb']} of them: within 1 of its own std {n['fb_in1']}, within 2 std "
+              f"{n['fb_in2']}")
     print("this run: " + ledger.format_total(ledger.total(a.cache_dir, since=spent_before)))
     print("all runs in this cache: " + ledger.format_total(ledger.total(a.cache_dir)))
     print(f"traces written to {a.trace_dir}/")

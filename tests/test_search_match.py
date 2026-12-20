@@ -223,11 +223,59 @@ def test_near_match_scales_by_volume_and_is_wider():
     est = to_estimate.to_estimate("kettle_01", NEAR, specs_with(dims=theirs, item_kg=1.0),
                                   dimensions_m=OURS)
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(1.0 / 1.1 ** 3)   # same density, smaller box
-    assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_REL_STD)
+    ratio = 1.0 / 1.1 ** 3
+    assert mass.mean == pytest.approx(ratio)            # same density, smaller box
+    # The near std, plus half of the correction as one more independent error.
+    assert mass.std == pytest.approx(mass.mean * math.hypot(
+        to_estimate.NEAR_REL_STD, to_estimate.SCALE_STD_SHARE * (1 - ratio)))
     assert mass.source == "near_match"
     assert mass.reference == PAGE.url and "volume ratio" in mass.note
     assert roundtrip(est) == est
+
+
+# ---------- scaling must not trust a nonsense size ----------
+def near_mass(theirs, photo_check=None, error=0.15, ours=OURS):
+    verdict = MatchVerdict(level="near", score=0.5, dimension_error=error)
+    return to_estimate.mass_from_match(verdict, specs_with(dims=theirs, item_kg=1.0),
+                                       ours, photo_check=photo_check)
+
+
+def test_photo_check_same_means_the_weight_is_never_scaled():
+    # The live failure: a multi-tool measured 10.2 x 3.1 x 1.3 cm, & its own
+    # page listed 10.2 x 15.2 x 3.1 cm (closed length, open length, width).
+    ours, listed = (0.102, 0.031, 0.013), (0.102, 0.152, 0.031)
+    mass = near_mass(listed, photo_check="same", error=3.9, ours=ours)
+    assert mass.mean == pytest.approx(1.0)
+    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)   # sizes disagree: wide
+    assert "not scaled" in mass.note and "does not fit ours" in mass.note
+    # Sizes that do agree earn the tighter near std; still no scaling.
+    mass = near_mass(scaled(OURS, 1.1), photo_check="same", error=0.10)
+    assert mass.mean == pytest.approx(1.0)
+    assert mass.std == pytest.approx(to_estimate.NEAR_REL_STD)
+
+
+def test_a_listed_size_of_another_shape_is_not_scaled_by():
+    ours, listed = (0.102, 0.031, 0.013), (0.102, 0.152, 0.031)
+    mass = near_mass(listed, photo_check="sibling", error=3.9, ours=ours)
+    assert mass.mean == pytest.approx(1.0)                              # not 0.09
+    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert "different shape" in mass.note
+
+
+def test_scale_factor_is_bounded():
+    # Same shape, but 1.3x bigger on every side: volume ratio 0.46, under the bound.
+    mass = near_mass(scaled(OURS, 1.3), error=0.30)
+    assert mass.mean == pytest.approx(1.0) and "outside 0.5 to 2.0" in mass.note
+    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert to_estimate.scale_factor(OURS, scaled(OURS, 1.25))[0] == pytest.approx(1 / 1.25 ** 3)
+
+
+def test_std_grows_with_the_scale_factor():
+    small, large = near_mass(scaled(OURS, 1.02)), near_mass(scaled(OURS, 0.80))
+    assert small.std / small.mean < large.std / large.mean
+    ratio = 1 / 0.8 ** 3                                # 1.95: nearly the upper bound
+    assert large.mean == pytest.approx(ratio)
+    assert large.std / large.mean > 0.5                 # never narrow after a big scale
 
 
 def test_near_match_without_sizes_is_unscaled_and_widest():
@@ -359,3 +407,52 @@ def test_photo_check_caps_exact_and_never_raises():
                              photo_check="same").level == "near"
     with pytest.raises(ValueError):
         match.check_match(QUERY, DESCRIPTION, PAGE, exact, photo_check="maybe")
+
+
+# ---------- stated sizes, product names & pack counts ----------
+def test_stated_size_match_compares_across_units():
+    assert match.stated_size_match("NET WT 12 OZ (340g)", "SPAM Classic, 340 g can")
+    assert match.stated_size_match("NET WT 1 LB", "Domino Sugar 16 oz Box")
+    assert not match.stated_size_match("NET WT 12 OZ", "SPAM Classic 7 oz")
+    assert not match.stated_size_match("12 FL OZ", "12 oz can")            # volume vs weight
+    assert not match.stated_size_match("Classic", "SPAM Classic 12 oz")    # nothing printed
+    assert match.quantities("10 3/4 OZ (305g)") == {"305 g"}               # not "4 oz"
+
+
+def test_name_words_in_title_is_conservative():
+    assert match.name_words_in_title("Baked Snack Crackers", "Cheez-It",
+                                     "Cheez-It Baked Snack Crackers Original 12.4 oz")
+    assert not match.name_words_in_title("Original", "Cheez-It", "Cheez-It Original")  # one word
+    assert not match.name_words_in_title("Tomato Soup Condensed", "Brandt", "Brandt Chicken Soup")
+
+
+def test_pack_count_reads_only_explicit_counts():
+    assert extract.pack_count("EXPO Dry Erase Markers, Chisel Tip, 12/Pack")[0] == 12
+    assert extract.pack_count("Master Lock Padlock, Set of 12")[0] == 12
+    assert extract.pack_count("Soft Scrub Cleanser 6 x 36 oz")[0] == 6
+    assert extract.pack_count("Markers, black, one dozen")[0] == 12
+    assert extract.pack_count("Mustard 20 oz", "sold by the case") == (None, "by the case")
+    for single in ("Cheez-It Crackers 12.4 oz Box", "Leather phone case", "Tea bags 100 ct",
+                   "Board 2 x 4 inch", "Markers 12-Count"):
+        assert extract.pack_count(single) == (1, "")
+
+
+def test_net_weight_only_mass_and_pack_division():
+    specs = ProductSpecs(url=PAGE.url, net_weight=SpecValue(0.340, "kg", "NET WT 12 OZ (340g)"))
+    exact = MatchVerdict(level="exact", score=0.85)
+    mass = to_estimate.mass_from_match(exact, specs)
+    assert mass.mean == pytest.approx(0.340 * 1.18) and "net weight" in mass.note
+    # A net weight is per unit already: a pack count does not divide it.
+    assert to_estimate.mass_from_match(exact, specs, pack_count=12).mean == mass.mean
+    assert to_estimate.mass_from_match(exact, specs, pack_count=None) is None
+    item = specs_with(item_kg=1.2)
+    assert to_estimate.mass_from_match(exact, item, pack_count=12).mean == pytest.approx(0.1)
+
+
+def test_stated_size_conflict_and_brand_plus_name_word():
+    assert match.stated_size_conflict("NET WT 10.5 OZ (297 g)", "30.5 oz Can - Case of 6")
+    assert not match.stated_size_conflict("NET WT 12 OZ (340g)", "340 g")
+    assert not match.stated_size_conflict("Classic", "12 oz")        # nothing printed on ours
+    assert not match.stated_size_conflict("12 FL OZ", "340 g")       # volume vs weight
+    assert match.name_word_in_title("Classic; Glorious", "Brandt", "Brandt Classic, 12 oz")
+    assert not match.name_word_in_title("Brandt", "Brandt", "Brandt Classic, 12 oz")

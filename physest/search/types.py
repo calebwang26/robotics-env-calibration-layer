@@ -93,6 +93,10 @@ class ProductSpecs:
     # quote; each one's `note` is the page's own label for that variant.
     # Empty when the page lists one weight or none. `item_weight` above is the
     # one chosen from them (see extract.choose_item_weight).
+    # Net weight of the CONTENTS of a packaged consumable, as printed on the
+    # pack ("NET WT 12 OZ (340g)", "1 lb Box"). Not the item's weight: the
+    # can, box or bottle is on top of it. None for anything else.
+    net_weight: SpecValue | None = None
     item_weight_options: tuple[SpecValue, ...] = ()
     # When the options could not be told apart, `item_weight` is their
     # midpoint & this is half their range in kg; otherwise None.

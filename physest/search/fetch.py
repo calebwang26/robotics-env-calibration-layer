@@ -20,8 +20,10 @@ exactly the same text. Fetching is free, so nothing is written to the ledger.
 """
 
 import html
+import http.client
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # A descriptive, generic client name: no personal or project details.
@@ -70,8 +72,13 @@ def http_get(url):
     """One GET request. Returns the body as text. Raises FetchError."""
     if not url.lower().startswith(("http://", "https://")):
         raise FetchError(f"not an http(s) URL: {url!r}")
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    # Search results sometimes carry a raw space or an accented letter in the
+    # address ("/search?q=Alesto Amêndoas"), which the HTTP library refuses
+    # outright. Percent-encode those; "%" stays, so an address that is
+    # already encoded is not encoded twice.
+    url = urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%~")
     try:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
             kind = response.headers.get_content_type()
             # Only HTML & plain text are page text. A PDF or an image is not.
@@ -79,10 +86,16 @@ def http_get(url):
                 raise FetchError(f"not a web page (content type {kind})")
             body = response.read(MAX_BYTES + 1)
             charset = response.headers.get_content_charset() or "utf-8"
+    except FetchError:
+        raise
     except urllib.error.HTTPError as e:
         raise FetchError(f"HTTP {e.code}") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise FetchError(f"{type(e).__name__}: {getattr(e, 'reason', e)}") from e
+    except (ValueError, http.client.HTTPException) as e:
+        # A malformed address or a broken reply: one unreadable page, never a
+        # crash of the whole run.
+        raise FetchError(f"{type(e).__name__}: {e}") from e
     if len(body) > MAX_BYTES:
         raise FetchError(f"page is larger than {MAX_BYTES:,} bytes")
     try:
