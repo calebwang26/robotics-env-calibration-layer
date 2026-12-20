@@ -19,8 +19,8 @@ reads the 10,000-vertex "simplified" scan (millimeters) & reports:
 Rules fixed before the run: every object with a mesh on disk & a row in the
 metadata is included; none are dropped for looking odd.
 
-Run:  uv run python -m physest.geometry.hilo_check --root data/hilo
-      (expects objects_metadata.csv & simplified/<ID>_simplified.obj)
+Run:  uv run python -m physest.geometry.hilo_check --root data/hilo --download
+      (--download fetches objects_metadata.csv & simplified/<ID>_simplified.obj)
 """
 
 import argparse
@@ -34,6 +34,22 @@ from physest.geometry.mass_properties import box_inertia, mass_properties
 from physest.geometry.mesh_io import read_mesh
 
 MM = 0.001
+ZIP_URL = "https://zenodo.org/api/records/15263380/files/HILO_Dataset.zip/content"
+
+
+def download(root):
+    """Fetch the metadata table & the 253 simplified meshes (87 MB) out of
+    the 39.5 GB zip, by asking the server for just those byte ranges."""
+    from physest.datasets.remote import fetch_zip_members, open_remote_zip
+    archive, _ = open_remote_zip(ZIP_URL)
+    wanted = {}
+    for name in archive.namelist():
+        if name.endswith("objects_metadata.csv"):
+            wanted[name] = "objects_metadata.csv"
+        elif "/simplified/" in name and name.endswith(".obj"):
+            wanted[name] = "simplified/" + name.rsplit("/", 1)[1]
+    fetch_zip_members(ZIP_URL, wanted, root, max_member_mb=50)
+    return len(wanted)
 
 
 def load_rows(root):
@@ -155,7 +171,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--root", default="data/hilo")
     parser.add_argument("--out", default="data/b23/hilo_results.json")
+    parser.add_argument("--download", action="store_true",
+                        help="fetch the metadata & simplified meshes first (87 MB)")
     args = parser.parse_args()
+    if args.download:
+        print(f"fetched {download(args.root)} files into {args.root}")
     results, missing = run(args.root)
     summary = summarise(results)
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)

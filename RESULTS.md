@@ -1309,6 +1309,163 @@ Two things about the answer key matter as much as age:
 5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.
 
 
+### B23: center of mass & rotational inertia from the object's real shape (2026-12-20)
+
+**Question.** The scene builder treats every object as a uniform box with its mass in the middle. The real pipeline starts from a 3D scan at true scale. If we compute the center of mass & the inertia from the scanned shape instead, assuming the object has the same density everywhere, how close do we get on real objects, & how wide should the uncertainty be?
+
+**Short answer.**
+
+- On real scan meshes, the shape-based center of mass is typically twice as close as the box center: median error 2.4% of the object's longest side against 4.7%. It helps the typical object, not the worst ones: the 90th-percentile error is 14.8% against 15.3%, & on about a third of objects the box center was closer.
+- Inertia from the shape, given the right mass, has a median error of 9% against 23% to 27% for a uniform box. A uniform box overstates inertia on almost every real household object (HILO: by 43% at the median).
+- The uniform-density assumption is the error, not the arithmetic. Our mesh code matches the volumes listed for 253 HILO scans to within 1% on 99% of them.
+- **Every center of mass & inertia "truth" below is X-ray-derived, not measured.** Nobody balanced or swung these objects. We found no dataset of measured inertia for real objects, so inertia is validated only as geometry given mass, & against an X-ray reconstruction.
+- The honest std turned out wider than the first fit said. The shipped numbers: center of mass std = 8% of the side along the longest side & 5% along the others; inertia std = 28% of its value, before the mass uncertainty is added.
+
+Code: `physest/geometry/` (see its README). Checks: `python -m physest.geometry.xden_check` & `python -m physest.geometry.hilo_check`.
+
+#### What was compared
+
+XDen-1K gives each object as a grid of 1.6 mm cells with a density reconstructed from two X-rays. Its density-weighted center is the X-ray-derived center of mass. 828 objects are usable (the loader drops 54 whose files disagree on size). Predictors, all from shape alone:
+
+| name | what it is |
+|---|---|
+| box center | the center of the bounding box. Today's default. |
+| shape (grid) | centroid of the grid's filled cells, with sealed hollow spaces filled in, all at one density. |
+| material (grid) | centroid of the filled cells only. Shown for reference. |
+| mesh | the dataset's own scan mesh, run through `physest.geometry.mass_properties`. This is what the real pipeline would have. |
+
+Rules, fixed in code before any report-half object was scored (commit `b83e9e4`): objects are split into a fit half & a report half by a hash of their id (414 each). Anything fitted uses the fit half; every score below is from the report half. Error is divided by object size: per-axis error by the side along that axis, 3D distance by the longest side. Meshes are 16 MB each, so they were fetched for a fixed random sample of 150 report-half objects (2.4 GB), chosen before scoring.
+
+#### Center of mass (truth: X-ray-derived, not measured)
+
+Report half, real scan meshes, 150 objects. This is the row to believe.
+
+| predictor | 3D error / longest side: median | mean | 90th pct | median, mm | per-axis error / side: median | mean |
+|---|---|---|---|---|---|---|
+| box center (of the mesh) | 4.7% | 6.7% | 15.3% | 5.7 | 1.9% | 4.2% |
+| **mesh** | **2.4%** | 5.2% | 14.8% | 3.0 | 1.3% | 3.2% |
+| shape (grid), same objects | 1.6% | 3.3% | 9.2% | 2.0 | 0.4% | 1.5% |
+
+Report half, grid-based, all 414 objects.
+
+| predictor | 3D error / longest side: median | mean | 90th pct | median, mm | per-axis error / side: median | mean |
+|---|---|---|---|---|---|---|
+| box center | 4.7% | 6.6% | 14.9% | 5.7 | 1.6% | 3.8% |
+| shape (grid) | 1.5% | 3.2% | 9.3% | 2.0 | 0.3% | 1.5% |
+| material (grid) | 1.5% | 3.4% | 10.1% | 2.0 | 0.3% | 1.6% |
+
+Why the mesh row is worse than the grid row, & why it is still the honest one. The grid's filled cells already show where the material is. A half-full bottle's grid holds the liquid & little else, so its "shape" centroid lands on the liquid. A scan of the same bottle shows a closed bottle, & its centroid is mid-height. In the fit half one such bottle was off by 37% of its length from the mesh & 3% from the grid. The grid row is therefore a best case that a surface scan cannot reach. The mesh row also carries any misalignment between the scan & the X-ray grid, which is the dataset's, not ours; we cannot separate the two.
+
+Counted after scoring, as description only: the mesh centroid was closer to the truth than the box center on 100 of the 150 objects.
+
+By category (grid-based shape, 3D error / longest side; categories with at least 8 report-half objects; truth: X-ray-derived, not measured). There are too few meshes per category for a mesh version of this table.
+
+| category | objects | box center: median | mean | shape (grid): median | mean |
+|---|---|---|---|---|---|
+| Bottle | 23 | 6.4% | 6.6% | 1.6% | 2.1% |
+| Box | 9 | 1.6% | 1.7% | 0.3% | 0.8% |
+| Clip | 11 | 3.0% | 6.7% | 0.4% | 1.9% |
+| Cup | 23 | 7.9% | 7.5% | 1.7% | 1.9% |
+| Doll | 16 | 7.2% | 7.9% | 2.3% | 3.5% |
+| Hammer | 11 | 15.8% | 16.8% | 6.2% | 8.2% |
+| Jar | 8 | 3.2% | 4.3% | 2.7% | 3.3% |
+| Plate | 8 | 1.1% | 2.6% | 0.5% | 0.9% |
+| Pliers | 15 | 3.4% | 4.4% | 5.9% | 5.1% |
+| Scissors | 13 | 4.2% | 4.8% | 15.3% | 12.6% |
+| Screwdriver | 22 | 14.0% | 14.1% | 8.5% | 8.1% |
+| Spoon | 10 | 9.1% | 9.2% | 1.2% | 5.5% |
+| Toy | 18 | 5.8% | 7.3% | 1.0% | 1.6% |
+| other (104 categories) | 227 | 3.9% | 5.7% | 1.2% | 2.3% |
+
+Shape is **worse** than the box center for scissors & pliers: light plastic handles take up much of the shape while the metal carries the mass, so the uniform-density centroid is pulled toward the handles. Hammers & screwdrivers improve but stay 6% to 8% off. These are the objects where the material would have to be known per part.
+
+43 of the 414 report-half objects have a single density in the dataset's reconstruction, which makes the grid-based shape exactly right for them by construction. Without them the grid-based shape row reads 1.9% median & 3.6% mean (371 objects) instead of 1.5% & 3.2%.
+
+#### Inertia (truth: X-ray-derived, not measured)
+
+Ixx, Iyy & Izz about the center of mass, along the dataset's axes, given the X-ray-derived mass. So this isolates how the mass is spread, not how much there is.
+
+| predictor | objects | median predicted / truth | abs error: median | mean | 90th pct |
+|---|---|---|---|---|---|
+| uniform box, grid bounding box | 414 | 1.26 | 27.0% | 38.9% | 92.2% |
+| shape (grid) | 414 | 1.00 | 3.4% | 8.8% | 27.6% |
+| uniform box, mesh bounding box (computed after scoring) | 150 | 1.22 | 23.3% | 34.8% | - |
+| **mesh** | 150 | 0.94 | 9.3% | 15.9% | 40.2% |
+| shape (grid), same objects | 150 | 1.00 | 3.7% | 9.4% | 28.3% |
+
+The mesh reads 6% low at the median. The same best-case caveat applies to the grid rows.
+
+In use, the mass error dominates: inertia is mass times a shape factor, so a mass known to a factor of 1.5 gives an inertia no better than that, whatever the shape code does.
+
+**Search for measured inertia data.** A brief search found no dataset of measured inertia tensors of real everyday objects. The nearest: Nadeau et al. (arXiv 2302.06685), 20 workshop tools with "ground truth inertial parameters" built from community CAD files, with no statement that anything was measured; a Mendeley trifilar-pendulum set (zww548rfbn) that measures a few test bodies of known shape to validate a rig; & Blaha et al. (arXiv 2503.13137), a method for measuring inertia from a throw, not a dataset. So inertia here is validated as geometry given mass (exact on shapes with textbook answers) & against X-ray-derived values, never against a measurement.
+
+#### How wide the std has to be
+
+The std attached to each estimate is the root-mean-square error measured on the fit half, as a fraction of the side (center of mass) or of the value (inertia).
+
+| fitted on (fit half only) | objects | center of mass, longest side | other sides | inertia |
+|---|---|---|---|---|
+| grid-based shape (first pass) | 414 | 0.049 | 0.018 | 0.17 |
+| real scan meshes (second pass, shipped as 0.08, 0.05 & 0.28) | 140 | 0.079 | 0.051 | 0.28 |
+
+The longest side gets its own number because density differences mostly run along an object's length (head & handle).
+
+What happened, in order, because the rules said "score once":
+
+1. **First pass.** The spread was fitted on the grid-based shape & the report half was scored once (commit `b83e9e4`). On the grid-based rows it behaved as fitted. On the 150 real meshes it was too narrow.
+2. **Second pass.** Meshes for a fixed random sample of 140 fit-half objects were fetched (2.2 GB more), the spread was refitted on those, & coverage on the report half was computed again. The refit used fit-half objects only, but the decision to refit came from seeing report-half coverage, so the second-pass coverage is not a clean first look. The error tables above are identical in both passes; only the std, & so the coverage, changed.
+
+Share of report-half errors within 1 & 2 std (a bell curve would give 68% & 95%; truth: X-ray-derived, not measured):
+
+| prediction | std used | within 1 std | within 2 std |
+|---|---|---|---|
+| center of mass, mesh (150) | first pass | 65.6% | 80.7% |
+| center of mass, mesh (150) | shipped | 84.9% | 94.0% |
+| center of mass, shape (grid) (414) | first pass | 84.1% | 93.7% |
+| center of mass, shape (grid) (414) | shipped | 94.5% | 99.0% |
+| inertia, mesh (150 x 3 axes) | first pass | 68.9% | 81.8% |
+| inertia, mesh (150 x 3 axes) | shipped | 78.9% | 88.9% |
+| center of mass, box center with today's default std (0.144 x side) | - | 94.8% | 99.7% |
+
+Reading it: the errors are far from bell-shaped. Most objects are nearly uniform & a few are badly off, so a std that is right at 2 std (94%) is too wide at 1 std (85%). No single Gaussian fixes both; we chose to be right in the tails. Inertia still falls short at 2 std (89%). Today's default (mean at the box center, std 14.4% of the side) is much wider than it needs to be: 95% of errors already fall inside 1 std.
+
+#### HILO: volume, & box inertia against real-shape inertia
+
+HILO has 253 scanned household objects (toys, kitchen tools, containers) with a weighed mass. All 253 "simplified" scans (10,000 vertices each, 87 MB in total) were fetched by range request. Rule set beforehand: every object is included. 239 meshes were watertight & integrated exactly; 14 had defects & went through the voxel fill.
+
+| quantity | 5th / 25th / median / 75th / 95th percentile |
+|---|---|
+| mesh volume / listed volume | 0.998 / 0.999 / 1.000 / 1.000 / 1.000 |
+| mesh bounding box / listed size, per side | 0.993 / 1.000 / 1.000 / 1.001 / 1.002 |
+| share of the bounding box the object fills | 0.05 / 0.19 / 0.40 / 0.51 / 0.72 |
+| uniform-box inertia / real-shape inertia, per axis | 0.94 / 1.20 / 1.43 / 1.71 / 2.28 |
+| same, each object's worst axis | 1.05 / 1.46 / 1.73 / 1.99 / 2.76 |
+| shape centroid to box center, as a share of the longest side | 0.004 / 0.018 / 0.055 / 0.094 / 0.177 |
+
+- Volume is within 1% of the listed value for 99% of objects & within 5% for all. The worst are the colander (2.2% high, voxel fill) & a cookie pan (1.8%). The listed volume was itself computed from a scan (probably the full-resolution one), so this checks our reader & arithmetic on real scans; it is not a measured volume. The 14 voxel-filled meshes were within 0.7% except the colander.
+- A uniform box overstates inertia on 93% of axes, by more than 25% on 69% of them, & by more than double on 11%. The typical household object fills only 40% of its bounding box, & the missing material is at the corners, where it would have counted most. Worst cases: hand rake (4.9 times), pizza cutter (4.5), dish brush (3.9).
+- The shape centroid is more than 5% of the longest side from the box center for 53% of objects. Both sides of these two comparisons assume uniform density; they show what the shape changes, not whether uniform density is right. HILO has no center of mass or inertia labels.
+
+#### Limits
+
+- **No measured truth.** Center of mass & inertia are checked against an X-ray reconstruction only. If that reconstruction smooths real density differences, every error & spread here is too small. The dataset's own notes say its metal densities are unreliable.
+- **The best row is not reachable.** The grid-based rows know where the material is; a scan does not. Use the mesh rows.
+- **Small mesh samples.** 150 report-half & 140 fit-half meshes; no per-category mesh scores.
+- **Thin sides.** The X-ray cells are 1.6 mm. Along a side a few cells thick, the measured error (about 0.4 mm at the median) is at the truth's own resolution, so the 5% figure for the shorter sides is partly noise in the truth.
+- **Heavy tails.** The std is honest on average & at 2 std, not at 1 std. A planner that samples from it as a bell curve will spread typical objects too wide & still miss the scissors.
+- **XDen meshes are not plain scans.** They are split into material parts & some include inner walls, so they are a stand-in for the pipeline's scan, not the same thing.
+- **Which objects.** XDen-1K is hand-sized tools, bottles, cups & toys; nothing here covers furniture or soft objects.
+- **Second pass.** As said above, the shipped spread's coverage is not a clean first look.
+- **Download.** 4.8 GB of the approved 5 GB were used for XDen-1K meshes; 87 MB for HILO.
+
+#### What this suggests next
+
+1. Wire it into the scene builder & rerun the C3 pushing rows with real center-of-mass offsets (next PR).
+2. The remaining error is material, not shape. A per-part material guess (metal blade, plastic handle) is the lever for hammers, scissors & screwdrivers; the describe step already names materials.
+3. Containers need their fill level: the worst misses were bottles & cups with something inside. B26 (containers) owns that.
+4. A non-Gaussian std (two components: "nearly uniform" & "not") would fit the errors better than any single number, if the estimate format ever allows it.
+
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
