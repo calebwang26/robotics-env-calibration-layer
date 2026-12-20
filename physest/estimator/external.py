@@ -28,6 +28,9 @@ HTTP range requests (ask for bytes a to b only).
 Everything lands under data/ (git-ignored). Neither dataset states a licence:
 evaluate on them, never redistribute them.
 
+Each table is printed twice: the heads' raw output (as first reported in B15)
+& what predict() returns now that it checks how familiar the photo is.
+
 Usage (after run_v2 --save):
     uv run python -m physest.estimator.external
 """
@@ -170,63 +173,87 @@ def constant_guess(true_kg):
     return score(mu, sigma, true_kg)
 
 
-def evaluate(predictor, embeddings, masses, volumes=None):
+def evaluate(predictor, embeddings, masses, volumes=None, checked=False):
     """Score the saved heads on objects given as {id: embedding}, {id: kg} &
-    optionally {id: m^3}. Returns [(row label, scores)]."""
+    optionally {id: m^3}. Returns [(row label, scores)].
+
+    checked=False scores the heads' raw output (what B15 reported).
+    checked=True scores what predict() returns now: the same output after the
+    familiarity check has widened or replaced it (see familiarity.py). Each
+    score then also carries "declined" & "widened", the share of objects
+    handed the wide prior outright or blended with it.
+    """
     ids = sorted(embeddings)
     true = [masses[i] for i in ids]
     rows = [{"item_id": i, "product_type": "", "length_m": 1.0, "width_m": 1.0, "height_m": 1.0}
             for i in ids]
+
+    def run(with_size):
+        if not checked:
+            head = predictor.heads[HEAD_WITH_SIZE if with_size else HEAD_WITHOUT_SIZE]
+            mu, sigma = head.predict_log_mass(rows, embeddings)
+            return score(mu, sigma, true)
+        mu, sigma, _, w = predictor.predict_rows(rows, embeddings, with_size)
+        out = score(mu, sigma, true)
+        out["declined"], out["widened"] = float(np.mean(w == 0)), float(np.mean((w > 0) & (w < 1)))
+        return out
+
     results = [("constant guess: this dataset's own median mass (needs the answers)",
                 constant_guess(true))]
-    mu, sigma = predictor.heads[HEAD_WITHOUT_SIZE].predict(rows, embeddings)
-    results.append(("photo only", score(mu, sigma, true)))
+    results.append(("photo only", run(with_size=False)))
     if volumes is not None:
         for r in rows:
             r["length_m"], r["width_m"], r["height_m"] = cube_dims(volumes[r["item_id"]])
-        mu, sigma = predictor.heads[HEAD_WITH_SIZE].predict_log_mass(rows, embeddings)
-        results.append(("photo + size (a cube of the measured volume)", score(mu, sigma, true)))
+        results.append(("photo + size (a cube of the measured volume)", run(with_size=True)))
     return results
 
 
 def print_results(title, results):
     print(f"\n**{title}**\n")
-    print("| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band | mean log error | correlation |")
-    print("|---|---|---|---|---|---|---|---|---|")
+    print("| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band | mean log error "
+          "| correlation | declined / widened |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
     for name, s in results:
+        check = f"{100 * s['declined']:.0f}% / {100 * s['widened']:.0f}%" if "declined" in s else ""
         print(f"| {name} | {s['ADE']:.3f} | {s['ALDE']:.3f} | {s['APE']:.2f} | {s['MnRE']:.3f} | "
-              f"{100 * s['in 68%']:.0f}% | {100 * s['in 95%']:.0f}% | {s['bias']:+.2f} | {s['corr']:.2f} |")
+              f"{100 * s['in 68%']:.0f}% | {100 * s['in 95%']:.0f}% | {s['bias']:+.2f} | {s['corr']:.2f} "
+              f"| {check} |")
 
 
 def main():
+    from physest.estimator import crops
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--checkpoints", default=DEFAULT_DIR)
-    ap.add_argument("--limit", type=int, default=None, help="only the first N VisPhysQuant objects")
     ap.add_argument("--skip-visphysquant", action="store_true")
     a = ap.parse_args()
     predictor = Predictor(a.checkpoints)
+    encoder = [predictor._encoder]  # filled in by crops.embed_variant only if something needs embedding
 
-    def embed(paths):
-        from physest.estimator.embed import Encoder
-        if predictor._encoder is None:
-            predictor._encoder = Encoder()
-        ids = sorted(paths)
-        return dict(zip(ids, predictor._encoder.encode([paths[i] for i in ids])))
+    def report(title, embeddings, masses, volumes=None):
+        # "before": the heads' raw output, as in B15. "after": what predict() returns now.
+        print_results(f"{title}: heads as they are", evaluate(predictor, embeddings, masses, volumes))
+        print_results(f"{title}: with the familiarity check",
+                      evaluate(predictor, embeddings, masses, volumes, checked=True)[1:])
 
     phys101.fetch_labels()
     records = phys101.load()
-    emb = embed(fetch_phys101_photos())
-    print_results(f"Physics 101 ({len(emb)} objects, measured mass & volume)", evaluate(
-        predictor, emb, {r.object_id: r.values["mass"] for r in records},
-        {r.object_id: r.values["volume_m3"] for r in records}))
+    masses = {r.object_id: r.values["mass"] for r in records}
+    volumes = {r.object_id: r.values["volume_m3"] for r in records}
+    paths = fetch_phys101_photos()
+    for variant in ("full", "object"):
+        emb = crops.embed_variant(paths, phys101.DEFAULT_DIR, variant, encoder)
+        report(f"Physics 101 ({len(emb)} objects, measured mass & volume), {variant} photo",
+               emb, masses, volumes)
 
     if not a.skip_visphysquant:
         visphysquant.fetch_labels()
-        paths, mb = fetch_visphysquant_frames(limit=a.limit)
+        paths, mb = fetch_visphysquant_frames()
         print(f"\nVisPhysQuant frames on disk: {len(paths)}; transferred this run: {mb:.0f} MB")
         masses = {r.object_id: r.values["mass"] for r in visphysquant.load()}
-        print_results(f"VisPhysQuant ({len(paths)} objects, scale-weighed, one phone frame each)",
-                      evaluate(predictor, embed(paths), masses))
+        for variant in ("full", "centre60"):
+            emb = crops.embed_variant(paths, visphysquant.DEFAULT_DIR, variant, encoder)
+            report(f"VisPhysQuant ({len(emb)} objects, scale-weighed, one phone frame each), "
+                   f"{variant} photo", emb, masses)
 
 
 if __name__ == "__main__":

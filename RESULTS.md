@@ -735,6 +735,116 @@ Almost nothing carries over. The one result that beats the yardstick, & only jus
 - Physics 101's "size" is a cube of its measured volume; a real bounding box is larger than the object, which ABO's densities assume. Part of the density gap is that difference in definition, not only the materials.
 - The fine-tuning & ridge settings were fixed in advance, not tuned; better settings might do somewhat better on random folds. That would not change the leave-a-category-out result.
 
+### B17, part 2: fixes the diagnosis supports (2026-12-19)
+
+The diagnosis says the ABO-trained heads cannot be made accurate on small everyday objects without different training data. What can be fixed now is the confident wrong answer. So this part makes the estimator notice when it is out of its depth & say so; it does not make it more accurate outside ABO, & the tables below show that plainly.
+
+#### What changed
+
+1. **A familiarity check** (`physest/estimator/familiarity.py`), applied inside `predict`. The photo's embedding is compared with all 28,872 training photos & the highest cosine similarity is kept.
+   - At or above 0.782 (95% of family-held-out ABO validation photos): the head's answer is returned unchanged.
+   - At or below 0.706 (the lowest 1% of ABO validation photos): the head **declines**. The mass is a wide prior, with source `default` & a note that says why.
+   - In between: a blend of the two, with weight rising in a straight line. The blend is "the head with probability w, the prior otherwise", so its spread also grows when the two disagree.
+2. **The wide prior.**
+   - With a size: a density anywhere from 7 kg/m^3 (the 2.5th percentile of ABO's weight / bounding-box volume, i.e. very light packaged goods) to 8,940 kg/m^3 (the densest entry in the material table, copper), times the measured volume. Median 253 kg/m^3; one standard deviation is a factor of 6.2. Neither end comes from the datasets we test on.
+   - Without a size: an **assumed** range for something that sits on a table, 1 g to 20 kg (median 141 g; one standard deviation is a factor of 12.5). This is a statement about what the estimator is used for, not a measurement; it is one constant (`TABLETOP_MASS_RANGE_KG`) & should change if the use does. ABO's own masses were tried first as this prior & made things worse (Physics 101 photo-only ALDE 3.67): ABO is mostly kilograms, & the photos that get declined are exactly the ones that are not like ABO.
+3. **`predict` takes an optional `box`** (left, top, right, bottom in pixels) to crop to the object before encoding, since cropping helped in cluttered scenes. Nothing crops automatically: a centre guess is too crude to apply blindly, & the scan can supply a real box.
+4. **`run_v2 --drop-placeholders`** leaves the 774 training & validation listings with a logo or "coming soon" photo out. Tested, no measurable effect (below), so it is off by default & the saved heads are the same as in B15.
+
+Not done, because the diagnosis does not support them: re-balancing training across mass, switching to photo -> density, a nearest-neighbour lookup, clamping the size input to ABO's range (tried: Physics 101 ALDE 1.23 to 1.21, nothing), crop augmentation in training (no evidence either way; needs boxes to test properly).
+
+Reproduce:
+
+```
+uv run python -m physest.estimator.run_v2 --save checkpoints/physest_estimator   # heads + familiarity file; ABO table
+uv run python -m physest.estimator.external                                      # outside-ABO tables
+```
+
+#### Outside ABO, before & after
+
+"Before" is the heads' raw output (B15's numbers). "After" is what `predict` now returns. The yardstick (always the dataset's own median mass, which needs the answers) is ALDE 1.13 on Physics 101 & 1.21 on VisPhysQuant.
+
+| dataset & input | | ALDE | mean log error | in 68% / 95% band | declined / widened |
+|---|---|---|---|---|---|
+| Physics 101, photo + size (cube of measured volume), full photo | before | 1.23 | +0.95 | 55% / 85% | |
+| | after | 1.37 | -0.49 | 80% / 93% | 78% / 21% |
+| Physics 101, photo + size, cropped to the object | before | 1.41 | +1.17 | 47% / 82% | |
+| | after | 1.20 | -0.12 | 81% / 93% | 54% / 42% |
+| Physics 101, photo only, full photo | before | 2.52 | +2.45 | 14% / 42% | |
+| | after | 2.17 | +2.14 | 64% / 93% | 78% / 21% |
+| VisPhysQuant, photo only, full photo | before | 1.84 | +1.67 | 52% / 77% | |
+| | after | 1.36 | +0.90 | 79% / 97% | 57% / 33% |
+| VisPhysQuant, photo only, centre 60% | before | 1.41 | +1.20 | 57% / 82% | |
+| | after | 1.30 | +0.84 | 80% / 95% | 42% / 43% |
+
+- **The uncertainty is now roughly honest outside ABO**: 64% to 81% of true masses inside the 68% band & 93% to 97% inside the 95% band, against 14% to 57% & 42% to 85% before. With a size the bands are a little too wide, which is the safe side.
+- **Accuracy is not fixed.** With a size, ALDE stays at 1.2 to 1.4, about the yardstick. That is what "I don't know, here is the range of everyday densities" scores, & it is the honest ceiling until there is better training data.
+- **Photo only improves on paper (2.52 to 2.17, 1.84 to 1.36) only because the assumed 1 g to 20 kg range sits closer to these objects than ABO's kilograms did.** That gain is the assumption's, not the model's. On Physics 101 it is still 8 times too heavy on average; the difference is that the estimate now says so with a spread of a factor of 12.
+- **96% to 99% of Physics 101 & 85% to 90% of VisPhysQuant photos are caught** (declined or widened). The rest look enough like ABO products to pass.
+- VisPhysQuant has no sizes, so the with-size path could not be tested on cluttered real scenes.
+
+#### ABO, before & after (nothing should regress)
+
+The same saved heads (trained on the standard set, seed 0), without & with the check:
+
+| head | objects | widened or declined | ALDE without | in 68% / 95% band | ALDE with | in 68% / 95% band |
+|---|---|---|---|---|---|---|
+| photo + size, family-held-out validation | 2,608 | 5.0% (1.1% declined) | 0.524 | 75% / 95% | 0.528 | 75% / 95% |
+| photo + size, ABO-500 test | 100 | 7.0% (1.0%) | 0.394 | 81% / 99% | 0.453 | 81% / 100% |
+| photo + size, all ABO-500 | 500 | 4.0% (1.2%) | 0.439 | 81% / 97% | 0.464 | 82% / 97% |
+| photo only, family-held-out validation | 2,608 | 5.0% (1.1%) | 0.612 | 71% / 95% | 0.620 | 71% / 95% |
+| photo only, ABO-500 test | 100 | 7.0% (1.0%) | 0.524 | 72% / 90% | 0.565 | 73% / 95% |
+| photo only, all ABO-500 | 500 | 4.0% (1.2%) | 0.452 | 76% / 95% | 0.498 | 77% / 97% |
+
+- **On validation the check costs almost nothing** (0.524 to 0.528): by construction it touches the 5% of photos least like the training set. Those are also where the head was worst: the 23 validation photos below 0.70 similarity had ALDE 1.02 & only 39% inside the 68% band before the check.
+- **On the 100-object ABO-500 test split it costs 0.06 ALDE** (0.394 to 0.453), from 7 objects, & most of that from the one that is declined outright. With 100 objects a single declined product moves the average this much. This is a real, small regression on the benchmark number, accepted in exchange for not being confidently wrong elsewhere. The B15 tables (heads without the check) remain the numbers to compare with published work.
+- **The photo-only head pays more on ABO** (all 500: 0.452 to 0.498), because the no-size prior assumes a tabletop object & the few ABO products it declines are mostly furniture. That is the price of the tabletop assumption; with a size there is no such assumption.
+- (These "without" numbers are one seed of the saved heads, so they differ slightly from B15's 3-seed means.)
+
+**Dropping the 774 placeholder-photo listings** (3 seeds, ABO-500 test split, ALDE without / with them dropped): image + dims 0.374 / 0.401 standard, 0.462 / 0.440 families removed; image + dims + type 0.357 / 0.379 & 0.437 / 0.443. All 500: 0.434 / 0.458, 0.507 / 0.498, 0.431 / 0.443, 0.498 / 0.488. Up in some rows, down in others, all within the seed-to-seed spread of about 0.03. No measurable effect; left off.
+
+#### What `predict` returns now
+
+Same signature as before, one new keyword:
+
+```python
+predict(image_path, dimensions_m, product_type=None, *, checkpoint_dir=..., item_id=None,
+        label="", material=None, embedding=None, box=None) -> ObjectEstimate
+```
+
+`est.params["mass"].source` is `learned_estimator` when the head was used (the note says "widened" if it was blended) & `default` when it declined. The checkpoint folder now also needs `familiarity.npz` & `.json` (45 MB, git-ignored), written by `run_v2 --save`; `predict` refuses to run without them rather than skip the check.
+
+One thing for Part A to know: the shared format stores a plain mean & std. For a declined estimate the spread is so wide that the mean of the lognormal sits far above its median (5 times above with a size, 24 times without). The median is in the note. A consumer that treats mean +- std as a bell curve will read these badly; reading the note's median & treating the spread as a factor would be better. This is a limit of the format, not new, but it now matters more.
+
+#### Candidate training data for small everyday objects (not downloaded, not used)
+
+Checked from primary sources (dataset pages, papers, licence files) on 2026-12-19. No form-free dataset of household objects with scale-weighed masses beyond a few dozen objects was found. What exists at scale is seller-listed weights.
+
+| dataset | objects with mass | how mass was obtained | size | images | licence | access & size |
+|---|---|---|---|---|---|---|
+| Amazon Reviews 2023 item metadata (McAuley Lab) | 48 million items; weight & dimensions as free text in `details` (35 of the first 40 Appliances records had a weight) | seller-listed; sometimes package weight | product or package dimensions, text | links to Amazon's image server only, mostly catalog shots | none stated ("Copyright 2024, McAuley Lab") | direct HTTP, range requests; per category 66 MB (Appliances) to 3 GB (Home & Kitchen); Office Products 0.5 GB, Toys 0.7 GB, Tools 1.2 GB |
+| Amazon Bin Image Dataset | over 500,000 bin photos with per-item weight & dimensions | Amazon's fulfilment records; item or packaged not confirmed | length, width, height | real photos of warehouse bins, often several items per photo | CC BY-NC-SA 3.0 US (non-commercial, share-alike) | public S3 bucket, one file per image & per record, no account |
+| YCB Object & Model Set | about 75 objects, masses in the paper's table | not stated; presumably weighed by the authors | dimensions, metric meshes | 600 turntable photos per object | CC BY 4.0 | per-object archives over HTTP |
+| Australian Supermarket Object Set | 50 packaged groceries, 13 g to 1.5 kg | not described | dimensions, meshes | photos not confirmed released; would need rendering | CC BY 4.0 | 8 zips, 7.8 GB |
+| image2mass household test set | 56 objects, 423 photos | weighed on a scale by the authors | measured dimensions | on a white sheet | none stated | sheet & repository, no form |
+| Open Food Facts / Open Products Facts | hundreds of thousands (52,169 in Products Facts) | net quantity printed on the label, crowd-entered; excludes packaging | none | users' phone photos of packages | ODbL (database), CC BY-SA (images) | direct HTTP; 7 MB to 1.6 GB |
+
+Rejected, with reasons: the 150,000-product image2mass training set & Stanford's EMMa (both behind a form); Google Scanned Objects (mass mostly estimated at a default density); PhysObjects (only "which is heavier" judgements); PhysX-3D (properties generated by a language model); BigBIRD, HOPE, MetaGraspNet, OmniObject3D, ObjectFolder Real (no mass).
+
+Reading of this, as a recommendation only:
+
+- **Most useful for training: Amazon Reviews 2023, restricted to small-object categories (Office Products, Toys & Games, Tools, Kitchen).** It is the same kind of label as ABO (seller-listed, with dimensions) but covers the light everyday things ABO is thin on. Risks: no licence is stated, so it should be treated as research-only until someone checks; the photos must be fetched one by one from Amazon's image server; & they are catalog shots again, so it addresses the density & mass-range gap but not the real-scene gap.
+- **Most useful for real-scene photos: the Amazon Bin Image Dataset**, filtered to bins holding one item. Its licence forbids commercial use.
+- **Best as extra evaluation, not training: YCB (about 75 objects) & the image2mass household set (56)**: weighed or tabulated masses with sizes, the object kinds the owner cares about, but far too few to train on. They would give a third & fourth test set with real sizes, which VisPhysQuant lacks.
+- Each of the first two would need more than the 2 GB allowance for images at useful scale; nothing was downloaded.
+
+#### Caveats
+
+- The thresholds (lowest 1% & 5% of ABO validation similarity) are a choice, not a fit. They were set from ABO alone; the outside sets were only used to see what they catch.
+- The density prior's ends & the tabletop mass range are judgement calls, stated above. Different sensible choices would move the "after" ALDE by a few tenths & leave the coverage roughly honest.
+- Physics 101's size is its measured volume, not a bounding box, so the with-size result is somewhat kind to the model; VisPhysQuant has no size at all. There is still no test of the with-size path on real, cluttered scenes with real bounding boxes.
+- Similarity to the training photos catches "this photo is unlike ABO". It cannot catch an object that looks like an ABO product but is not one (a foam prop shaped like a brick).
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
