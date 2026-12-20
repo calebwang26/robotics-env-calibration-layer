@@ -48,6 +48,7 @@ NOISE_YAW = math.radians(1.0)  # std of its angle error
 YAW_WEIGHT = 0.05              # m per rad, as in Part A's loss
 STEP_LIMITS = (0.05, 0.3)      # smallest & largest first search step, as a share of the range
 STD_FLOOR = 1e-3               # MAP prior: a std of 0 ("known exactly") becomes this share of the range
+POLISH_SHARE = 0.35            # C8: share of the budget (after the start) left for the local refinement
 
 
 @dataclass(frozen=True)
@@ -164,9 +165,11 @@ class CmaCalibrator:
     parameter sets may be simulated, each of them through every push.
     """
 
-    def __init__(self, sim, worlds, seed=0):
+    def __init__(self, sim, worlds, seed=0, polish=False, polish_share=POLISH_SHARE):
         self.sim, self.worlds, self.seed = sim, worlds, seed
+        self.polish, self.polish_share = polish, polish_share
         self.worlds_used = 0
+        self.best_loss = math.nan  # objective at the answer (set by the polished search only)
         com = [COM_MAX_FRACTION * side / 2 for side in sim.size[:2]]
         low = [math.log(FRICTION_RANGE[0]), math.log(MASS_RANGE[0]), -com[0], -com[1]]
         high = [math.log(FRICTION_RANGE[1]), math.log(MASS_RANGE[1]), com[0], com[1]]
@@ -190,28 +193,102 @@ class CmaCalibrator:
         the fit to the recording."""
         return lambda units, paths: path_loss(paths, pushes.seen)
 
+    def to_units(self, params):
+        """{"friction", "mass", "com_x", "com_y"} -> position in the search range
+        (not clipped, so the truth can be scored even if it lies outside)."""
+        v = [math.log(params["friction"]), math.log(params["mass"]), params["com_x"], params["com_y"]]
+        return (np.array(v) - self.low) / self.span
+
+    def score(self, units, loss, pushes):
+        """The objective for a batch of positions: one simulation per position."""
+        models = [self.sim.model_with(self.to_params(u)) for u in units]
+        return loss(np.asarray(units), box_paths(self.sim, models, pushes))
+
+    def cma(self, centre, step):
+        # seed + 1 because CMA-ES reads seed 0 as "pick one from the clock".
+        options = {"bounds": [0, 1], "CMA_stds": step, "seed": self.seed + 1, "verbose": -9}
+        if not self.polish:
+            options["maxfevals"] = self.worlds
+        return cma.CMAEvolutionStrategy(centre, 1.0, options)
+
+    def budget(self):
+        """Worlds the plain search spends for `worlds`: CMA-ES finishes the
+        generation that passes maxfevals, so whole generations of 8 (4 numbers)
+        up to just past it, e.g. 100 -> 104, 300 -> 304. The polished search
+        spends exactly this many."""
+        popsize = 4 + int(3 * math.log(len(NAMES)))  # CMA-ES's default
+        return popsize * (self.worlds // popsize + 1)
+
     method = "CMA-ES"
 
     def __call__(self, estimate, pushes):
         centre, step = self.start(estimate)
         loss = self.objective(estimate, pushes)
-        # seed + 1 because CMA-ES reads seed 0 as "pick one from the clock".
-        es = cma.CMAEvolutionStrategy(centre, 1.0, {
-            "bounds": [0, 1], "CMA_stds": step, "maxfevals": self.worlds,
-            "seed": self.seed + 1, "verbose": -9})
-        while not es.stop():
-            units = es.ask()
-            models = [self.sim.model_with(self.to_params(u)) for u in units]
-            es.tell(units, loss(np.asarray(units), box_paths(self.sim, models, pushes)).tolist())
-        self.worlds_used = es.result.evaluations
-        best = self.to_params(es.result.xbest)
+        if self.polish:
+            unit, spread = self.polished(centre, step, loss, pushes)
+            how = (f"{self.method} + start & local refinement on {len(pushes.force_xy)} pushes; "
+                   "std is the refinement's final step, not a tested uncertainty")
+        else:
+            es = self.cma(centre, step)
+            while not es.stop():
+                units = es.ask()
+                es.tell(units, self.score(units, loss, pushes).tolist())
+            self.worlds_used = es.result.evaluations
+            unit, spread = es.result.xbest, np.asarray(es.result.stds)
+            how = (f"{self.method} on {len(pushes.force_xy)} pushes; std is the search's final "
+                   "spread, not a tested uncertainty")
+        best = self.to_params(unit)
         # How widely the search still spread when it stopped. Not a tested uncertainty.
-        spread = np.asarray(es.result.stds) * self.span * [best["friction"], best["mass"], 1, 1]
-        note = (f"{self.method} on {len(pushes.force_xy)} pushes; std is the search's final "
-                "spread, not a tested uncertainty")
+        spread = spread * self.span * [best["friction"], best["mass"], 1, 1]
         return replace(estimate, params={**estimate.params, **{
-            n: ParamEstimate(best[n], float(s), UNITS[n], "calibration", note=note)
+            n: ParamEstimate(best[n], float(s), UNITS[n], "calibration", note=how)
             for n, s in zip(NAMES, spread)}})
+
+    def polished(self, centre, step, loss, pushes):
+        """The C8 fix: (best position, final spread), spending exactly `budget()`
+        worlds, the same as the plain search.
+
+        1. Score the start (the estimate's means): 1 world.
+        2. CMA-ES as before, in whole generations, with (1 - polish_share) of
+           the rest.
+        3. Pattern search with what is left: each round is one batch of 8
+           worlds, a step forward & back along each axis of CMA-ES's final
+           search cloud (its covariance's eigenvectors, as long as 1 std), so
+           correlated numbers (mass & friction) move together. If a point
+           beats the best, move there; if not, halve the steps. The last round
+           takes only as many points as the budget has left.
+        The answer is the best point scored in any of the three, start included.
+        """
+        total, used = self.budget(), 1
+        best_unit, best_loss = centre, float(self.score([centre], loss, pushes)[0])
+        es = self.cma(centre, step)
+        cma_worlds = es.popsize * int((total - 1) * (1 - self.polish_share) // es.popsize)
+        while used + es.popsize <= 1 + cma_worlds and not es.stop():
+            units = es.ask()
+            losses = self.score(units, loss, pushes)
+            es.tell(units, losses.tolist())
+            used += len(units)
+            if losses.min() < best_loss:
+                best_unit, best_loss = np.asarray(units[losses.argmin()]), float(losses.min())
+        self.cma_worlds = used - 1
+        # CMA-ES's final cloud in search-range units: sigma^2 * S C S, where S is
+        # the per-number scaling set by CMA_stds (recovered from result.stds).
+        c = np.asarray(es.sm.C)
+        scale = np.asarray(es.result.stds) / (es.sigma * np.sqrt(np.diag(c)))
+        vals, vecs = np.linalg.eigh(es.sigma ** 2 * c * np.outer(scale, scale))
+        order = np.argsort(vals)[::-1]
+        axes = (vecs * np.sqrt(np.maximum(vals, 0)))[:, order].T  # rows: one step per axis
+        while used < total:
+            moves = [sign * a for a in axes for sign in (1, -1)][:total - used]
+            units = np.clip(best_unit + np.array(moves), 0, 1)
+            losses = self.score(units, loss, pushes)
+            used += len(units)
+            if losses.min() < best_loss:
+                best_unit, best_loss = units[losses.argmin()], float(losses.min())
+            else:
+                axes = axes / 2
+        self.worlds_used, self.best_loss = used, best_loss
+        return np.asarray(best_unit), np.sqrt((axes ** 2).sum(axis=0))
 
 
 class MapCalibrator(CmaCalibrator):
