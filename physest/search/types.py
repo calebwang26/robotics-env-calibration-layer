@@ -1,0 +1,87 @@
+"""Record types passed between the steps of the search layer.
+
+These are the contract between the pieces, which are built by different
+people & agents in parallel:
+
+    photos + size --describe--> ObjectDescription          (B2)
+    ObjectDescription --search--> list[Candidate]          (B3)
+    Candidate + our object --check--> MatchVerdict         (B4)
+    Candidate --extract--> ProductSpecs                    (B5)
+
+Plain dataclasses with no logic on purpose: change this file only through a
+pull request that says which steps are affected.
+"""
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class ObjectQuery:
+    """What we know about an object before any search: the input to the layer."""
+
+    id: str
+    image_paths: tuple[str, ...]  # local photo files, one or more views
+    dimensions_m: tuple[float, float, float] | None = None  # measured size, if known
+
+
+@dataclass(frozen=True)
+class ObjectDescription:
+    """Step B2 output: what a vision model says the object is."""
+
+    category: str  # e.g. "office chair"
+    brand: str | None = None
+    model_text: str | None = None  # printed text or model number seen on the object
+    materials: tuple[str, ...] = ()  # e.g. ("steel", "polypropylene"); best guess first
+    features: tuple[str, ...] = ()  # short distinguishing details
+    search_queries: tuple[str, ...] = ()  # text queries worth trying, best first
+    confidence: float = 0.0  # 0 to 1: how sure the model is of the identification
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """Step B3 output: one web page that might be this exact product."""
+
+    url: str
+    title: str = ""
+    snippet: str = ""  # short text the search engine showed
+    page_text: str = ""  # readable text of the page, if it was fetched
+    image_urls: tuple[str, ...] = ()
+    query: str = ""  # the query that found it
+    retrieved_at: str = ""  # ISO 8601 time, for the on-disk cache
+
+
+# Step B4 verdict levels, strongest first.
+MATCH_LEVELS = ("exact", "near", "none")
+
+
+@dataclass(frozen=True)
+class MatchVerdict:
+    """Step B4 output: is this candidate the same product as our object?"""
+
+    level: str  # one of MATCH_LEVELS
+    score: float = 0.0  # 0 to 1
+    dimension_error: float | None = None  # relative size mismatch, if both sizes known
+    reasons: tuple[str, ...] = ()  # short human-readable evidence
+
+
+@dataclass(frozen=True)
+class SpecValue:
+    """One extracted fact, with the evidence for it."""
+
+    value: float
+    units: str  # SI: "kg", "m", "kg/m^3", ...
+    quote: str = ""  # the exact text on the page the value was read from
+    note: str = ""  # e.g. "shipping weight, not item weight"
+
+
+@dataclass(frozen=True)
+class ProductSpecs:
+    """Step B5 output: what the page says about the product."""
+
+    url: str
+    item_weight: SpecValue | None = None  # the product itself
+    shipping_weight: SpecValue | None = None  # boxed; kept separate on purpose
+    dimensions_m: tuple[float, float, float] | None = None
+    materials: tuple[str, ...] = ()
+    capacity: SpecValue | None = None  # e.g. volume of a bottle
+    other: dict[str, SpecValue] = field(default_factory=dict)
