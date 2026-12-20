@@ -476,12 +476,19 @@ def main(argv=None):
     ap.add_argument("--photo-dir", default=os.path.join("data", "search_smoke", "photos"))
     ap.add_argument("--trace-dir", default=os.path.join("data", "search_smoke", "traces"),
                     help="the full readable trace of each product is written here")
+    ap.add_argument("--fallback", action="store_true",
+                    help="when search gives no mass, ask the learned estimator. Off by "
+                         "default, so the table scores search alone; with it, those rows "
+                         "are marked [learned estimator] & counted separately")
+    ap.add_argument("--checkpoints", default=None,
+                    help="folder with the estimator's trained heads (default: its own)")
     a = ap.parse_args(argv)
 
     cache = Cache(a.cache_dir)
     spent_before = len(ledger.read(a.cache_dir))
     os.makedirs(a.trace_dir, exist_ok=True)
-    rows, n = [], {"run": 0, "mass": 0, "in1": 0, "in2": 0, "exact": 0, "exact_right": 0}
+    rows, n = [], {"run": 0, "mass": 0, "in1": 0, "in2": 0, "exact": 0, "exact_right": 0,
+                   "fb": 0, "fb_in1": 0, "fb_in2": 0}
     for product in SETS[a.which]:
         pid, name, published = product["id"], product["name"], product["kg"]
         if a.only and pid not in a.only:
@@ -492,8 +499,9 @@ def main(argv=None):
             rows.append(f"| {name} | PHOTO FAILED: {type(e).__name__} {e} |")
             continue
         query = ObjectQuery(id=pid, image_paths=(photo,), dimensions_m=product["dims"])
-        estimate, trace = pipeline.run_pipeline(query, blocked_domains=product["block"],
-                                                cache=cache)
+        estimate, trace = pipeline.run_pipeline(
+            query, blocked_domains=product["block"], cache=cache,
+            estimator=None if a.fallback else False, estimator_checkpoints=a.checkpoints)
         with open(os.path.join(a.trace_dir, pid + ".txt"), "w", encoding="utf-8") as f:
             f.write(pipeline.format_trace(estimate, trace))
         with open(os.path.join(a.trace_dir, pid + ".json"), "w", encoding="utf-8") as f:
@@ -510,7 +518,17 @@ def main(argv=None):
         status = right_page_status(product, trace)
         mass = estimate.params.get("mass")
         n["run"] += 1
-        if mass is not None:
+        if mass is not None and trace.fallback:
+            # Not a search result: the estimator's answer, scored on its own.
+            z = abs(mass.mean - published) / mass.std
+            est = (f"{mass.mean * 1000:.1f} +- {mass.std * 1000:.1f} g "
+                   f"[learned estimator, source {mass.source}]")
+            err = f"{(mass.mean - published) / published:+.0%}"
+            in1, in2 = ("yes" if z <= 1 else "no"), ("yes" if z <= 2 else "no")
+            n["fb"] += 1
+            n["fb_in1"] += z <= 1
+            n["fb_in2"] += z <= 2
+        elif mass is not None:
             z = abs(mass.mean - published) / mass.std
             est = f"{mass.mean * 1000:.1f} +- {mass.std * 1000:.1f} g"
             err = f"{(mass.mean - published) / published:+.0%}"
@@ -541,6 +559,10 @@ def main(argv=None):
     print(f"\n{n['run']} products: mass for {n['mass']}, within 1 std {n['in1']}, within 2 std "
           f"{n['in2']}; verdict 'exact' for {n['exact']}, of which the chosen page passes the "
           f"automatic same-product test for {n['exact_right']}")
+    if a.fallback:
+        print(f"no mass from search for {n['run'] - n['mass']}; the learned estimator answered "
+              f"for {n['fb']} of them: within 1 of its own std {n['fb_in1']}, within 2 std "
+              f"{n['fb_in2']}")
     print("this run: " + ledger.format_total(ledger.total(a.cache_dir, since=spent_before)))
     print("all runs in this cache: " + ledger.format_total(ledger.total(a.cache_dir)))
     print(f"traces written to {a.trace_dir}/")

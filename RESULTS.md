@@ -214,6 +214,113 @@ All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES 
 2. Lengthen the recording for slippery objects, so the box comes to rest.
 3. Mixing in close pairs, more data & observation noise, as suggested for the wide mass range, still apply.
 
+## Calibrating from Part B's real guesses (2026-12-19)
+
+**Training on Part B's measured errors makes the editor safe to use with its real guesses.** Retrained on Part B's newest errors (end of this section), it gets mass to a median of 5 to 6% & keeps the worst tenth under 22%. With guesses as poor as Part B's for everyday objects, the editor trained on a mix of catalog & everyday errors keeps the worst tenth of mass errors under 20%, against 49% for the editor trained on kind guesses, & its uncertainty becomes honest again. It loses nothing on catalog guesses. Friction stays the weak parameter, at about 12%, because Part B's friction guesses carry almost no information.
+
+### Where the guess errors come from
+
+So far the nominal guess has been "usually within a factor of 1.6" for mass & friction, & random for the center of mass. Part B has since measured how wrong it really is (`PART_B` in `envs/setup.py`):
+
+| | kind guesses (before) | catalog products (B15 part 1) | everyday objects (B15 part 2) |
+|---|---|---|---|
+| mass: ln(guess / true) | 0 ± 0.50 | 0 ± 0.63 (ALDE 0.44 to 0.55 on unfamiliar ABO products) | **+0.95** ± 1.18 (ALDE 1.23 on Physics 101; 2.6x too heavy on average) |
+| friction | within a factor of 1.6 | ln(guess) = −0.75 + 0.22 ln(true) ± 0.53 | same |
+| center of mass | random | always the geometric center | same |
+
+The friction line is fitted to the 28 scored kinetic pairs of B9 part 1 (IDPP & NeRF2Physics). Its slope of 0.22 means the table gives roughly the same answer whatever the true friction is. The mass stds are worked out from ALDE assuming a bell curve; the real errors have heavier tails. Guesses are clipped to the editor's range (0.05 to 10 kg, friction 0.1 to 1.2).
+
+A guess matters twice: the editor starts from it, & push force is sized to it. An everyday object guessed 2.6 times too heavy is also pushed about 2.6 times too hard.
+
+### Setup
+
+Three editors, 100k pairs & 30 epochs each, one seed: trained on the kind guesses (the `wide_friction` editor, reused), on catalog errors, & on a 50/50 mix of catalog & everyday errors (`--setup part_b`). Each is tested on the same 3,000 objects under all three kinds of guess. Mass error is the median, plus the 90th percentile (the worst tenth of objects are above it), as % of the object's own mass. CMA-ES starts from the middle of the range, so it ignores the guess, but its pushes are still sized to it.
+
+```
+uv run python -m eval.run_part_b_guesses   # ~20 min on the RTX 5060 Ti; resumes from saved editors
+```
+
+### Results
+
+| tested with | method | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog guesses | the guess itself | 38 | 114 | 52 | 25 | 11.7 | |
+| | editor, kind guesses | 5.0 | 17 | 9.8 | 6.7 | 2.2 | 58% / 59% |
+| | editor, catalog | 4.7 | 16 | 8.5 | 6.2 | 2.1 | 61% / 63% |
+| | **editor, mixed** | 5.1 | 17 | 9.9 | 6.0 | 2.2 | 62% / 62% |
+| | CMA-ES, 60 objects | 4.1 | 30 | 5.3 | 6.0 | 2.0 | |
+| everyday guesses | the guess itself | 110 | 736 | 52 | 25 | 13.7 | |
+| | editor, kind guesses | 8.2 | 49 | 14.3 | 8.6 | 3.6 | 44% / 54% |
+| | editor, catalog | 7.0 | 33 | 12.0 | 7.9 | 3.0 | 55% / 63% |
+| | **editor, mixed** | 5.9 | **20** | 12.4 | 6.6 | 2.6 | 61% / 63% |
+| | CMA-ES, 60 objects | 5.7 | 31 | 5.7 | 7.0 | 1.8 | |
+| kind guesses | editor, kind guesses | 4.7 | 15 | 8.7 | 7.1 | 2.1 | 61% / 65% |
+| | editor, catalog | 14.2 | 46 | 29.2 | 14.7 | 5.0 | 29% / 26% |
+| | editor, mixed | 13.4 | 43 | 34.4 | 15.6 | 5.9 | 33% / 26% |
+| | CMA-ES, 60 objects | 5.0 | 29 | 5.9 | 4.6 | 1.7 | |
+
+- **The mixed editor is the one to use with today's Part B.** On everyday guesses it halves the worst-tenth mass error of the catalog editor & is honest about its uncertainty. On catalog guesses all three editors are within about a point of each other.
+- **An editor only works with the kind of guess it was trained on.** Given the kind guesses, the catalog & mixed editors do badly (13 to 14% mass, 29 to 34% friction, overconfident). They have learned that a friction guess means almost nothing & that the center of mass always starts at 0. So **if Part B's estimates improve, the editor must be retrained on the new error profile.** `PART_B` is where those numbers live.
+- **Friction is limited by the guess.** With guesses that follow the truth, the editor gets 9%; with Part B's, 12%. CMA-ES, which doesn't use the guess, gets about 6%, so the information is in the pushes & the editor isn't extracting it all.
+- **CMA-ES has a worse worst tenth than the mixed editor on mass** (30 to 31% against 17 to 20%), though the CMA-ES rows cover only 60 objects.
+
+### Part B changed while this ran
+
+Two Part B results landed during the run (B16, B17 part 2), so the error profiles above are already a little out of date:
+
+- **Friction (B16):** putting the same 28 B9 questions to the revised table gives ln(guess) = −0.71 + 0.36 ln(true) ± 0.49. It follows the truth a little more (correlation 0.34, was 0.20).
+- **Mass for everyday objects (B17 part 2):** the estimator now falls back to a wide prior for unfamiliar photos. On Physics 101 with a size that gives ALDE 1.37 & 1.6 times too light on average: ln(guess / true) = −0.49 ± 1.64 by the same bell-curve working.
+
+The saved editors, scored with these profiles (no retraining; `--no-train --tests catalog_b16 everyday_b17`):
+
+| tested with | method | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | the guess itself | 38 | 114 | 44 | 25 | 11.5 | |
+| | editor, kind guesses | 4.6 | 17 | 9.1 | 6.6 | 2.1 | 59% / 61% |
+| | editor, catalog | 4.6 | 16 | 8.3 | 6.0 | 2.1 | 61% / 63% |
+| | editor, mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | CMA-ES, 60 objects | 4.1 | 30 | 5.3 | 6.0 | 2.0 | |
+| everyday, after B17 | the guess itself | 70 | 298 | 44 | 25 | 22.1 | |
+| | editor, kind guesses | 7.6 | 40 | 12.8 | 9.2 | 3.3 | 49% / 55% |
+| | editor, catalog | 7.0 | 32 | 11.2 | 8.3 | 2.9 | 55% / 57% |
+| | **editor, mixed** | 6.8 | **27** | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | CMA-ES, 60 objects | 7.2 | 56 | 8.2 | 8.4 | 2.1 | |
+
+The mixed editor is still the best of the three on everyday objects, but by less, & no editor is honest about its uncertainty there. None was trained on guesses that are too light, which also make pushes too weak (CMA-ES suffers from that too: its worst tenth is above 56%).
+
+### Retrained on the newest errors
+
+A fourth editor, trained the same way on a 50/50 mix of the two newest profiles (`mixed_b17`, now what `--setup part_b` means). One seed, 649 s to generate & train.
+
+| tested with | editor | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | **mixed, newest errors** | 4.7 | 15 | 8.2 | 6.0 | 2.0 | 61% / 65% |
+| everyday, after B17 | mixed | 6.8 | 27 | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | **mixed, newest errors** | **6.2** | **22** | **10.5** | 7.4 | 2.4 | 61% / 62% |
+| catalog (B15) | mixed | 5.1 | 17 | 9.9 | 6.0 | 2.2 | 62% / 62% |
+| | mixed, newest errors | 4.8 | 15 | 8.4 | 6.1 | 2.0 | 60% / 65% |
+| everyday (B15) | mixed | 5.9 | 20 | 12.4 | 6.6 | 2.6 | 61% / 63% |
+| | mixed, newest errors | 6.6 | 21 | 11.8 | 7.3 | 2.8 | 60% / 64% |
+
+- **Best of the four on Part B's current guesses**, in every column but one (com, 0.1 behind on catalog guesses), & honest about its uncertainty (61% to 65%).
+- **It gives up little on the older profiles**: on B15's everyday guesses it is 0.7 points behind the editor trained for them.
+- **Friction improved most** (12.0% to 10.5% on everyday objects), probably because the revised table's guesses carry a little more information & the editor now knows how much.
+- CMA-ES still has the better friction (5 to 8%) & a much worse worst tenth on mass (30 to 56%).
+
+### Limits
+
+- One seed per editor. The everyday mass error comes from 101 small objects (Physics 101) & the friction line from 28 measurements, so the error profiles are rough.
+- Bell-curve errors; Part B's real ones have heavier tails.
+- Pushes sized to a mass guess that is far too heavy can fling a light box very far: in the mixed training set, 402 of 100,000 pairs moved the box more than 5 m, & one 422 m. On a real table those objects would fall off. A push force cap, or a first gentle push to check the guess, would handle this.
+- Everything from earlier sections still applies: sim to sim, noise-free, one box shape & size.
+
+### What this suggests next
+
+1. Use `--setup part_b` (the editor trained on the newest errors) for anything fed by Part B.
+2. Cap push force, or start each object with a gentle probing push & size later pushes to what it shows (A8).
+3. Rerun this whenever Part B's measured errors change.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
@@ -1459,6 +1566,744 @@ Two things about the answer key matter as much as age:
 4. Make the std of a near match depend on why it is near. "Same product, no size on the page" & "a different size of the product" should not both be 50%.
 5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.
 
+
+### B23: center of mass & rotational inertia from the object's real shape (2026-12-20)
+
+**Question.** The scene builder treats every object as a uniform box with its mass in the middle. The real pipeline starts from a 3D scan at true scale. If we compute the center of mass & the inertia from the scanned shape instead, assuming the object has the same density everywhere, how close do we get on real objects, & how wide should the uncertainty be?
+
+**Short answer.**
+
+- On real scan meshes, the shape-based center of mass is typically twice as close as the box center: median error 2.4% of the object's longest side against 4.7%. It helps the typical object, not the worst ones: the 90th-percentile error is 14.8% against 15.3%, & on about a third of objects the box center was closer.
+- Inertia from the shape, given the right mass, has a median error of 9% against 23% to 27% for a uniform box. A uniform box overstates inertia on almost every real household object (HILO: by 43% at the median).
+- The uniform-density assumption is the error, not the arithmetic. Our mesh code matches the volumes listed for 253 HILO scans to within 1% on 99% of them.
+- **Every center of mass & inertia "truth" below is X-ray-derived, not measured.** Nobody balanced or swung these objects. We found no dataset of measured inertia for real objects, so inertia is validated only as geometry given mass, & against an X-ray reconstruction.
+- The honest std turned out wider than the first fit said. The shipped numbers: center of mass std = 8% of the side along the longest side & 5% along the others; inertia std = 28% of its value, before the mass uncertainty is added.
+
+Code: `physest/geometry/` (see its README). Checks: `python -m physest.geometry.xden_check` & `python -m physest.geometry.hilo_check`.
+
+#### What was compared
+
+XDen-1K gives each object as a grid of 1.6 mm cells with a density reconstructed from two X-rays. Its density-weighted center is the X-ray-derived center of mass. 828 objects are usable (the loader drops 54 whose files disagree on size). Predictors, all from shape alone:
+
+| name | what it is |
+|---|---|
+| box center | the center of the bounding box. Today's default. |
+| shape (grid) | centroid of the grid's filled cells, with sealed hollow spaces filled in, all at one density. |
+| material (grid) | centroid of the filled cells only. Shown for reference. |
+| mesh | the dataset's own scan mesh, run through `physest.geometry.mass_properties`. This is what the real pipeline would have. |
+
+Rules, fixed in code before any report-half object was scored (commit `b83e9e4`): objects are split into a fit half & a report half by a hash of their id (414 each). Anything fitted uses the fit half; every score below is from the report half. Error is divided by object size: per-axis error by the side along that axis, 3D distance by the longest side. Meshes are 16 MB each, so they were fetched for a fixed random sample of 150 report-half objects (2.4 GB), chosen before scoring.
+
+#### Center of mass (truth: X-ray-derived, not measured)
+
+Report half, real scan meshes, 150 objects. This is the row to believe.
+
+| predictor | 3D error / longest side: median | mean | 90th pct | median, mm | per-axis error / side: median | mean |
+|---|---|---|---|---|---|---|
+| box center (of the mesh) | 4.7% | 6.7% | 15.3% | 5.7 | 1.9% | 4.2% |
+| **mesh** | **2.4%** | 5.2% | 14.8% | 3.0 | 1.3% | 3.2% |
+| shape (grid), same objects | 1.6% | 3.3% | 9.2% | 2.0 | 0.4% | 1.5% |
+
+Report half, grid-based, all 414 objects.
+
+| predictor | 3D error / longest side: median | mean | 90th pct | median, mm | per-axis error / side: median | mean |
+|---|---|---|---|---|---|---|
+| box center | 4.7% | 6.6% | 14.9% | 5.7 | 1.6% | 3.8% |
+| shape (grid) | 1.5% | 3.2% | 9.3% | 2.0 | 0.3% | 1.5% |
+| material (grid) | 1.5% | 3.4% | 10.1% | 2.0 | 0.3% | 1.6% |
+
+Why the mesh row is worse than the grid row, & why it is still the honest one. The grid's filled cells already show where the material is. A half-full bottle's grid holds the liquid & little else, so its "shape" centroid lands on the liquid. A scan of the same bottle shows a closed bottle, & its centroid is mid-height. In the fit half one such bottle was off by 37% of its length from the mesh & 3% from the grid. The grid row is therefore a best case that a surface scan cannot reach. The mesh row also carries any misalignment between the scan & the X-ray grid, which is the dataset's, not ours; we cannot separate the two.
+
+Counted after scoring, as description only: the mesh centroid was closer to the truth than the box center on 100 of the 150 objects.
+
+By category (grid-based shape, 3D error / longest side; categories with at least 8 report-half objects; truth: X-ray-derived, not measured). There are too few meshes per category for a mesh version of this table.
+
+| category | objects | box center: median | mean | shape (grid): median | mean |
+|---|---|---|---|---|---|
+| Bottle | 23 | 6.4% | 6.6% | 1.6% | 2.1% |
+| Box | 9 | 1.6% | 1.7% | 0.3% | 0.8% |
+| Clip | 11 | 3.0% | 6.7% | 0.4% | 1.9% |
+| Cup | 23 | 7.9% | 7.5% | 1.7% | 1.9% |
+| Doll | 16 | 7.2% | 7.9% | 2.3% | 3.5% |
+| Hammer | 11 | 15.8% | 16.8% | 6.2% | 8.2% |
+| Jar | 8 | 3.2% | 4.3% | 2.7% | 3.3% |
+| Plate | 8 | 1.1% | 2.6% | 0.5% | 0.9% |
+| Pliers | 15 | 3.4% | 4.4% | 5.9% | 5.1% |
+| Scissors | 13 | 4.2% | 4.8% | 15.3% | 12.6% |
+| Screwdriver | 22 | 14.0% | 14.1% | 8.5% | 8.1% |
+| Spoon | 10 | 9.1% | 9.2% | 1.2% | 5.5% |
+| Toy | 18 | 5.8% | 7.3% | 1.0% | 1.6% |
+| other (104 categories) | 227 | 3.9% | 5.7% | 1.2% | 2.3% |
+
+Shape is **worse** than the box center for scissors & pliers: light plastic handles take up much of the shape while the metal carries the mass, so the uniform-density centroid is pulled toward the handles. Hammers & screwdrivers improve but stay 6% to 8% off. These are the objects where the material would have to be known per part.
+
+43 of the 414 report-half objects have a single density in the dataset's reconstruction, which makes the grid-based shape exactly right for them by construction. Without them the grid-based shape row reads 1.9% median & 3.6% mean (371 objects) instead of 1.5% & 3.2%.
+
+#### Inertia (truth: X-ray-derived, not measured)
+
+Ixx, Iyy & Izz about the center of mass, along the dataset's axes, given the X-ray-derived mass. So this isolates how the mass is spread, not how much there is.
+
+| predictor | objects | median predicted / truth | abs error: median | mean | 90th pct |
+|---|---|---|---|---|---|
+| uniform box, grid bounding box | 414 | 1.26 | 27.0% | 38.9% | 92.2% |
+| shape (grid) | 414 | 1.00 | 3.4% | 8.8% | 27.6% |
+| uniform box, mesh bounding box (computed after scoring) | 150 | 1.22 | 23.3% | 34.8% | - |
+| **mesh** | 150 | 0.94 | 9.3% | 15.9% | 40.2% |
+| shape (grid), same objects | 150 | 1.00 | 3.7% | 9.4% | 28.3% |
+
+The mesh reads 6% low at the median. The same best-case caveat applies to the grid rows.
+
+In use, the mass error dominates: inertia is mass times a shape factor, so a mass known to a factor of 1.5 gives an inertia no better than that, whatever the shape code does.
+
+**Search for measured inertia data.** A brief search found no dataset of measured inertia tensors of real everyday objects. The nearest: Nadeau et al. (arXiv 2302.06685), 20 workshop tools with "ground truth inertial parameters" built from community CAD files, with no statement that anything was measured; a Mendeley trifilar-pendulum set (zww548rfbn) that measures a few test bodies of known shape to validate a rig; & Blaha et al. (arXiv 2503.13137), a method for measuring inertia from a throw, not a dataset. So inertia here is validated as geometry given mass (exact on shapes with textbook answers) & against X-ray-derived values, never against a measurement.
+
+#### How wide the std has to be
+
+The std attached to each estimate is the root-mean-square error measured on the fit half, as a fraction of the side (center of mass) or of the value (inertia).
+
+| fitted on (fit half only) | objects | center of mass, longest side | other sides | inertia |
+|---|---|---|---|---|
+| grid-based shape (first pass) | 414 | 0.049 | 0.018 | 0.17 |
+| real scan meshes (second pass, shipped as 0.08, 0.05 & 0.28) | 140 | 0.079 | 0.051 | 0.28 |
+
+The longest side gets its own number because density differences mostly run along an object's length (head & handle).
+
+What happened, in order, because the rules said "score once":
+
+1. **First pass.** The spread was fitted on the grid-based shape & the report half was scored once (commit `b83e9e4`). On the grid-based rows it behaved as fitted. On the 150 real meshes it was too narrow.
+2. **Second pass.** Meshes for a fixed random sample of 140 fit-half objects were fetched (2.2 GB more), the spread was refitted on those, & coverage on the report half was computed again. The refit used fit-half objects only, but the decision to refit came from seeing report-half coverage, so the second-pass coverage is not a clean first look. The error tables above are identical in both passes; only the std, & so the coverage, changed.
+
+Share of report-half errors within 1 & 2 std (a bell curve would give 68% & 95%; truth: X-ray-derived, not measured):
+
+| prediction | std used | within 1 std | within 2 std |
+|---|---|---|---|
+| center of mass, mesh (150) | first pass | 65.6% | 80.7% |
+| center of mass, mesh (150) | shipped | 84.9% | 94.0% |
+| center of mass, shape (grid) (414) | first pass | 84.1% | 93.7% |
+| center of mass, shape (grid) (414) | shipped | 94.5% | 99.0% |
+| inertia, mesh (150 x 3 axes) | first pass | 68.9% | 81.8% |
+| inertia, mesh (150 x 3 axes) | shipped | 78.9% | 88.9% |
+| center of mass, box center with today's default std (0.144 x side) | - | 94.8% | 99.7% |
+
+Reading it: the errors are far from bell-shaped. Most objects are nearly uniform & a few are badly off, so a std that is right at 2 std (94%) is too wide at 1 std (85%). No single Gaussian fixes both; we chose to be right in the tails. Inertia still falls short at 2 std (89%). Today's default (mean at the box center, std 14.4% of the side) is much wider than it needs to be: 95% of errors already fall inside 1 std.
+
+#### HILO: volume, & box inertia against real-shape inertia
+
+HILO has 253 scanned household objects (toys, kitchen tools, containers) with a weighed mass. All 253 "simplified" scans (10,000 vertices each, 87 MB in total) were fetched by range request. Rule set beforehand: every object is included. 239 meshes were watertight & integrated exactly; 14 had defects & went through the voxel fill.
+
+| quantity | 5th / 25th / median / 75th / 95th percentile |
+|---|---|
+| mesh volume / listed volume | 0.998 / 0.999 / 1.000 / 1.000 / 1.000 |
+| mesh bounding box / listed size, per side | 0.993 / 1.000 / 1.000 / 1.001 / 1.002 |
+| share of the bounding box the object fills | 0.05 / 0.19 / 0.40 / 0.51 / 0.72 |
+| uniform-box inertia / real-shape inertia, per axis | 0.94 / 1.20 / 1.43 / 1.71 / 2.28 |
+| same, each object's worst axis | 1.05 / 1.46 / 1.73 / 1.99 / 2.76 |
+| shape centroid to box center, as a share of the longest side | 0.004 / 0.018 / 0.055 / 0.094 / 0.177 |
+
+- Volume is within 1% of the listed value for 99% of objects & within 5% for all. The worst are the colander (2.2% high, voxel fill) & a cookie pan (1.8%). The listed volume was itself computed from a scan (probably the full-resolution one), so this checks our reader & arithmetic on real scans; it is not a measured volume. The 14 voxel-filled meshes were within 0.7% except the colander.
+- A uniform box overstates inertia on 93% of axes, by more than 25% on 69% of them, & by more than double on 11%. The typical household object fills only 40% of its bounding box, & the missing material is at the corners, where it would have counted most. Worst cases: hand rake (4.9 times), pizza cutter (4.5), dish brush (3.9).
+- The shape centroid is more than 5% of the longest side from the box center for 53% of objects. Both sides of these two comparisons assume uniform density; they show what the shape changes, not whether uniform density is right. HILO has no center of mass or inertia labels.
+
+#### Limits
+
+- **No measured truth.** Center of mass & inertia are checked against an X-ray reconstruction only. If that reconstruction smooths real density differences, every error & spread here is too small. The dataset's own notes say its metal densities are unreliable.
+- **The best row is not reachable.** The grid-based rows know where the material is; a scan does not. Use the mesh rows.
+- **Small mesh samples.** 150 report-half & 140 fit-half meshes; no per-category mesh scores.
+- **Thin sides.** The X-ray cells are 1.6 mm. Along a side a few cells thick, the measured error (about 0.4 mm at the median) is at the truth's own resolution, so the 5% figure for the shorter sides is partly noise in the truth.
+- **Heavy tails.** The std is honest on average & at 2 std, not at 1 std. A planner that samples from it as a bell curve will spread typical objects too wide & still miss the scissors.
+- **XDen meshes are not plain scans.** They are split into material parts & some include inner walls, so they are a stand-in for the pipeline's scan, not the same thing.
+- **Which objects.** XDen-1K is hand-sized tools, bottles, cups & toys; nothing here covers furniture or soft objects.
+- **Second pass.** As said above, the shipped spread's coverage is not a clean first look.
+- **Download.** 4.8 GB of the approved 5 GB were used for XDen-1K meshes; 87 MB for HILO.
+
+#### What this suggests next
+
+1. Wire it into the scene builder & rerun the C3 pushing rows with real center-of-mass offsets (next PR).
+2. The remaining error is material, not shape. A per-part material guess (metal blade, plastic handle) is the lever for hammers, scissors & screwdrivers; the describe step already names materials.
+3. Containers need their fill level: the worst misses were bottles & cups with something inside. B26 (containers) owns that.
+4. A non-Gaussian std (two components: "nearly uniform" & "not") would fit the errors better than any single number, if the estimate format ever allows it.
+
+
+### B25: bounciness (coefficient of restitution): a sourced table, a simulator mapping & a held-out check (2026-12-20)
+
+**Plain summary.** Restitution is how much of its speed an object keeps when it bounces (0 = lands dead, 1 = bounces back to where it fell from). Three things were built & checked. (1) A table of published values, like the friction table. (2) A way to make MuJoCo, which has no restitution setting, produce a chosen bounce. (3) A test of the table against measured bounces it never saw. **The simulator mapping works. The table does not: on the held-out bounces it is about twice as wrong as ignoring the material & always answering "0.74, give or take 0.26".** The recommendation is not to carry a looked-up restitution per object.
+
+#### Why a lookup was unlikely to work
+
+Restitution belongs to two bodies, not one material, & also changes with impact speed, size, shape, wall thickness & temperature. The table shows this by itself. Two rows from **one** lab about the same pair differ by 0.05; two rows from **different** sources about the same pair differ by 0.31, on a scale that runs from 0 to 1:
+
+| Two published rows that share | typical gap in e | row pairs |
+|---|---|---|
+| the exact pair, within one source | 0.046 | 28 |
+| the exact pair, two different sources | 0.311 | 15 |
+| a material, different surfaces of one kind | 0.188 | 175 |
+| a material, anything | 0.195 | 232 |
+| nothing at all (any two rows) | 0.295 | 1,596 |
+
+Steel on steel is published as 1.00 (3 mm bearing balls), 0.95 (a 16 mm ball on a hardened plate), 0.64 to 0.72 (the same ball on mild steel), 0.60 to 0.70 (a vendor page) & "below 0.55" (a 30 mm sphere on a structural steel wall at speed). All are right for their own test. Knowing the pair narrows the answer about as much as knowing nothing does.
+
+#### 1. The table (`physest/materials/restitution*.csv`, `restitution.py`, `RESTITUTION.md`)
+
+59 published values for pairs of bodies (57 used) from 8 sources that were opened & read, each with the source's wording, the geometry & whatever conditions the source states. 52 of the 59 are small spheres; 41 state neither a speed nor a drop height. `restitution_estimate(material, against=None)` answers in the shared estimate format from five tiers (exact pair, same surface kind, material only, family-derived, wide default), with a std never below the table's own measured disagreement at that level.
+
+Of the 55 materials: 20 answer from their own rows, 11 from a family, **24 get the default** (paper, cardboard, fabric, leather, cork, ceramic, wood panels, carpet & others; no source was found that reports a rebound for them). A typical answer is ± 0.15 to 0.19; the default is 0.74 ± 0.255.
+
+#### 2. Making MuJoCo bounce (`scenes/restitution.py`, documented in `scenes/README.md`)
+
+A MuJoCo contact is a spring & a damper acting while two shapes overlap. With a constant impedance & the direct `solref = (-stiffness, -damping)` format, the bounce depends only on the damping ratio, by the formula for a spring-damper that can push but not pull. `bounce_contact(e, timestep)` returns the settings; `drop_test` measures the result.
+
+Dropping a 4 cm ball 30 cm with a well-resolved contact (2 ms long, 0.02 ms step):
+
+| Target e | 0.1 | 0.2 | 0.3 | 0.5 | 0.7 | 0.9 |
+|---|---|---|---|---|---|---|
+| achieved | 0.085 | 0.190 | 0.291 | 0.494 | 0.696 | 0.899 |
+
+At time steps a scene would use (10 steps per contact, corrected for the impact speed; mean / worst error over 11 nearby drop heights; dent = how far the ball sinks into the floor during the impact):
+
+| Step | Drop | target 0.2 | target 0.5 | target 0.8 | dent |
+|---|---|---|---|---|---|
+| 0.5 ms | 2 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 1 mm |
+| 0.5 ms | 30 cm | −0.01 / −0.05 | −0.00 / −0.04 | +0.00 / +0.02 | 3 mm |
+| 2 ms | 30 cm | −0.02 / −0.05 | −0.01 / −0.04 | +0.00 / +0.02 | 10 to 15 mm |
+| 5 ms (the scene builder's) | 2 cm | −0.05 / −0.12 | −0.02 / −0.05 | −0.01 / +0.06 | 7 to 9 mm |
+| 5 ms (the scene builder's) | 30 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 27 to 36 mm |
+
+What was found:
+
+- The mapping hits the target to within about 0.02 when the contact is well resolved, & within about 0.06 at 10 steps per contact. It does not depend on mass (1 g, 100 g & 10 kg agree to three digits).
+- The usual textbook formula is wrong for this kind of contact: settings built with it for a target of 0.10 bounce at 0.25.
+- **It breaks on the time step.** A contact needs about 10 steps (0.44 for a 0.5 target at 5 steps, 0.29 at 2). At the scene builder's 5 ms step that is a 50 ms contact, during which a ball arriving at 2.4 m/s sinks about 3 cm into the table. The bounce height comes out right & the motion in between does not. A dent near 1 mm needs a step near 0.2 to 0.5 ms, i.e. 10 to 25 times more simulation steps.
+- It breaks on slow impacts with long contacts: uncorrected, a 0.2 target at 5 ms does not bounce at all from 30 cm, because the dent is deeper than the rebound. The correction is exact at one impact speed only.
+- It describes a square-on hit only. A box landing flat matches the ball (0.48 for a 0.5 target); the same box tilted 20° rebounds to 0.26, because the edge hit turns falling speed into spin.
+- MuJoCo's default contact gives no visible bounce on a drop. The scene builder is unchanged & still uses that default.
+
+Not checked: resting contact & stacks under these settings, friction during the impact, spinning objects, object-on-object impacts.
+
+#### 3. The held-out check (`eval/answer_keys/restitution*.{py,csv,md}`)
+
+**How honest this test is.** The rules, the cases, the mapping & the script were committed (`565faaa`) before the script was run on the real table, & it was run once; the tables below are that run, unedited, & nothing was changed afterwards. But the held-out numbers had been read while searching for data, before the rules were written, so this is weaker than a sealed test. No dataset of measured restitution for identified everyday objects was found: IDPP's "elasticity" clips are unidentified balls in online videos, & its `gt_restitution` key holds friction. What was found is 21 drop tests of balls from 3 sources (a school lab report, a conference paper, an unreviewed preprint) & one value fitted to a tossed cube. 17 of the 21 are hollow, inflated or layered balls. This is the wrong kind of object for a tabletop robot & it is all there is.
+
+**Headline: every directly measured case**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 21 | 0.197 | -0.018 | 12/21 (37% to 76%) | 20/21 (77% to 99%) |
+| table's wide default (0.74 ± 0.255) | 21 | 0.102 | +0.051 | 19/21 (71% to 97%) | 21/21 (85% to 100%) |
+| flat guess (0.5 ± 0.289) | 21 | 0.214 | -0.189 | 16/21 (55% to 89%) | 21/21 (85% to 100%) |
+| table without the vendor page | 21 | 0.237 | -0.110 | 10/21 (28% to 68%) | 19/21 (71% to 97%) |
+| table, primary measurements only | 21 | 0.237 | -0.110 | 9/21 (24% to 63%) | 19/21 (71% to 97%) |
+
+**Object kind: solid**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 4 | 0.167 | -0.073 | 3/4 (30% to 95%) | 4/4 (51% to 100%) |
+| table's wide default (0.74 ± 0.255) | 4 | 0.107 | +0.074 | 4/4 (51% to 100%) | 4/4 (51% to 100%) |
+| flat guess (0.5 ± 0.289) | 4 | 0.166 | -0.166 | 3/4 (30% to 95%) | 4/4 (51% to 100%) |
+
+**Object kind: structured**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 17 | 0.204 | -0.005 | 9/17 (31% to 74%) | 16/17 (73% to 99%) |
+| table's wide default (0.74 ± 0.255) | 17 | 0.101 | +0.046 | 15/17 (66% to 97%) | 17/17 (82% to 100%) |
+| flat guess (0.5 ± 0.289) | 17 | 0.225 | -0.194 | 13/17 (53% to 90%) | 17/17 (82% to 100%) |
+
+**By lookup tier (table only, direct cases)**
+
+| Tier | n | mean abs error | mean rel error | bias | inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| 1 | 8 | 0.132 | 19% | +0.089 | 7/8 (88%) | 8/8 (100%) |
+| 2 | 4 | 0.339 | 44% | -0.339 | 0/4 (0%) | 3/4 (75%) |
+| 3 | 7 | 0.171 | 28% | -0.035 | 4/7 (57%) | 7/7 (100%) |
+| 5 | 2 | 0.260 | 66% | +0.260 | 1/2 (50%) | 2/2 (100%) |
+
+Rank correlation between the table's guess & the truth: **+0.06** (1 would mean the table puts the cases in the right order; 0 means it does not order them at all).
+
+By the rule fixed beforehand, the table is **worse** than its own default (error 0.197 against 0.102). Its uncertainty is not shown to be overconfident (20 of 21 truths inside 2 std), which only says the error bars are wide enough to cover a wrong answer.
+
+What went wrong, case by case:
+
+- **The same material pair gives opposite answers depending on which body is the ball.** "Rubber against a hard surface" in the table is a glass ball landing on a rubber block (0.37 to 0.46, one lab). A golf ball or tennis ball landing on steel, tile or wood measured 0.68 to 0.89. Those four cases (all of tier 2) are far too low, by 0.26 to 0.48, & none is inside 1 std. A material name does not say which body is small & which is the slab.
+- **Lab spheres bounce more than real objects.** A glass marble on concrete measured 0.66; the table says 0.85 from millimetre-sized spheres.
+- **The exact-pair tier was the table's best (error 0.132, 8 cases) & still lost to the default on those same 8 cases (0.081; this comparison was computed after the run, to explain it).** All 8 exact-pair answers (rubber, steel & wood on concrete, rubber on rubber) rest on the one uncited vendor page & no other source. Taking that page out makes the table worse (0.237), not better, because the cases then fall to wider tiers.
+- **The one box on a table is the largest miss.** For a 10 cm acrylic cube tossed on a wooden table the fitted restitution is 0.125; the table's exact-pair answer (angular wood particles on an acrylic plate) is 0.62 ± 0.19, which is 2.6 std away. That paper also reports that simulators reproduce such near-inelastic impacts well & that MuJoCo "exhibited more elastic behavior, though this was accompanied by softer impacts and larger penetration depths", which matches the dent problem measured in part 2.
+
+**Every case**
+
+| Case | kind | asked as | tier | truth | table | error | stds off |
+|---|---|---|---|---|---|---|---|
+| range golf ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.858 | 0.900 ± 0.188 | +0.042 | 0.2 |
+| tennis ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.712 | 0.900 ± 0.188 | +0.188 | 1.0 |
+| billiard ball on concrete (bennett2005) | solid | - / concrete | 3 | 0.804 | 0.500 ± 0.169 | -0.304 | 1.8 |
+| hand ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.752 | 0.900 ± 0.188 | +0.148 | 0.8 |
+| wooden ball on concrete (bennett2005) | solid | wood / concrete | 1 | 0.603 | 0.475 ± 0.188 | -0.128 | 0.7 |
+| steel ball bearing on concrete (bennett2005) | solid | steel / concrete | 1 | 0.597 | 0.550 ± 0.188 | -0.047 | 0.2 |
+| glass marble on concrete (bennett2005) | solid | glass / concrete | 3 | 0.658 | 0.846 ± 0.225 | +0.188 | 0.8 |
+| ball of rubber bands on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.828 | 0.900 ± 0.188 | +0.072 | 0.4 |
+| hollow, hard plastic ball on concrete (bennett2005) | structured | - / concrete | 3 | 0.688 | 0.500 ± 0.169 | -0.188 | 1.1 |
+| golf ball on steel plate (haron2012) | structured | rubber / steel | 2 | 0.894 | 0.415 ± 0.188 | -0.479 | 2.5 |
+| table tennis ball on steel plate (haron2012) | structured | - / steel | 3 | 0.792 | 0.700 ± 0.153 | -0.092 | 0.6 |
+| hockey ball on steel plate (haron2012) | structured | - / steel | 3 | 0.647 | 0.700 ± 0.153 | +0.053 | 0.3 |
+| cricket ball on steel plate (haron2012) | structured | cork / steel | 5 | 0.609 | 0.740 ± 0.255 | +0.131 | 0.5 |
+| table tennis ball on wood plate (haron2012) | structured | - / wood | 3 | 0.758 | 0.620 ± 0.159 | -0.138 | 0.9 |
+| golf ball on wood plate (haron2012) | structured | rubber / wood | 2 | 0.675 | 0.415 ± 0.188 | -0.260 | 1.4 |
+| hockey ball on wood plate (haron2012) | structured | - / wood | 3 | 0.386 | 0.620 ± 0.159 | +0.234 | 1.5 |
+| cricket ball on wood plate (haron2012) | structured | cork / wood | 5 | 0.350 | 0.740 ± 0.255 | +0.390 | 1.5 |
+| tennis ball on concrete (chanda2026) | structured | rubber / concrete | 1 | 0.763 | 0.900 ± 0.188 | +0.137 | 0.7 |
+| tennis ball on ceramic tile (chanda2026) | structured | rubber / ceramic | 2 | 0.744 | 0.415 ± 0.188 | -0.329 | 1.7 |
+| tennis ball on wooden board (chanda2026) | structured | rubber / wood | 2 | 0.705 | 0.415 ± 0.188 | -0.290 | 1.5 |
+| tennis ball on rubber mat (chanda2026) | structured | rubber / rubber | 1 | 0.642 | 0.940 ± 0.188 | +0.298 | 1.6 |
+| 10 cm acrylic cube on wooden table (acosta2021) (fitted) | solid | acrylic / wood | 1 | 0.125 | 0.620 ± 0.188 | +0.495 | 2.6 |
+
+#### Verdict
+
+1. **Do not carry a looked-up restitution per object.** The table is worse than a constant on the only measured bounces that could be found, it cannot order them, & it has no entry at all for 24 of the 55 materials, which include most of what sits on a table. The friction table earned its place by beating its default on held-out data; this one did not.
+2. **For slow pushing, restitution does not matter.** The pusher & the object stay in contact; nothing separates & nothing rebounds. Parts A & C of this project are in that regime, so leaving MuJoCo's default no-bounce contact in place costs nothing there.
+3. **It matters when something arrives fast & can leave again:** an object dropped or released from a height, a toss, a strike, something knocked off the table onto the floor, & how long a placed object takes to settle. Even there the outcome for a box-like object depends at least as much on which corner lands first as on the coefficient (0.5 became 0.26 for a tilted box in simulation).
+4. **If a task needs bounce, measure it from the motion, don't look it up.** One number per object & surface, started from a wide prior & fitted from an observed drop or toss, is the kind of thing Part A's calibration is for. The lookup can supply the prior's width (about ± 0.26) & nothing more.
+5. **Simulating it has a price.** A believable bounce in MuJoCo needs a time step about 10 to 25 times smaller than the scene builder's 5 ms.
+
+What is uncertain, plainly:
+
+- What prior to start from. Balls measured 0.35 to 0.89 (the default 0.74 ± 0.26 covers them). The single box-shaped tabletop object measured 0.125, & that is a fitted simulator parameter, not a rebound height. One point suggests household objects on tables bounce far less than balls; it does not establish it.
+- Whether a table restricted to "object on a table" rows would do better. No such rows were found to build it from.
+- The held-out set is 21 cases from 3 sources with repeated objects (a tennis ball 5 times); every share above moves in steps of 5%, & the 95% ranges in the tables are wide.
+
+#### Limits
+
+- The held-out answers were seen before the rules were written (stated above).
+- The mapping of sports balls to a material ("a golf ball is rubber") is a judgement; each row has its reason in `restitution_mapping.csv`. 6 cases with an unknown plastic or resin were asked by surface alone, the rule used for friction in B9.
+- The table's sources are almost all small-sphere experiments; nothing was hand-measured, per the project rule.
+- The simulator check is a ball & a box on a plane in MuJoCo 4.2.0 on one machine.
+
+#### Reproduce
+
+```
+uv run --locked python -m physest.materials.restitution     # the table's own numbers
+uv run --locked python -m scenes.restitution                # every simulator table
+uv run --locked python -m eval.answer_keys.restitution      # the held-out report
+```
+### B26: what is inside a container, & rated load limits (2026-12-20)
+
+**Question.** A soup can's label says 305 g; the can on the table weighs 349 g. The search chain answers with the label (B9 part 2: 10 of its 14 misses were "net weight, not the whole thing"). How much of the gap can plain code close from documentation alone, with an honest uncertainty? & can a product page tell us how much a shelf or a step stool is rated to carry?
+
+**What was built** (`physest/containers/`, see its README). (1) A container model: any subset of empty mass, capacity, net contents, contents density, fill & gross mass gives the rest, each with a std, plus the height of the center of mass as an upright container fills. (2) A table of 38 contents densities, every value quoted from a page that was opened. (3) A packaging allowance: the mass of the empty package as a power law of the net contents, one line per kind of package, fitted on half of the 17,352 products in Open Food Facts whose packaging parts a volunteer weighed. (4) A reader that takes a page's text & returns net contents, pack count, capacity, empty weight & rated loads, each kept only if its quote is on the page & the number parses from the quote.
+
+**Rules.** The protocol (five sets, what is predicted, the baseline, what is reported) is in the package README & was committed before any score existed: Sets 1 to 3 with the model (PR #36), Sets 4 & 5 with the reader (PR #41). My own readings of pages were committed before the reader ran on those pages (rated loads in PR #41; the 20 product pages in commit `1bdeb72`). Each set was run once. Nothing was tuned afterwards. Baseline everywhere: the net contents alone.
+
+#### Set 1: Open Food Facts, the half not used for fitting
+
+Truth here is the printed net plus the weighed empty packaging, so this tests the allowance, not the label. 8,653 held-out products; 4,997 pass the fixed usable rule; 310 of those are labelled in millilitres with no mapped contents & are left out of the gross-mass scores.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| kind of package known | 4,687 | 2.0% | 4.7% | 75% | 89% | 74% | 89% | 5.9% | 11.4% | 45% | 35% |
+| kind of package withheld | 4,687 | 3.7% | 8.9% | 62% | 78% | 77% | 85% | 5.9% | 11.4% | 45% | 69% |
+
+With the kind of package known the median error falls from 5.9% to 2.0% & the share within 5% rises from 45% to 75%. The stated std is honest on this set: 74% of true values inside 1 std & 89% inside 2 (the fit half had 73% & 90%). The typical std is 3.8% of the gross mass (8.8% with the kind withheld). The median signed error is +0.08%: no lean.
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 1,738 | 0.9% | 2.7% | 89% | 95% | 73% | 88% | 2.6% | 4.4% | 78% | 42% |
+| tray_pack | 681 | 2.8% | 4.5% | 75% | 91% | 76% | 90% | 8.3% | 10.0% | 20% | 36% |
+| plastic_pot | 435 | 2.4% | 3.9% | 82% | 94% | 74% | 91% | 6.2% | 8.1% | 34% | 41% |
+| glass_jar | 342 | 4.1% | 7.2% | 55% | 78% | 66% | 90% | 40.5% | 41.4% | 0% | 10% |
+| carton_box | 316 | 4.6% | 7.9% | 53% | 77% | 74% | 91% | 12.2% | 15.5% | 10% | 41% |
+| other | 277 | 4.6% | 9.9% | 54% | 77% | 78% | 86% | 6.3% | 12.7% | 42% | 62% |
+| food_can | 210 | 3.5% | 6.3% | 60% | 79% | 70% | 89% | 14.3% | 17.0% | 3% | 23% |
+| paper_bag | 207 | 3.3% | 5.8% | 62% | 82% | 81% | 92% | 8.5% | 9.2% | 41% | 59% |
+| plastic_bottle | 176 | 0.7% | 3.0% | 88% | 95% | 77% | 92% | 3.4% | 6.0% | 72% | 21% |
+| glass_bottle | 145 | 7.6% | 9.6% | 36% | 72% | 78% | 92% | 37.7% | 38.0% | 1% | 19% |
+| beverage_carton | 83 | 0.5% | 2.0% | 94% | 94% | 88% | 93% | 3.6% | 5.5% | 82% | 15% |
+| drink_can | 77 | 0.8% | 2.0% | 88% | 97% | 65% | 83% | 4.2% | 5.2% | 69% | 18% |
+
+The gain is largest where the package is heavy (glass: net alone is 40% short, the model 4 to 8% off) & small where it is light (film, cartons, drink cans: net alone is already within 3 to 4%). The **shell mass by itself** is a poor estimate: 35% median error (10% for glass jars, 59% for paper bags). It works as a correction to the gross mass only because the shell is a small part of the total.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| labelled in grams | 4,243 | 2.2% | 4.8% | 75% | 89% | 73% | 89% | 6.0% | 11.1% | 44% | 37% |
+| labelled in millilitres (density from the contents table) | 444 | 1.0% | 3.6% | 78% | 92% | 82% | 93% | 4.3% | 14.3% | 57% | 18% |
+
+#### Set 2: YCB, weighed on a scale (10 objects)
+
+Net contents come only from what the B9 describe step wrote down from the photos (tier A: it read the label; tier B: it guessed the size). The kind of package is my reading of the photo.
+
+| YCB object | tier | kind of package | net read | predicted gross | measured gross | error | off by (stds) | net alone: error |
+|---|---|---|---|---|---|---|---|---|
+| Master chef can | A | food_can | 298 g | 350 ± 22 g | 414 g | -15.5% | 3.0 | -28.1% |
+| Sugar box | A | carton_box | 454 g | 499 ± 29 g | 514 g | -3.0% | 0.5 | -11.8% |
+| Tomato soup can | A | food_can | 305 g | 358 ± 22 g | 349 g | +2.5% | 0.4 | -12.7% |
+| Cracker box | B | carton_box | 595 g | 645 ± 32 g | 411 g | +57.0% | 7.3 | +44.9% |
+| Mustard bottle | B | plastic_bottle | 567 g | 596 ± 12 g | 603 g | -1.2% | 0.6 | -6.0% |
+| Tuna fish can | B | food_can | 142 g | 175 ± 14 g | 171 g | +2.1% | 0.3 | -17.1% |
+| Pudding box | B | carton_box | 111 g | 136 ± 17 g | 187 g | -27.2% | 3.1 | -40.9% |
+| Gelatin box | B | carton_box | 85 g | 108 ± 15 g | 97 g | +11.5% | 0.7 | -12.3% |
+| Potted meat can | B | food_can | 340 g | 397 ± 23 g | 370 g | +7.2% | 1.1 | -8.1% |
+| Bleach cleanser | B | plastic_bottle | 1021 g | 1056 ± 15 g | 1131 g | -6.6% | 5.1 | -9.8% |
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Tier A | 3 | 3.0% | 7.0% | 67% | 67% | 67% | 67% | 12.7% | 17.5% | 0% |  |
+| Tier B | 7 | 7.2% | 16.1% | 29% | 57% | 43% | 57% | 12.3% | 19.8% | 0% |  |
+| Both tiers | 10 | 6.9% | 13.4% | 40% | 60% | 50% | 60% | 12.5% | 19.1% | 0% |  |
+
+Ten objects cannot measure a rate. What they show:
+
+- **When the size is right, it works.** Sugar box, soup can, mustard, tuna, SPAM: 1 to 7% off, against 6 to 17% for net alone.
+- **A wrong size cannot be rescued.** The cracker box was guessed as 21 oz & weighs 411 g; the pudding box as 3.9 oz & weighs 187 g. Both look like the wrong size of the right product (B9 part 2 said the same of the cracker box). The allowance adds a shell to a wrong number & reports a tight std around it. The std covers the packaging, not the chance that the size is wrong.
+- **Two real misses of the allowance.** The coffee can (15% light, 3 std): 297 g of ground coffee sits in a large can with a plastic lid, far more can than the same weight of soup needs. The cleanser bottle (7% light, 5 std): the plastic-bottle line was fitted on food & drink bottles, & a thick cleaner bottle is heavier.
+
+#### Set 3: a 1999 thesis that weighed product & packaging (United States)
+
+The only set where the truth is a weighing of the contents too. The scanned tables are damaged; the fixed self-check kept 143 products (125 sold by weight) of 257 candidate rows, so this is the readable part of the thesis, not all of it.
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| sold by weight, kind of package from the description | 125 | 3.4% | 5.7% | 64% | 86% | 51% | 77% | 10.2% | 11.6% | 24% | 40% |
+
+By kind of package:
+
+| | n | median error | mean error | within 5% | within 10% | inside 1 std | inside 2 std | net alone: median | net alone: mean | net alone: within 5% | shell mass: median error |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flexible_plastic | 37 | 3.1% | 4.3% | 68% | 89% | 32% | 59% | 5.5% | 6.5% | 49% | 59% |
+| carton_box | 33 | 3.8% | 6.8% | 58% | 85% | 64% | 88% | 13.2% | 16.2% | 0% | 35% |
+| other | 23 | 6.3% | 8.9% | 48% | 78% | 52% | 91% | 11.0% | 13.8% | 26% | 53% |
+| food_can | 11 | 1.3% | 2.4% | 91% | 91% | 91% | 100% | 14.3% | 14.7% | 0% | 12% |
+| tray_pack | 9 | 4.5% | 4.9% | 56% | 89% | 33% | 78% | 10.1% | 8.3% | 33% | 38% |
+| plastic_pot | 4 | 1.6% | 1.7% | 100% | 100% | 100% | 100% | 6.6% | 6.4% | 25% | 5% |
+| plastic_bottle | 4 | 4.4% | 4.5% | 75% | 100% | 0% | 0% | 8.6% | 8.7% | 0% | 39% |
+| paper_bag | 2 | 1.4% | 1.4% | 100% | 100% | 50% | 50% | 2.1% | 2.1% | 100% | 66% |
+| beverage_carton | 1 | 18.3% | 18.3% | 0% | 0% | 0% | 0% | 25.6% | 25.6% | 0% | 66% |
+| glass_jar | 1 | 3.7% | 3.7% | 100% | 100% | 100% | 100% | 32.7% | 32.7% | 0% | 7% |
+
+Median error 3.4% against 10.2% for net alone, so the gain holds 27 years & an ocean away from the fit. **The std is too small here: 51% inside 1 std & 77% inside 2**, against about 73% & 90% promised. Two causes are visible. The measured contents are not the label: median 2.3% away (90th percentile 7.6%), nearly always above, & the model treats the label as exact, so it leans light (median signed error -2.4%). & film packs were lighter than the 2020s European ones the line was fitted on (32% inside 1 std). The plastic-bottle line fails again: 0 of 4 inside 2 std. I did not change the model after seeing this.
+
+#### Set 4: what product pages state (91 pages)
+
+Every page the B9 run fetched for the ten foods & two cleaners, one per URL, at least 500 characters. One call to the cheapest model per page.
+
+| field | model: pages stating it | regex only: pages stating it |
+|---|---|---|
+| net_contents | 83 (91%) | 57 (63%) |
+| pack_count | 16 (18%) | 20 (22%) |
+| package | 74 (81%) | 0 (0%) |
+| capacity | 0 (0%) | 7 (8%) |
+| empty_weight | 0 (0%) | 0 (0%) |
+| max_load | 1 (1%) | 8 (9%) |
+| one net amount settled on | 78 (86%) | 57 (63%) |
+| objects (of 12) with a net amount on at least one page | 12 of 12 | 12 of 12 |
+
+- **Net contents are nearly always there** (91% of pages; every one of the 12 objects on at least one page). On 5 pages several sizes are listed & the reader declines to pick.
+- **Empty weight & capacity are never there** for packaged goods (0 of 91). The regex reader's 7 "capacity" & 8 "rated load" hits on these grocery pages are false alarms: do not use it for those fields.
+- Against my own reading of 20 pages picked by a hash of the URL: the model reader has **net contents right on 20 of 20** & pack count on 19 of 20 (it read "pack of 3" off a list of other listings on a barcode-lookup page). The regex reader: 15 of 20 & 19 of 20. My reading is one person's, not a second measurement, & two of my answers accepted more than one value.
+- Limit: these pages were found by a search for these products. This says nothing about how often such a page is found.
+
+#### Set 5: rated load (16 products, picked before reading their pages)
+
+Shelves, hooks, step stools, carts & storage bins from six makers whose sites answer a plain request, each the first match in the maker's catalogue.
+
+| product | kind | my reading (lb) | read (lb) | chosen (lb) | agree |
+|---|---|---|---|---|---|
+| shelf_ikea_kallax | shelf | 29 | 29 | 29.0 | yes |
+| shelf_seville_4tier | shelf | 300, 330, 1200 | 300, 330, 1200 | 1200.0 | yes |
+| shelf_hcd_hanging | shelf | none | none | none | yes |
+| shelf_hcd_accent | shelf | 15, 30 | 15, 30 | 30.0 | yes |
+| hook_ikea_hovolm | hook | none | none | none | yes |
+| hook_ikea_klyket | hook | none | none | none | yes |
+| hook_ikea_jordmanen | hook | none | none | none | yes |
+| stool_cosco_1step | step stool | 225 | 225 | 225.0 | yes |
+| stool_cosco_3step | step stool | 225 | 225 | 225.0 | yes |
+| stool_ikea_bekvam | step stool | 220 | 220 | 220.0 | yes |
+| cart_seville_10drawer | cart | 3.3, 16.5 | 3.3, 16.5 | 3.3 | yes |
+| cart_hcd_15drawer | cart | none | none | none | yes |
+| cart_hcd_4tier | cart | none | none | none | yes |
+| bin_iris_1qt | storage bin | none | none | none | yes |
+| bin_hcd_large | storage bin | none | none | none | yes |
+| bin_ikea_drona | storage bin | none | none | none | yes |
+
+- **Stated on 7 of 16 pages**: 3 of 4 shelves, 3 of 3 step stools, 1 of 3 carts, 0 of 3 hooks, 0 of 3 storage bins. (The README first said 8; that was my miscount of the same file.)
+- The model reader agrees with my reading on all 16: nothing invented on the 9 pages without a rating, every rating found on the 7 with one, & the same single rating chosen. The regex reader misses the second rating on 2 pages.
+- **This is weaker evidence than it looks.** The prompt & the per-part rule were adjusted on three other pages from three of the same makers (same page templates). 16 pages from 6 makers is small. & the comparison is with my reading, not with a measurement.
+- A rating is the maker's figure with an unknown safety margin, often conditional ("on levelling feet", "evenly distributed", per shelf). It is not the load at which the product fails. No dataset of measured failure loads for such products was found.
+
+#### Verdict
+
+**Usable from documentation:**
+
+- **Gross mass of a full, unopened package** = net contents from the label or page + the allowance for its kind. Median error 2 to 3.5% (Sets 1 & 3), about a third of the error of net alone, & better than net alone for every kind of package with more than 10 products in either set. Without the kind of package: 3.7%, still better than net alone.
+- **Its std**, with a caveat: honest against Open Food Facts, too small against real weighings, where the true spread is about 1.5 times the stated std. Until an overfill term is added, treat the stated std as a lower bound.
+- **Net contents from a page's text**: stated on 9 pages in 10 & read correctly when stated.
+- **A maker's load rating**, where a page gives one (shelves & step stools mostly do): read correctly, to be stored as a rating & never as a strength.
+
+**Not usable, or not from documentation:**
+
+- **The right size.** If the label was not read & the size was guessed, everything after is confidently wrong (2 of 7 guessed YCB sizes). This is the largest error left & it is not a container problem: it needs the label read from the photo.
+- **Empty mass on its own** (35 to 40% median error) & **capacity** of packaged goods (never stated).
+- **Packages unlike groceries**: thick cleaner bottles, oversized cans. The plastic-bottle line is the one to distrust (misses in both weighed sets).
+- **Fill level of an opened container.** No dataset with measured fill & photos of household containers was found (CORSMAL has three nominal classes on 9 cups & boxes; its site is offline). A page describes the product as sold. Once opened, fill has to be measured by interaction (lifting or tilting), which is Part A's side; the model here then converts a fill to mass & center of mass, & reports "unknown fill" as a uniform spread from empty to full.
+- **Center of mass**: computed for an upright prism filling from the bottom, checked only against hand calculations. No measurement of it was found.
+- **Rated load for hooks & bins**: not on the page (0 of 6).
+
+**Not done.** The reader is not wired into the search chain. No overfill term. The allowance was fitted on food only. Liquids' gross mass was not checked against a scale (Set 3 measured them by volume). Pages in other languages & PDFs were not tried.
+
+**Spend.** 117 API requests, 887,150 input & 29,143 output tokens, all `claude-haiku-5-5`: about **$0.10** by the ledger (`data/containers/llm_cache/`), of US$3 allowed. Estimated beforehand at $0.07; pages were longer than assumed.
+
+**Reproduce.** `uv run --locked python -m physest.containers.evals.run_off` (after `fetch_off`), `.run_ycb`, `.run_thesis` (needs the thesis text, which is in copyright & not in the repository), `.run_pages --run-dir <B9 YCB run folder>`, `.run_rated_load`.
+
+### B24: recognising what the object sits on, & handing it to the friction table (2026-12-20)
+
+**The surface step names the right kind of surface nearly every time, & its friction answers land as close to the measured values as when the true surface is given. But on the measured pairs we have, knowing the true surface is itself worth little, so the gain over "surface unknown" is small & within noise.** On the 34 measured pairs with a photo: mean absolute error 0.166 with the surface unknown (today's default path), 0.144 with the surface recognised from the photo, 0.151 with the true surface given. Pair by pair the recognised answer is closer than the unknown one 14 times, farther 11 times & the same 9 times.
+
+So recognition is not the weak link. The friction table's own values are.
+
+Code: `physest/surface/` (the step; its README has the rules), `eval/surface/` (photos, scoring, runner). Reproduce with `uv run --locked python -m eval.surface.fetch`, then `uv run --locked --env-file .env python -m eval.surface.run` (paid on the first run, about $0.12; `--offline` reprints from the cache).
+
+#### What was built
+
+- `identify_surface(photos)`: one call to `claude-haiku-5-5` through `physest.search.llm` (cached, logged in the cost ledger). The reply is structured output whose material field can only be one of the material table's 55 entry names, plus the table's five surface classes (hard, fibrous, rubbery, foam, rough mineral), a confidence for each, the visible evidence, & an explicit share for "cannot tell". The reply is checked again in code: unknown names dropped, confidences clamped & rescaled.
+- `friction_with_surface(object_material, surface_estimate)`: a confidence-weighted mix of friction-table lookups, one per candidate surface. Mean & std follow the law of total variance, so the std covers each lookup's own std & the disagreement between candidates. Below 0.5 total confidence it returns the surface-unknown answer unchanged. If the object's material is not in the table, the candidate surfaces are looked up on their own.
+
+#### How this was run
+
+1. The mixture rule & the scoring protocol were committed (`fd960f3`, `physest/surface/README.md`) before any test photo was sent to the model. The scoring code was committed (`d3cf1d0`) before the run. The run was made once: 236 requests, no retries, no prompt changes.
+2. The only photos the model saw before that were 3 MINC patches outside the test selection, to check the API accepted the schema.
+3. One choice the registered text left open was fixed before the run: categories are ranked by the summed confidence of their candidates.
+4. Two friction subsets (object in the table or not) & the pair-by-pair count were added after the run. They are marked below & change no other number.
+5. **The 34 friction values are not a fresh test of the friction table.** They were used to judge it in B9 part 1 & again in B16. What is new here is the step in front of the table, so the comparison to read is "recognised" against "given".
+
+#### Photos with a known surface
+
+| Set | Photos | How the surface is pointed at | Truth | Licence, as stated at the source |
+|---|---|---|---|---|
+| IDPP real friction clips | 35: the last frame of one clip per object, surface & camera (23 of the 28 pairs have a clip) | nothing: "what is the object resting on?" | the surface's entry in `eval/answer_keys/friction_mapping.csv`; table-cloth has none | dataset card: Apache-2.0; paper: CC BY 4.0 |
+| NeRF2Physics friction points | 6 | a red circle at the labelled pixel | the same mapping file; its "table" has a class (hard) but no entry | none stated for the data (code is MIT) |
+| MINC-2500 (Bell et al., CVPR 2015) | 195: the first 15 test patches of 13 classes | a red circle at the patch centre, where the label applies | the dataset's crowd-sourced label, mapped in `eval/surface/minc_mapping.csv` | "The annotations are licensed under a Creative Commons Attribution 4.0 International License. The photos have their own licenses." (opensurfaces.cs.cornell.edu/publications/minc/) |
+
+MINC was added to widen the test: IDPP has only 6 distinct surfaces in one room. It was read row by row from the Hugging Face copy `mcimpoi/minc-2500_split_1` (card: cc-by-4.0), 3.5 MB in all. Its patches are materials in real indoor photos, not always something an object rests on (a fabric patch may be a curtain). Ten of its 23 classes were left out as not being support surfaces (foliage, food, hair, mirror, other, painted, skin, sky, wallpaper, water). New downloads for this item: 147 MB (136 MB of IDPP clips).
+
+Nothing downloaded is committed.
+
+#### Recognition
+
+"Material" is the exact table entry; "category" is that entry's category in `materials.csv` (wood, metal, fabric, ...); "class" is the kind of surface. The baseline always answers the most common truth of that set (the three most common for top-3), read off the test set itself.
+
+| Set | Level | Scored | Top-1 | Top-3 | Baseline top-1 | Baseline top-3 |
+|---|---|---|---|---|---|---|
+| IDPP | material | 29 | 15 (52%) | 25 (86%) | 10 (34%) | 23 (79%) |
+| | category | 29 | 29 (100%) | 29 (100%) | 13 (45%) | 29 (100%) |
+| | class | 29 | 29 (100%) | 29 (100%) | 23 (79%) | 29 (100%) |
+| NeRF2Physics | material | 5 | 2 | 5 | 1 | 3 |
+| | category | 5 | 5 | 5 | 2 | 4 |
+| | class | 6 | 6 | 6 | 3 | 6 |
+| MINC-2500 | material | 165 | 111 (67%) | 140 (85%) | 30 (18%) | 75 (45%) |
+| | category | 195 | 140 (72%) | 161 (83%) | 30 (15%) | 90 (46%) |
+| | class | 195 | 174 (89%) | 191 (98%) | 120 (62%) | 195 (100%) |
+
+Rough 95% ranges (Wilson): MINC class 89% is 84 to 93%; MINC material 67% is 60 to 74%; IDPP material 52% is 34 to 69%. IDPP's 29 photos show 5 surfaces, so they are far from 29 independent tests.
+
+IDPP by surface:
+
+| Surface | Truth | Photos | Material top-1 | Class top-1 | Most common answer |
+|---|---|---|---|---|---|
+| gray towel | fabric | 6 | 0 | 6 | carpet (6) |
+| red towel | fabric | 4 | 0 | 4 | cotton (4) |
+| kitchen paper | paper | 6 | 6 | 6 | paper (6) |
+| "plastic paperboard" | cardboard | 7 | 3 | 7 | paper (4) |
+| table | wood | 6 | 6 | 6 | wood (6) |
+| table-cloth | none | 6 | not scored | not scored | fabric (6) |
+
+- **The two towels are every IDPP material miss.** The gray towel was called carpet in all 6 photos: a deep-pile towel pinned flat does look like carpet, & this is a real error. The red tea towel was called cotton, which is more specific than the truth's "fabric" & may well be right; the exact-entry score counts it wrong.
+- **The table-cloth**, which the dataset's own mapping could not place (cloth, paper or plastic), was called fabric with 0.42 to 0.76 confidence. The model's notes say "non-woven cloth or disposable mat". It did not say "unknown".
+
+NeRF2Physics: brick was called concrete (brick second), the corrugated sheet was called cardboard (corrugated third), the microfibre mat terry cloth (fabric second). All six classes right.
+
+MINC-2500 by class (15 patches each):
+
+| MINC label | Truth in the table | Material top-1 | Category top-1 | Class top-1 | Most common answer |
+|---|---|---|---|---|---|
+| brick | brick | 12 | 14 | 14 | brick (12) |
+| carpet | carpet | 13 | 14 | 14 | carpet (13) |
+| ceramic | ceramic | 6 | 6 | 13 | ceramic (6) |
+| fabric | fabric | 14 | 15 | 15 | fabric (14) |
+| glass | glass | 11 | 11 | 14 | glass (11) |
+| leather | leather | 10 | 13 | 14 | leather (10) |
+| metal | (category only) | not scored | 8 | 13 | stainless steel (5) |
+| paper | paper | 9 | 10 | 11 | paper (9) |
+| plastic | (category only) | not scored | 8 | 12 | polypropylene (4) |
+| polished stone | stone | 6 | 13 | 15 | granite (6) |
+| stone | stone | 8 | 8 | 9 | stone (8) |
+| tile | ceramic | 8 | 7 | 15 | ceramic (8) |
+| wood | wood | 14 | 13 | 15 | wood (14) |
+
+Confusion by category (rows: truth; columns: top answer):
+
+| truth ↓ / answered → | ceramic | composite | fabric | glass | leather | metal | mineral | paper | plastic | stone | wood | wood panel | none | n |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ceramic (ceramic & tile) | **13** | 1 | 1 | | 1 | 1 | | | 1 | 7 | 5 | | | 30 |
+| fabric (fabric & carpet) | | | **29** | | | | | | | | 1 | | | 30 |
+| glass | | | | **11** | | 1 | | | 1 | 1 | | | 1 | 15 |
+| leather | | | 1 | | **13** | | | | | | | | 1 | 15 |
+| metal | | | 1 | 2 | 1 | **8** | | | | 1 | 2 | | | 15 |
+| mineral (brick) | | | | | | | **14** | | | 1 | | | | 15 |
+| paper | | | 1 | | | | | **10** | | | 4 | | | 15 |
+| plastic | 1 | 1 | 1 | | | | | | **8** | | 2 | | 2 | 15 |
+| stone (stone & polished stone) | 1 | | 1 | | | | 4 | | | **21** | 2 | | 1 | 30 |
+| wood | | 1 | | | | | | | | | **13** | 1 | | 15 |
+
+Confusion by surface class:
+
+| truth ↓ / answered → | fibrous | hard | rough mineral | none | n |
+|---|---|---|---|---|---|
+| fibrous | **54** | 5 | | 1 | 60 |
+| hard | 5 | **106** | 6 | 3 | 120 |
+| rough mineral | | 1 | **14** | | 15 |
+
+- **Ceramic, tile & stone are confused with each other**, which a photo often cannot settle & which the friction table mostly does not care about (all hard). Glazed tile called stone or wood (wood-look tile) is the largest block of misses.
+- **Metal & plastic have no generic entry in the table**, so the model has to pick a specific alloy or polymer. It got the category right in 8 of 15 for each.
+- **Rough stone was called concrete or brick 4 times**, which moves it from hard to rough mineral. The table files all stone as hard; for a rough outdoor stone the model's answer may be the better one.
+- 5 of 195 patches were answered "cannot tell" (2 plastic, 1 glass, 1 leather, 1 stone that showed snow). On IDPP & NeRF2Physics the model never answered "unknown", including for the table-cloth where that was arguably the right answer.
+- **Stated confidence is too low rather than too high** on MINC: when the top material's confidence was 0.7 or more it was right 37 of 38 times; 0.5 to 0.7, 36 of 52; below 0.5, 38 of 72. (Counted after the run.)
+
+#### Does it help friction?
+
+Three answers for each of the 28 IDPP pairs & 6 NeRF2Physics points, all through the same function, all kinetic. "Unknown": the table's surface-unknown answer for the object's material, or its wide default when the object's material is not in the table. "Recognised": from the photo. "Given": the true surface at confidence 1. The 5 IDPP pairs with no released clip use the photo of the same surface under another object. SMDRA is left out: it has no colour photos.
+
+"Unknown" here is stricter than B16's "counter-surface unknown" group: there an unmapped object was answered by looking up the true surface, which uses the surface's identity.
+
+| Pairs | Way | n | Mean abs error | Bias | Inside 1 std | Inside 2 std |
+|---|---|---|---|---|---|---|
+| all | unknown | 34 | 0.166 | +0.077 | 24 (71%) | 32 (94%) |
+| | **recognised** | 34 | **0.144** | +0.069 | 30 (88%) | 32 (94%) |
+| | given | 34 | 0.151 | +0.075 | 25 (74%) | 33 (97%) |
+| IDPP | unknown | 28 | 0.158 | +0.119 | 20 | 27 |
+| | recognised | 28 | 0.144 | +0.096 | 25 | 27 |
+| | given | 28 | 0.149 | +0.096 | 20 | 27 |
+| IDPP, own clip only | unknown | 23 | 0.151 | +0.104 | 17 | 22 |
+| | recognised | 23 | 0.129 | +0.072 | 21 | 22 |
+| | given | 23 | 0.145 | +0.079 | 17 | 22 |
+| NeRF2Physics | unknown | 6 | 0.206 | −0.115 | 4 | 5 |
+| | recognised | 6 | 0.148 | −0.058 | 5 | 5 |
+| | given | 6 | 0.158 | −0.019 | 5 | 6 |
+| object & true surface both in the table | unknown | 13 | 0.131 | +0.049 | 10 | 12 |
+| | recognised | 13 | 0.109 | +0.010 | 12 | 12 |
+| | given | 13 | 0.107 | −0.002 | 11 | 12 |
+| object in the table (added after the run) | unknown | 16 | 0.132 | +0.064 | 12 | 15 |
+| | recognised | 16 | 0.112 | +0.028 | 15 | 15 |
+| | given | 16 | 0.113 | +0.022 | 13 | 15 |
+| object not in the table (added after the run) | unknown | 18 | 0.196 | +0.089 | 12 | 17 |
+| | recognised | 18 | 0.173 | +0.105 | 15 | 17 |
+| | given | 18 | 0.184 | +0.123 | 12 | 18 |
+
+Pair by pair, whose best guess is closer to the measured value (all 34; added after the run):
+
+| Comparison | Closer | Farther | Same (within 0.005) |
+|---|---|---|---|
+| recognised vs unknown | 14 | 11 | 9 |
+| given vs unknown | 11 | 10 | 13 |
+| recognised vs given | 11 | 13 | 10 |
+
+Read plainly:
+
+- **Recognised tracks given.** 0.144 against 0.151 overall, 0.109 against 0.107 where both materials are in the table. Recognising the surface from a photo loses nothing against being told it. That is the result this item can claim.
+- **Recognised scoring a little better than given is not skill.** A mix of several candidates sits nearer the middle than a single lookup, & on these pairs the table's single lookups are often too high, so hedging happens to help. With the true surface at confidence 1 the answer should be at least as good; here it is not, which is a statement about the table.
+- **The ceiling is low.** Given the true surface, error drops from 0.166 to 0.151 & the answer is closer for 11 pairs, farther for 10. B16's "0.107 against 0.159 when the counter-surface is known" compared the table with the blanket default on 13 pairs; against the table's own surface-unknown answer on those 13 pairs the gain is 0.131 to 0.107.
+- **Where the gain is.** The cardboard box: surface unknown gives 0.401 for every surface; with the surface, 0.20 to 0.28 on towels & paper, against 0.15 to 0.29 measured. Kitchen paper & carpet under an unmapped object also move the right way.
+- **Where it hurts.** Under an object whose material is not in the table, the surface is looked up on its own (rule R4), & the table's fabric, carpet & cardboard entries read high for light objects: disk & pencil box on the towels go from 0.38 to 0.42 to 0.54 against 0.18 to 0.33 measured. This happens with the true surface too, so it is the table's values, not the recognition.
+- **Where it cannot matter.** LEGO (ABS) has one row in the table, so its best guess is 0.140 on every surface; only the std changes. Six pairs, including LEGO on the gray towel (0.544 measured), the one case outside 2 std in all three columns.
+- **The mix's std is on the wide side.** 30 of 34 inside 1 std (a calibrated std gives about 23 of 34; the Wilson range for 30 of 34 is 73 to 95%). Inside 2 std is 32 of 34, the same as surface-unknown. The mix adds the spread between candidates to stds the table had already widened in B16.
+- **The fallback never fired.** Confidence that the surface was known was never below 0.5 on the 41 IDPP & NeRF2Physics photos, so rule R1 is untested on real photos (it is covered by unit tests).
+
+#### Verdict
+
+- **Does it recognise the surface?** The kind of surface: yes. 100% on the 35 answer-key photos that have a truth, 89% on 195 MINC patches (62% for always saying "hard"). The exact table entry: two times in three on MINC & half the time on IDPP, with the right entry in the top three about 85% of the time on both. Its misses are mostly between look-alikes the friction table treats the same.
+- **Does that make friction estimates better?** On these 34 pairs, slightly & not reliably: 0.166 to 0.144, 14 closer & 11 farther. The step delivers what a perfect recogniser would. What a perfect recogniser can deliver is limited by the table.
+- **What would raise the ceiling:** kinetic rows for light objects on cloth, paper & carpet; a second row for ABS & other plastics; & a generic "metal" & "plastic" entry so the model is not forced to pick an alloy.
+
+#### Limits
+
+- 34 friction values, 12 distinct surfaces, two labs. Differences of 0.02 in mean absolute error are not established by this.
+- The friction values have now been looked at three times (B9, B16, here).
+- IDPP's photos come from one table top with strips of material laid on it; the model sees the strip & the wooden table around it. Whether it copes with clutter, shadows or a scan's rendered view is untested.
+- MINC labels a point in a patch, not a support surface, & its photos are mostly professional interiors. The "tile → ceramic" & "stone → hard" mappings are mine; both are noted in `minc_mapping.csv`.
+- One model (`claude-haiku-5-5`), one prompt, one run. No larger model was tried & run-to-run variation was not measured.
+- `object_hint` & multi-photo requests were not scored. The step is not yet called from the search chain.
+- The equal sharing of leftover class confidence between class members, & the 0.5 fallback threshold, are judgement calls made in advance; neither was exercised much (the fallback not at all).
+
+#### Spend
+
+239 requests to `claude-haiku-5-5` (3 smoke, 236 scored): 639,932 input & 108,507 output tokens, about **$0.118** by the ledger in `data/surface_cache/`. Allowance was $3.
+
+#### What this suggests next
+
+1. Wire the step into the search chain's estimate builder (one extra call per object, about $0.0005), passing the describer's `contact_material` as the object material.
+2. Add generic "metal" & "plastic" entries & a class-level `against` to the friction table, so a class-only answer does not have to be spread over 30 entries.
+3. Find more measured object-on-surface friction; nothing here can be confirmed without it.
+
+### B22: stiffness & hardness in the material table, scored once against measured Shore hardness (2026-12-20)
+
+**What was added.** Young's modulus, Poisson's ratio & Shore A / Shore D hardness for the material table, sourced the same way as friction (`physest/materials/STIFFNESS_HARDNESS.md`): 361 stiffness rows & 81 hardness rows from 98 sources, each with the source's wording. 44 of 55 materials have a published Young's modulus of their own; 15 have a published Shore D value & 4 a Shore A value.
+
+**What was scored.** Only hardness has measured truth: NeRF2Physics' 31 durometer readings on 11 household objects (mean of 3 hand-held readings each; Shore D where Shore A read above 90). Nothing measures stiffness, so the stiffness numbers are unscored.
+
+**Order of work, so the score cannot have shaped the table.**
+
+1. Each of the 31 points was mapped to a table material from the object's photo, with a reason, before any hardness value (published or measured) had been looked at: `eval/answer_keys/hardness_mapping.csv`. 29 mapped (9 only to a category, "a plastic, kind unknown"), 2 left out (a screwdriver's cap & a tong tip: rubber or plastic, the photo does not show which).
+2. The lookup rules were written down before any published value was entered.
+3. One rule was changed after the data was entered & before scoring: the hardness default. As first written it was "the spread of the materials that have a value", which on Shore A rests on four soft materials & came out as 69 ± 7 for an unknown material. It became "the whole scale", 50 ± 25.5. This also changed the baseline, so both baselines are reported below.
+4. Table & scoring script were committed (`6ff8860`, `c2b054a`), then `uv run python -m eval.answer_keys.hardness` was run once. Nothing was changed afterwards.
+
+**Result** (error in Shore points on a 0 to 100 scale; a well-calibrated answer is inside 1 std about 68% of the time & inside 2 std about 95%):
+
+| 29 mapped points | mean abs error | bias | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| hardness table | 13.8 | +3.3 | 16/29 (55%) | 26/29 (90%) |
+| baseline: whole scale, 50 ± 25.5 | 25.5 | −22.9 | 13/29 (45%) | 29/29 (100%) |
+| baseline as first written: 69 ± 7 (A), 71 ± 12 (D) | 15.3 | −2.8 | 9/29 (31%) | 22/29 (76%) |
+
+| by scale | n | table | whole-scale baseline | first-written baseline |
+|---|---|---|---|---|
+| Shore D | 20 | 11.4 | 28.6 | 15.9 |
+| Shore A | 9 | 19.3 | 18.8 | 14.2 |
+
+| by where the answer came from | n | table error | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| published value for this material & scale | 5 | 18.7 | 2/5 | 3/5 |
+| bound (rigid things: steel, ceramic, concrete) | 10 | 10.0 | 6/10 | 9/10 |
+| family (bamboo from solid wood) | 2 | 10.8 | 1/2 | 2/2 |
+| category ("some plastic", "some rubber") | 9 | 11.7 | 6/9 | 9/9 |
+| nothing known (corrugated cardboard) | 3 | 26.9 | 1/3 | 3/3 |
+
+**Verdict, bluntly.**
+
+- **On Shore D the table helps.** Error 11.4 against 28.6 for knowing nothing, & 19 of 20 inside 2 std.
+- **On Shore A it does not.** 19.3 against 18.8: no better than "somewhere on the scale", & worse than a constant 69.
+- **Against a constant near 70 the gain is small**: 13.8 against 15.3. The measured values run from 34 to 97 with most between 60 & 95, so "about 70" is hard to beat on error; the table's advantage there is honest error bars (55% / 90% against 31% / 76%), not a much better best guess.
+- **The table is somewhat overconfident overall**: 55% inside 1 std where 68% is expected.
+
+**The misses.**
+
+- **Leather is the worst failure.** The shoe's three leather points measured 34, 67 & 82 on Shore A; the table says 82 ± 4, so one is 11 std off. The "published" values are three suppliers' charts saying "leather belt: 80" or "85", which agree with each other & so look certain. A shoe upper is not a belt. The ± 4 comes from the rule noted above (Shore A has 9 disagreement gaps, one short of the 10 needed, so a fallback of 5 points was used in place of the 14 they give). This was written down as a known weakness before scoring & left alone.
+- **The bound reads too high.** For steel, ceramic & concrete the table says 99.5; hand-held readings were 84 to 97 on steel & glazed ceramic & 76 to 91 on the concrete block. Bias about +10. The std (12) mostly covers it, but the centre should be lower: a real hand-held durometer does not read 100 on a rigid surface.
+- **A wooden handle read harder than wood.** 76 against 55 ± 12 for generic wood (likely a dense, finished hardwood).
+- **"Some plastic" is wide for a reason.** The washbasin's plastic measured 46 to 67 & the pot's handles 84 to 90; one category answer (70 ± 15) covers all nine category points within 2 std.
+- **Corrugated cardboard has no published Shore value**; it measured 75 to 79 on Shore A.
+
+**What this does & does not show.** 31 points, 11 objects, one lab, one pair of hand-held gauges; 20 of the 29 mapped points are on rigid things near the top of a durometer's range. It is a sanity check, not a benchmark. It does not test Young's modulus at all.
+
+**Registered for later, not done here** (each would be a change made after seeing these scores, so each needs fresh data to test): lower the bound's centre using measured readings on rigid surfaces; use the 9 Shore A gaps (or pool both scales) instead of the fallback; treat "an example object in a supplier's chart" as weaker evidence than a datasheet.
+
+**A labelling point for the coordinator.** NeRF2Physics' "brick" is, in its photo, a moulded concrete edging block. It is mapped to `concrete` here. The friction mapping from B16 sends the same object to `brick`; that file was not changed.
+
+**Other measured stiffness or hardness sets with real objects** (none downloaded):
+
+- GelSight Young's Modulus dataset (Burgess et al., arXiv 2406.15304; `huggingface.co/datasets/mburgjr/GelSight-YoungsModulus`): 285 objects with tactile videos & a Young's modulus label, MIT licence, an archive of about 20 GB (over the 500 MB limit, not downloaded). Its labels for soft objects are Shore readings converted to a modulus with a formula, & as far as the paper says its rigid objects take their modulus from material tables, so it would partly test this table against other tables.
+- Guo et al., arXiv 2506.19303: 35 household objects with Shore hardness from a digital durometer (PosiTector SHD) & elastic modulus from a tensile tester; no data release found.
+- Yuan et al. 2017, arXiv 1704.03955: silicone samples of known Shore hardness, not everyday objects.
+
+Reproduce: `uv run python -m physest.datasets.nerf2physics --fetch` then `uv run python -m eval.answer_keys.hardness` (prints every point).
 
 ## Part C
 

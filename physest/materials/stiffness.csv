@@ -1,0 +1,362 @@
+source_name,applies_to,property,low,high,unit,kind,condition,direction,temperature,foam_density,source,source_says,note
+cast iron,cast_iron,youngs_modulus,165,180,GPa,,class 'Cast Irons',,,,cued,Cast Irons 165 - 180,
+steel (carbon/mild),steel,youngs_modulus,200,215,GPa,,low carbon steels,,,,cued,Low Carbon Steels 200 - 215,
+steel (carbon/mild),steel,youngs_modulus,200,216,GPa,,medium carbon steels,,,,cued,Medium Carbon Steels 200 - 216,
+steel (carbon/mild),steel,youngs_modulus,200,215,GPa,,high carbon steels,,,,cued,High Carbon Steels 200 - 215,
+stainless steel,stainless_steel,youngs_modulus,189,210,GPa,,class 'Stainless Steels',,,,cued,Stainless Steels 189 - 210,
+aluminum,aluminum,youngs_modulus,68,82,GPa,,class 'Aluminium Alloys',,,,cued,Aluminium Alloys 68 - 82,
+copper,copper,youngs_modulus,112,148,GPa,,class 'Copper Alloys' (density table gives 8.93 - 8.94 Mg/m3),,,,cued,Copper Alloys 112 - 148,class label covers alloys; not split into copper vs brass
+borosilicate glass,borosilicate_glass,youngs_modulus,61,64,GPa,,,,,,cued,Borosilicate Glass 61 - 64,
+glass (soda-lime),glass,youngs_modulus,68,72,GPa,,,,,,cued,Soda-Lime Glass 68 - 72,
+brick,brick,youngs_modulus,10,50,GPa,,porous ceramic class,,,,cued,Brick 10 - 50,
+concrete,concrete,youngs_modulus,25,38,GPa,,,,,,cued,"Concrete, typical 25 - 38",
+stone,stone,youngs_modulus,6.9,21,GPa,,generic 'Stone',,,,cued,Stone 6.9 - 21,
+ceramic (alumina),,youngs_modulus,215,413,GPa,,"technical ceramic, grade not stated",,,,cued,Alumina 215 413,"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+bamboo,bamboo,youngs_modulus,15,20,GPa,,,,,,cued,Bamboo 15 - 20,
+cork,cork,youngs_modulus,0.013,0.05,GPa,,density table gives 0.12 - 0.24 Mg/m3,,,,cued,Cork 0.013 - 0.05,
+leather,leather,youngs_modulus,0.1,0.5,GPa,,,,,,cued,Leather 0.1 - 0.5,
+wood (generic),wood,youngs_modulus,6,20,GPa,,,along_grain,,,cued,"Wood, typical (Longitudinal) 6 - 20",
+wood (generic),wood,youngs_modulus,0.5,3,GPa,,,across_grain,,,cued,"Wood, typical (Transverse) 0.5 - 3",
+natural rubber,rubber,youngs_modulus,0.0015,0.0025,GPa,,,,,,cued,Natural Rubber (NR) 0.0015 - 0.0025,
+polyurethane elastomer,polyurethane,youngs_modulus,0.002,0.003,GPa,,hardness not stated,,,,cued,Polyurethane Elastomers (elPU) 0.002 - 0.003,
+silicone rubber,silicone,youngs_modulus,0.005,0.02,GPa,,hardness not stated,,,,cued,Silicone Elastomers 0.005 - 0.02,
+ABS,abs,youngs_modulus,1.1,2.9,GPa,,,,,,cued,ABS 1.1 - 2.9,
+nylon,nylon,youngs_modulus,2.62,3.2,GPa,,"'Nylons (PA)', type & moisture not stated",,,,cued,Nylons (PA) 2.62 - 3.2,
+polycarbonate,polycarbonate,youngs_modulus,2,2.44,GPa,,,,,,cued,Polycarbonate (PC) 2 - 2.44,
+polyethylene,polyethylene,youngs_modulus,0.621,0.896,GPa,,LDPE/HDPE not stated; density table gives 0.939 - 0.96 Mg/m3 (HDPE range),,,,cued,Polyethylene (PE) 0.621 - 0.896,
+PET,pet,youngs_modulus,2.76,4.14,GPa,,,,,,cued,PET 2.76 - 4.14,
+acrylic (PMMA),acrylic,youngs_modulus,2.24,3.8,GPa,,,,,,cued,Acrylic (PMMA) 2.24 - 3.8,
+polypropylene,polypropylene,youngs_modulus,0.896,1.55,GPa,,,,,,cued,Polypropylene (PP) 0.896 - 1.55,
+polystyrene,polystyrene,youngs_modulus,2.28,3.34,GPa,,,,,,cued,Polystyrene (PS) 2.28 - 3.34,
+PVC,pvc,youngs_modulus,2.14,4.14,GPa,,rigid/flexible not stated; density table gives 1.3 - 1.58 Mg/m3,,,,cued,PVC 2.14 - 4.14,
+flexible polyurethane foam,polyurethane_foam,youngs_modulus,0.0003,0.001,GPa,,class 'Flexible Polymer Foam (VLD)',,,0.016 - 0.035 Mg/m3,cued,Flexible Polymer Foam (VLD) 0.0003 - 0.001,source class is generic flexible polymer foam; polymer not stated. Density from the same book's density table (II.2)
+flexible polyurethane foam,polyurethane_foam,youngs_modulus,0.001,0.003,GPa,,class 'Flexible Polymer Foam (LD)',,,0.038 - 0.07 Mg/m3,cued,Flexible Polymer Foam (LD) 0.001 - 0.003,source class is generic flexible polymer foam; polymer not stated. Density from table II.2
+flexible polyurethane foam,polyurethane_foam,youngs_modulus,0.004,0.012,GPa,,class 'Flexible Polymer Foam (MD)',,,0.07 - 0.115 Mg/m3,cued,Flexible Polymer Foam (MD) 0.004 - 0.012,source class is generic flexible polymer foam; polymer not stated. Density from table II.2
+"rigid polymer foam (generic, cf. EPS)",,youngs_modulus,0.023,0.08,GPa,,class 'Rigid Polymer Foam (LD)',,,0.036 - 0.07 Mg/m3,cued,Rigid Polymer Foam (LD) 0.023 - 0.08,"not used: a generic class of rigid foams, not expanded polystyrene"
+aluminum,aluminum,youngs_modulus,70.3,70.3,GPa,,,,20 oC,,kayelaby,Aluminium . . . . . | 70.3 | 26.1 | 0.345,
+aluminum,aluminum,poissons_ratio,0.345,0.345,dimensionless,,,,20 oC,,kayelaby,Aluminium . . . . . | 70.3 | 26.1 | 0.345,
+copper,copper,youngs_modulus,129.8,129.8,GPa,,,,20 oC,,kayelaby,Copper . . . . . . | 129.8 | 48.3 | 0.343,
+copper,copper,poissons_ratio,0.343,0.343,dimensionless,,,,20 oC,,kayelaby,Copper . . . . . . | 129.8 | 48.3 | 0.343,
+cast iron,cast_iron,youngs_modulus,152.3,152.3,GPa,,,,20 oC,,kayelaby,Iron (cast)† . . . . . | 152.3 | 60.0 | 0.27,dagger = approx. value / variable composition
+cast iron,cast_iron,poissons_ratio,0.27,0.27,dimensionless,,,,20 oC,,kayelaby,Iron (cast)† . . . . . | 152.3 | 60.0 | 0.27,dagger = approx. value / variable composition
+brass,brass,youngs_modulus,100.6,100.6,GPa,,"label reads '70 Zn, 30 Cu'",,20 oC,,kayelaby,"Brass (70 Zn, 30 Cu) . | 100.6 | 37.3 | 0.350",label as printed; 70/30 brass is normally 70 Cu 30 Zn
+brass,brass,poissons_ratio,0.350,0.350,dimensionless,,"label reads '70 Zn, 30 Cu'",,20 oC,,kayelaby,"Brass (70 Zn, 30 Cu) . | 100.6 | 37.3 | 0.350",label as printed; 70/30 brass is normally 70 Cu 30 Zn
+steel (carbon/mild),steel,youngs_modulus,211.9,211.9,GPa,,mild steel,,20 oC,,kayelaby,Steel (Mild) . . . . | 211.9 | 82.2 | 0.291,
+steel (carbon/mild),steel,poissons_ratio,0.291,0.291,dimensionless,,mild steel,,20 oC,,kayelaby,Steel (Mild) . . . . | 211.9 | 82.2 | 0.291,
+stainless steel,stainless_steel,youngs_modulus,215.3,215.3,GPa,,"footnote: approx. % C 0.02, Si 0.5, Mn 0.7, Ni 2, Cr 18, remainder Fe",,20 oC,,kayelaby,",, Stainless†† . . . | 215.3 | 83.9 | 0.293",
+stainless steel,stainless_steel,poissons_ratio,0.293,0.293,dimensionless,,"footnote: approx. % C 0.02, Si 0.5, Mn 0.7, Ni 2, Cr 18, remainder Fe",,20 oC,,kayelaby,",, Stainless†† . . . | 215.3 | 83.9 | 0.293",
+glass (soda-lime),glass,youngs_modulus,71.3,71.3,GPa,,"crown glass, composition not stated",,20 oC,,kayelaby,Glass (Crown) . . . . | 71.3 | 29.2 | 0.22,crown glass is a soda-lime-type optical glass; listed here for comparison
+glass (soda-lime),glass,poissons_ratio,0.22,0.22,dimensionless,,"crown glass, composition not stated",,20 oC,,kayelaby,Glass (Crown) . . . . | 71.3 | 29.2 | 0.22,crown glass is a soda-lime-type optical glass
+ABS,abs,youngs_modulus,1.4,3.1,GPa,,,,"20 oC, slow rates of strain",,kayelaby,ABS . . . . . . | 1.4–3.1,
+nylon,nylon,youngs_modulus,2.4,3.1,GPa,,"nylon 6, cast; moisture not stated",,"20 oC, slow rates of strain",,kayelaby,Nylon 6 (cast) . . . | 2.4–3.1,
+nylon,nylon,youngs_modulus,0.8,3.1,GPa,,"nylon 6, moulded; moisture not stated",,"20 oC, slow rates of strain",,kayelaby,Nylon 6 (moulded) . . | 0.8–3.1,
+nylon,nylon,youngs_modulus,1.2,2.9,GPa,,nylon 6/6; moisture not stated,,"20 oC, slow rates of strain",,kayelaby,Nylon 66 . . . . | 1.2–2.9,
+polycarbonate,polycarbonate,youngs_modulus,2.4,2.4,GPa,,,,"20 oC, slow rates of strain",,kayelaby,Polycarbonate . . . ... 2.4,value cell sits on the line after the label in the saved text
+polyethylene,polyethylene,youngs_modulus,0.4,1.3,GPa,,HDPE,,"20 oC, slow rates of strain",,kayelaby,Polyethylene (high density) . . | 0.4–1.3,
+acrylic (PMMA),acrylic,youngs_modulus,2.4,3.4,GPa,,,,"20 oC, slow rates of strain",,kayelaby,Polymethylmethacrylate (PMMA) | 2.4–3.4,
+polypropylene,polypropylene,youngs_modulus,1.1,1.6,GPa,,,,"20 oC, slow rates of strain",,kayelaby,Polypropylene . . . . . . | 1.1–1.6,
+polystyrene,polystyrene,youngs_modulus,2.7,4.2,GPa,,,,"20 oC, slow rates of strain",,kayelaby,Polystyrene . . . . . . | 2.7–4.2,
+PVC,pvc,youngs_modulus,2.4,4.1,GPa,,rigid (unplasticised),,"20 oC, slow rates of strain",,kayelaby,Polyvinylchloride (PVC) . . ... (unplasticised) | 2.4–4.1,
+beech,beech;wood,youngs_modulus,14,14,GPa,,relative density 0.7; moisture not stated,along_grain,,,kayelaby,Beech . . . . . . . | 0.7 | 14 | 2.2 | 1.1,
+beech,beech;wood,youngs_modulus,2.2,2.2,GPa,,relative density 0.7; moisture not stated,across_grain,,,kayelaby,Beech . . . . . . . | 0.7 | 14 | 2.2 | 1.1,
+beech,beech;wood,youngs_modulus,1.1,1.1,GPa,,relative density 0.7; moisture not stated,across_grain,,,kayelaby,Beech . . . . . . . | 0.7 | 14 | 2.2 | 1.1,
+oak,oak;wood,youngs_modulus,11,11,GPa,,relative density 0.7; moisture not stated,along_grain,,,kayelaby,Oak . . . . . . . . | 0.7 | 11 | — | —,
+walnut,walnut;wood,youngs_modulus,11,11,GPa,,relative density 0.6; moisture not stated,along_grain,,,kayelaby,Walnut . . . . . . . | 0.6 | 11 | 1.2 | 0.6,
+walnut,walnut;wood,youngs_modulus,1.2,1.2,GPa,,relative density 0.6; moisture not stated,across_grain,,,kayelaby,Walnut . . . . . . . | 0.6 | 11 | 1.2 | 0.6,
+walnut,walnut;wood,youngs_modulus,0.6,0.6,GPa,,relative density 0.6; moisture not stated,across_grain,,,kayelaby,Walnut . . . . . . . | 0.6 | 11 | 1.2 | 0.6,
+pine,pine;wood,youngs_modulus,16,16,GPa,,relative density 0.5; moisture not stated,along_grain,,,kayelaby,Scots Pine . . . . . . | 0.5 | 16 | 1.1 | 0.6,
+pine,pine;wood,youngs_modulus,1.1,1.1,GPa,,relative density 0.5; moisture not stated,across_grain,,,kayelaby,Scots Pine . . . . . . | 0.5 | 16 | 1.1 | 0.6,
+pine,pine;wood,youngs_modulus,0.6,0.6,GPa,,relative density 0.5; moisture not stated,across_grain,,,kayelaby,Scots Pine . . . . . . | 0.5 | 16 | 1.1 | 0.6,
+ABS,abs,youngs_modulus,1.4,3.1,GPa,tensile,,,,,et_young,| ABS plastics | 1.4 - 3.1,identical to Kaye & Laby (kayelaby): likely copied
+acrylic (PMMA),acrylic,youngs_modulus,3.2,3.2,GPa,tensile,,,,,et_young,| Acrylic | 3.2,
+acrylic (PMMA),acrylic,youngs_modulus,2.4,3.4,GPa,tensile,,,,,et_young,| Polymethylmethacrylate (PMMA) | 2.4 - 3.4,identical to Kaye & Laby (kayelaby): likely copied
+aluminum,aluminum,youngs_modulus,69,69,GPa,tensile,,,,,et_young,| Aluminum | 69,
+brass,brass,youngs_modulus,102,125,GPa,tensile,,,,,et_young,| Brass | 102 - 125,
+concrete,concrete,youngs_modulus,17,17,GPa,tensile,,,,,et_young,| Concrete | 17,
+concrete,concrete,youngs_modulus,30,30,GPa,tensile,high strength,,,,et_young,"| Concrete, High Strength (compression) | 30",label says compression; identical to Wikipedia Young's modulus table (wiki_youngs): one copies the other
+copper,copper,youngs_modulus,117,117,GPa,tensile,,,,,et_young,| Copper | 117,
+glass (soda-lime),glass,youngs_modulus,50,90,GPa,tensile,generic 'Glass',,,,et_young,| Glass | 50 - 90,glass type not stated
+granite,granite,youngs_modulus,52,52,GPa,tensile,,,,,et_young,| Granite | 52,
+cast iron,cast_iron,youngs_modulus,130,130,GPa,tensile,grey cast iron,,,,et_young,| Grey Cast Iron | 130,
+MDF,mdf,youngs_modulus,4,4,GPa,tensile,,,,,et_young,| MDF - Medium-density fiberboard | 4,"identical to Wikipedia Young's modulus table (wiki_youngs): one copies the other (Wikipedia cites MakeItFrom, key mif_mdf)"
+nylon,nylon,youngs_modulus,2,4,GPa,tensile,nylon 6; moisture not stated,,,,et_young,| Nylon-6 | 2 - 4,
+oak,oak;wood,youngs_modulus,11,11,GPa,tensile,,along_grain,,,et_young,| Oak Wood (along grain) | 11,
+pine,pine;wood,youngs_modulus,9,9,GPa,tensile,,along_grain,,,et_young,| Pine Wood (along grain) | 9,
+polycarbonate,polycarbonate,youngs_modulus,2.6,2.6,GPa,tensile,,,,,et_young,| Polycarbonates | 2.6,
+polyethylene,polyethylene,youngs_modulus,0.8,0.8,GPa,tensile,HDPE,,,,et_young,| Polyethylene HDPE (high density) | 0.8,
+polyethylene,polyethylene,youngs_modulus,0.11,0.45,GPa,tensile,LDPE,,,,et_young,"| Polyethylene, LDPE (low density) | 0.11 - 0.45",
+PET,pet,youngs_modulus,2,2.7,GPa,tensile,,,,,et_young,"| Polyethylene Terephthalate, PET | 2 - 2.7",
+polypropylene,polypropylene,youngs_modulus,1.5,2,GPa,tensile,,,,,et_young,"| Polypropylene, PP | 1.5 - 2",
+polystyrene,polystyrene,youngs_modulus,3,3.5,GPa,tensile,,,,,et_young,"| Polystyrene, PS | 3 - 3.5",
+PVC,pvc,youngs_modulus,2.4,4.1,GPa,tensile,rigid/flexible not stated,,,,et_young,| Polyvinylchloride (PVC) | 2.4 - 4.1,identical to Kaye & Laby (kayelaby): likely copied (Kaye & Laby label this unplasticised)
+natural rubber,rubber,youngs_modulus,0.01,0.1,GPa,tensile,"generic 'Rubber, small strain'",,,,et_young,"| Rubber, small strain | 0.01 - 0.1",rubber type not stated; identical to Wikipedia Young's modulus table (wiki_youngs): one copies the other
+stainless steel,stainless_steel,youngs_modulus,180,180,GPa,tensile,AISI 302,,,,et_young,"| Steel, stainless AISI 302 | 180",
+steel (carbon/mild),steel,youngs_modulus,200,200,GPa,tensile,ASTM A36,,,,et_young,"| Steel, Structural ASTM-A36 | 200",
+fabric / linen (flax),,youngs_modulus,58,58,GPa,tensile,fibre,,,,et_young,| Flax fiber | 58,"not used: the modulus of a single fibre, not of a woven fabric (a cloth is far more compliant than its fibres)"
+aluminum,aluminum,poissons_ratio,0.334,0.334,dimensionless,,,,,,et_poisson,| Aluminum | 0.334,
+brass,brass,poissons_ratio,0.331,0.331,dimensionless,,70-30,,,,et_poisson,"| Brass, 70-30 | 0.331",
+brass,brass,poissons_ratio,0.357,0.357,dimensionless,,cast,,,,et_poisson,"| Brass, cast | 0.357",
+concrete,concrete,poissons_ratio,0.1,0.2,dimensionless,,,,,,et_poisson,| Concrete | 0.1 - 0.2,
+copper,copper,poissons_ratio,0.355,0.355,dimensionless,,,,,,et_poisson,| Copper | 0.355,
+cork,cork,poissons_ratio,0,0,dimensionless,,,,,,et_poisson,| Cork | 0,
+glass (soda-lime),glass,poissons_ratio,0.22,0.22,dimensionless,,soda glass,,,,et_poisson,"| Glass, Soda | 0.22",
+glass (soda-lime),glass,poissons_ratio,0.2,0.27,dimensionless,,float glass,,,,et_poisson,"| Glass, Float | 0.2 - 0.27",
+granite,granite,poissons_ratio,0.2,0.3,dimensionless,,,,,,et_poisson,| Granite | 0.2 - 0.3,
+cast iron,cast_iron,poissons_ratio,0.211,0.211,dimensionless,,gray,,,,et_poisson,"| Iron, Cast - gray | 0.211",
+cast iron,cast_iron,poissons_ratio,0.22,0.30,dimensionless,,,,,,et_poisson,"| Iron, Cast | 0.22 - 0.30",
+marble,marble,poissons_ratio,0.2,0.3,dimensionless,,,,,,et_poisson,| Marble | 0.2 - 0.3,
+polystyrene,polystyrene,poissons_ratio,0.34,0.34,dimensionless,,,,,,et_poisson,| Polystyrene | 0.34,
+natural rubber,rubber,poissons_ratio,0.48,0.5,dimensionless,,generic 'Rubber',,,,et_poisson,| Rubber | 0.48 - ~0.5,upper bound printed as '~0.5'
+stainless steel,stainless_steel,poissons_ratio,0.305,0.305,dimensionless,,18-8,,,,et_poisson,| Stainless Steel 18-8 | 0.305,
+steel (carbon/mild),steel,poissons_ratio,0.303,0.303,dimensionless,,mild,,,,et_poisson,"| Steel, mild | 0.303",
+beech,beech;wood,youngs_modulus,11.9,11.9,GPa,flexural,"American beech, 12% moisture content",along_grain,,,et_timber,"| Beech, American | 640 | 103 | 11.9",copies Wood Handbook Table 5-3a (fpl190_ch05)
+walnut,walnut;wood,youngs_modulus,11.6,11.6,GPa,flexural,"black walnut, 12% moisture content",along_grain,,,et_timber,"| Walnut, black | 550 | 101 | 11.6",copies Wood Handbook Table 5-3a (fpl190_ch05)
+maple,maple;wood,youngs_modulus,7.9,12.6,GPa,flexural,"bigleaf, black, red, silver, sugar; 12% moisture content",along_grain,,,et_timber,"| Maple - Bigleaf, Black, Red, Silver, Sugar | 480 - 630 | 61 - 109 | 7.9 - 12.6",copies Wood Handbook Table 5-3a (fpl190_ch05)
+oak,oak;wood,youngs_modulus,10.3,13.1,GPa,flexural,red oaks; 12% moisture content,along_grain,,,et_timber,"Northern Red, Pin, Scarlet, Southern Red, Water, Willow | 590 - 690 | 75 - 125 | 10.3 - 13.1",copies Wood Handbook Table 5-3a (fpl190_ch05)
+oak,oak;wood,youngs_modulus,7.1,13.7,GPa,flexural,white oaks; 12% moisture content,along_grain,,,et_timber,"Swamp White, White | 640 - 880 | 71 - 127 | 7.1 - 13.7",copies Wood Handbook Table 5-3a (fpl190_ch05)
+pine,pine;wood,youngs_modulus,8.5,13.7,GPa,flexural,six pines; 12% moisture content,along_grain,,,et_timber,"| Pine - Eastern White, Jack, Loblolly, Lodgepole, Longleaf, Pitch | 350 - 590 | 59 - 100 | 8.5 - 13.7",copies Wood Handbook Table 5-3a (fpl190_ch05)
+hardboard,hardboard,youngs_modulus,3.1,5.5,GPa,flexural,density 900 - 1000 kg/m3,in_plane,,,et_timber,| Hardboard | 900 - 1000 | 31 - 56 | 3.1 - 5.5,"copies Wood Handbook Table 12-1 (fpl190_ch12), rounded"
+MDF,mdf,youngs_modulus,3.6,3.6,GPa,flexural,density 700 - 900 kg/m3,in_plane,,,et_timber,| MDF - Medium Density Fiberboard | 700 - 900 | 36 | 3.6,"copies Wood Handbook Table 12-1 (fpl190_ch12), rounded"
+particleboard (chipboard),particleboard,youngs_modulus,2.8,4.1,GPa,flexural,density 600 - 800 kg/m3,in_plane,,,et_timber,| Particleboard | 600 - 800 | 15 - 24 | 2.8 - 4.1,"copies Wood Handbook Table 12-1 (fpl190_ch12), rounded"
+plywood,plywood,youngs_modulus,7,8.6,GPa,flexural,density 400 - 600 kg/m3,in_plane,,,et_timber,| Plywood | 400 - 600 | 34 - 43 | 7 - 8.6,"copies Wood Handbook Table 12-1 (fpl190_ch12), rounded"
+concrete,concrete,youngs_modulus,14,41,GPa,,normal strength Portland cement concrete,,,,et_concrete,Modulus of elasticity - E : 14 - 41 GPa,
+concrete,concrete,poissons_ratio,0.20,0.21,dimensionless,,normal strength Portland cement concrete,,,,et_concrete,Poisson's ratio : 0.20 - 0.21,
+acrylic (PMMA),acrylic,youngs_modulus,3.0,3.0,GPa,,,,,,et_polymer,| Acrylic (metacrylate) | 1190 | 74 | 6 | 3.0,
+nylon,nylon,youngs_modulus,2.4,2.4,GPa,,type & moisture not stated,,,,et_polymer,| Nylon | 1160 | 60 | 90 | 2.4,
+polyethylene,polyethylene,youngs_modulus,0.7,0.7,GPa,,LDPE/HDPE not stated; density 950 kg/m3,,,,et_polymer,| Polyethylene | 950 | 20 - 30 | 20 - 100 | 0.7,
+polypropylene,polypropylene,youngs_modulus,1.3,1.3,GPa,,,,,,et_polymer,| Polypropylene | 900 | 27 | 200 - 700 | 1.3,
+polystyrene,polystyrene,youngs_modulus,3.4,3.4,GPa,,,,,,et_polymer,| Polystyrene | 1050 | 48 | 3 | 3.4,
+PVC,pvc,youngs_modulus,3.4,3.4,GPa,,rigid/flexible not stated; density 1330 kg/m3,,,,et_polymer,| PVC | 1330 | 48 | 200 | 3.4,
+cast iron,cast_iron,youngs_modulus,100,100,GPa,tensile,grade 20,,,,et_eng_materials,"| Cast Iron, grade 20 | 7.15 | 100",
+steel (carbon/mild),steel,youngs_modulus,205,205,GPa,tensile,AISI 1045,,,,et_eng_materials,"| Steel, AISI 1045 | 7.7 - 8.03 | 205",
+aluminum,aluminum,youngs_modulus,69,69,GPa,tensile,6061-T6,,,,et_eng_materials,| Aluminum 6061-T6 | 2.7 | 69,
+ceramic (alumina),,youngs_modulus,350,350,GPa,tensile,"alumina, density 3.8",,,,et_eng_materials,| Alumina | 3.8 | 350,"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+nylon,nylon,youngs_modulus,2,3.6,GPa,tensile,nylon 6/6; moisture not stated,,,,et_eng_materials,| Nylon 6/6 | 1.15 | 2 - 3.6,
+polyethylene,polyethylene,youngs_modulus,0.18,1.6,GPa,tensile,HDPE,,,,et_eng_materials,| Polyethylene (HDPE) | 0.9 - 1.4 | 0.18 - 1.6,
+polypropylene,polypropylene,youngs_modulus,1.4,1.4,GPa,tensile,,,,,et_eng_materials,| Polypropylene | 0.9 - 1.24 | 1.4,
+cast iron,cast_iron,youngs_modulus,13.4,13.4,Mpsi,,gray cast iron,,21 oC,,et_metals_E,| Gray cast iron | | | | 13.4,per ASME B31.1-1995 as reproduced by the page
+steel (carbon/mild),steel,youngs_modulus,29.5,29.5,Mpsi,,carbon steel C <= 0.3%,,21 oC,,et_metals_E,| Carbon steel C <= 0.3% | 31.4 | 30.8 | 30.2 | 29.5,per ASME B31.1-1995 as reproduced by the page
+stainless steel,stainless_steel,youngs_modulus,28.3,28.3,Mpsi,,"austenitic TP304, 310, 316, 321, 347",,21 oC,,et_metals_E,"| Austenitic steels (TP304, 310, 316, 321, 347) | 30.3 | 29.7 | 29.1 | 28.3",per ASME B31.1-1995 as reproduced by the page
+copper,copper,youngs_modulus,16.0,16.0,Mpsi,,C11000,,21 oC,,et_metals_E,| Copper (C11000) | 16.9 | 16.6 | 16.5 | 16.0,per ASME B31.1-1995 as reproduced by the page
+aluminum,aluminum,youngs_modulus,10.0,10.0,Mpsi,,"grades 443, 1060, 1100, 3003, 3004, 6063",,21 oC,,et_metals_E,"| Grades 443, 1060, 1100, 3003, 3004, 6063 | 11.1 | 10.8 | 10.5 | 10.0",per ASME B31.1-1995 as reproduced by the page
+beech,,youngs_modulus,9500,9500,MPa,flexural,American beech; green,along_grain,,,fpl190_ch05,"Beech, American Green 0.56 59,000 9,500","not used: green (freshly cut, wet) wood; wood in a home is dry"
+beech,beech;wood,youngs_modulus,11900,11900,MPa,flexural,American beech; 12% moisture content,along_grain,,,fpl190_ch05,"Beech, American Green 0.56 59,000 9,500 ... 12% 0.64 103,000 11,900","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+maple,,youngs_modulus,10700,10700,MPa,flexural,sugar maple; green,along_grain,,,fpl190_ch05,"Sugar Green 0.56 65,000 10,700","not used: green (freshly cut, wet) wood; wood in a home is dry"
+maple,maple;wood,youngs_modulus,12600,12600,MPa,flexural,sugar maple; 12% moisture content,along_grain,,,fpl190_ch05,"Sugar Green 0.56 65,000 10,700 ... 12% 0.63 109,000 12,600","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+oak,,youngs_modulus,9300,9300,MPa,flexural,northern red oak; green,along_grain,,,fpl190_ch05,"Northern red Green 0.56 57,000 9,300","not used: green (freshly cut, wet) wood; wood in a home is dry"
+oak,oak;wood,youngs_modulus,12500,12500,MPa,flexural,northern red oak; 12% moisture content,along_grain,,,fpl190_ch05,"Northern red Green 0.56 57,000 9,300 ... 12% 0.63 99,000 12,500","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+oak,,youngs_modulus,8600,8600,MPa,flexural,white oak; green,along_grain,,,fpl190_ch05,"White Green 0.60 57,000 8,600","not used: green (freshly cut, wet) wood; wood in a home is dry"
+oak,oak;wood,youngs_modulus,12300,12300,MPa,flexural,white oak; 12% moisture content,along_grain,,,fpl190_ch05,"White Green 0.60 57,000 8,600 ... 12% 0.68 105,000 12,300","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+walnut,,youngs_modulus,9800,9800,MPa,flexural,black walnut; green,along_grain,,,fpl190_ch05,"Walnut, black Green 0.51 66,000 9,800","not used: green (freshly cut, wet) wood; wood in a home is dry"
+walnut,walnut;wood,youngs_modulus,11600,11600,MPa,flexural,black walnut; 12% moisture content,along_grain,,,fpl190_ch05,"Walnut, black Green 0.51 66,000 9,800 ... 12% 0.55 101,000 11,600","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+pine,,youngs_modulus,6800,6800,MPa,flexural,eastern white pine; green,along_grain,,,fpl190_ch05,"Eastern white Green 0.34 34,000 6,800","not used: green (freshly cut, wet) wood; wood in a home is dry"
+pine,pine;wood,youngs_modulus,8500,8500,MPa,flexural,eastern white pine; 12% moisture content,along_grain,,,fpl190_ch05,"Eastern white Green 0.34 34,000 6,800 ... 12% 0.35 59,000 8,500","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+pine,,youngs_modulus,9700,9700,MPa,flexural,loblolly pine; green,along_grain,,,fpl190_ch05,"Loblolly Green 0.47 50,000 9,700","not used: green (freshly cut, wet) wood; wood in a home is dry"
+pine,pine;wood,youngs_modulus,12300,12300,MPa,flexural,loblolly pine; 12% moisture content,along_grain,,,fpl190_ch05,"Loblolly Green 0.47 50,000 9,700 ... 12% 0.51 88,000 12,300","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+pine,,youngs_modulus,6900,6900,MPa,flexural,ponderosa pine; green,along_grain,,,fpl190_ch05,"Ponderosa Green 0.38 35,000 6,900","not used: green (freshly cut, wet) wood; wood in a home is dry"
+pine,pine;wood,youngs_modulus,8900,8900,MPa,flexural,ponderosa pine; 12% moisture content,along_grain,,,fpl190_ch05,"Ponderosa Green 0.38 35,000 6,900 ... 12% 0.40 65,000 8,900","static bending MOE, simply supported centre-loaded beam, span/depth 14/1; footnote c: can be increased by 10% to correct for shear deflection. The 12% line follows the species' Green line."
+hardboard,hardboard,youngs_modulus,3.10,5.52,GPa,flexural,specific gravity 0.9-1.0,in_plane,,,fpl190_ch12,Hardboard 0.9–1.0 3.10–5.52 (0.45–0.80),summary of Table 12-5
+MDF,mdf,youngs_modulus,3.59,3.59,GPa,flexural,specific gravity 0.7-0.9,in_plane,,,fpl190_ch12,Medium-density fiberboard 0.7–0.9 3.59 (0.52),
+particleboard (chipboard),particleboard,youngs_modulus,2.76,4.14,GPa,flexural,specific gravity 0.6-0.8,in_plane,,,fpl190_ch12,Particleboard 0.6–0.8 2.76–4.14 (0.40–0.60),
+plywood,plywood,youngs_modulus,6.96,8.55,GPa,flexural,specific gravity 0.4-0.6; sheathing plywood of six species,in_plane,,,fpl190_ch12,Plywood 0.4–0.6 6.96–8.55 (1.01–1.24),range = min & max of Table 12-2 (Biblis 2000)
+particleboard (chipboard),particleboard,youngs_modulus,2.8,4.0,GPa,flexural,"industrial particleboard, 9 mills, moisture 8.0-9.8%, specific gravity 0.60-0.77",in_plane,,,fpl190_ch12,K 9.1 0.68 2.8 (0.40) ... H 8.0 0.77 4.0 (0.58),"low = mill K, high = mill H (lowest & highest of the 9 mill rows)"
+particleboard (chipboard),particleboard,youngs_modulus,1.6,3.7,GPa,tensile,"industrial particleboard, 9 mills, moisture 8.0-9.8%, specific gravity 0.60-0.77",in_plane,,,fpl190_ch12,"K 9.1 0.68 2.8 (0.40) 15.2 (2,206) 1.6 (0.23) ... N 8.3 0.60 3.1 (0.45) 17.0 (2,470) 3.7 (0.54)","low = mill K, high = mill N (lowest & highest of the 9 mill rows)"
+hardboard,hardboard,youngs_modulus,3.23,4.45,GPa,,"standard hardboard, 1/8-in. & 1/4-in., specific gravity 0.9-1.02",in_plane,,,fpl190_ch12,F 7.7 0.91 3.23 (468) ... 6.4 1.02 4.45 (645),"low = mill F 1/8-in., high = mill B 1/4-in. (lowest & highest of the 8 standard rows). Test mode not stated in table"
+hardboard,hardboard,youngs_modulus,5.14,5.30,GPa,,"tempered hardboard, 1/4-in., specific gravity 0.98-0.99",in_plane,,,fpl190_ch12,6.9 0.98 5.14 (745) ... 4.9 0.99 5.30 (768),two tempered rows (mills F & A). Test mode not stated in table
+MDF,mdf,youngs_modulus,2.98,4.38,GPa,,"8 mills, density 0.71-0.95 g cm-3",in_plane,,,fpl190_ch12,"3 0.79 23.2 (3,366) 2.98 (432) ... 4 0.82 39.3 (5,703) 4.38 (635)","low = mill 3, high = mill 4 (lowest & highest of the 8 mill rows)"
+aluminum,aluminum,youngs_modulus,68,68,GPa,,,,,,wiki_youngs,| Aluminium (13Al) | 68 |,
+brass,brass,youngs_modulus,106,106,GPa,,,,,,wiki_youngs,| Brass | 106 |,
+copper,copper,youngs_modulus,110,110,GPa,,annealed,,,,wiki_youngs,"| Copper (Cu), annealed | 110 |",
+glass (soda-lime),glass,youngs_modulus,47.7,83.6,GPa,,float glass,,,,wiki_youngs,| Float glass | 47.7–83.6 |,
+polyethylene,polyethylene,youngs_modulus,0.97,1.38,GPa,,HDPE,,,,wiki_youngs,| High-density polyethylene (HDPE) | 0.97–1.38 |,
+polyethylene,polyethylene,youngs_modulus,0.228,0.228,GPa,,"LDPE, molded",,,,wiki_youngs,"| Low-density polyethylene (LDPE), molded | 0.228 |",
+concrete,concrete,youngs_modulus,30,30,GPa,,high-strength,,,,wiki_youngs,| High-strength concrete | 30 |,
+MDF,mdf,youngs_modulus,4,4,GPa,,,,,,wiki_youngs,| Medium-density fiberboard (MDF) | 4 |,Wikipedia's specific-modulus page cites MakeItFrom for MDF: likely a copy of mif_mdf
+nylon,nylon,youngs_modulus,2.93,2.93,GPa,,nylon 6/6; moisture not stated,,,,wiki_youngs,| Nylon 66 | 2.93 |,
+polycarbonate,polycarbonate,youngs_modulus,2.2,2.2,GPa,,,,,,wiki_youngs,| Polycarbonate (PC) | 2.2 |,
+PET,pet,youngs_modulus,3.14,3.14,GPa,,unreinforced,,,,wiki_youngs,"| Polyethylene terephthalate (PET), unreinforced | 3.14 |",
+polypropylene,polypropylene,youngs_modulus,1.68,1.68,GPa,,molded,,,,wiki_youngs,"| Polypropylene (PP), molded | 1.68 |",
+polystyrene,polystyrene,youngs_modulus,2.5,3.5,GPa,,crystal (general purpose),,,,wiki_youngs,"| Polystyrene, crystal | 2.5–3.5 |",
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,0.0025,0.007,GPa,,polystyrene foam,,,,wiki_youngs,"| Polystyrene, foam | 0.0025–0.007 |",foam density NOT stated: of little use on its own
+natural rubber,rubber,youngs_modulus,0.01,0.1,GPa,,"generic rubber, small strain",,,,wiki_youngs,"| Rubber, small strain | 0.01–0.1 |",rubber type not stated; same as Engineering ToolBox row
+steel (carbon/mild),steel,youngs_modulus,200,200,GPa,,ASTM A36,,,,wiki_youngs,"| Steel, A36 | 200 |",
+beech,beech;wood,youngs_modulus,9.5,11.9,GPa,,American beech,along_grain,,,wiki_youngs,"| Wood, American beech | 9.5–11.9 |","equals Wood Handbook green (9,500 MPa) & 12% (11,900 MPa) values: copy of fpl190_ch05"
+maple,maple;wood,youngs_modulus,9.6,11.3,GPa,,red maple,along_grain,,,wiki_youngs,"| Wood, red maple | 9.6–11.3 |",equals Wood Handbook Table 5-3a red maple green & 12% values: copy of fpl190_ch05
+fabric / linen (flax),,youngs_modulus,58,58,GPa,,fibre,,,,wiki_youngs,| Flax fiber | 58 |,"not used: the modulus of a single fibre, not of a woven fabric (a cloth is far more compliant than its fibres)"
+natural rubber,rubber,poissons_ratio,0.4999,0.4999,dimensionless,,generic rubber,,,,wiki_poisson,| rubber | 0.4999,
+copper,copper,poissons_ratio,0.33,0.33,dimensionless,,,,,,wiki_poisson,| copper | 0.33,
+aluminum,aluminum,poissons_ratio,0.32,0.32,dimensionless,,aluminium alloy,,,,wiki_poisson,| aluminium alloy | 0.32,
+stainless steel,stainless_steel,poissons_ratio,0.30,0.31,dimensionless,,,,,,wiki_poisson,| stainless steel | 0.30–0.31 (0.31),bracketed value is the article's typical value
+steel (carbon/mild),steel,poissons_ratio,0.27,0.30,dimensionless,,,,,,wiki_poisson,| steel | 0.27–0.30 (0.29),bracketed value is the article's typical value
+cast iron,cast_iron,poissons_ratio,0.21,0.26,dimensionless,,,,,,wiki_poisson,| cast iron | 0.21–0.26 (0.24),bracketed value is the article's typical value
+concrete,concrete,poissons_ratio,0.1,0.2,dimensionless,,,,,,wiki_poisson,| concrete | 0.1–0.2 (0.2),
+glass (soda-lime),glass,poissons_ratio,0.18,0.3,dimensionless,,generic glass,,,,wiki_poisson,| glass | 0.18–0.3 (0.24),glass type not stated
+flexible polyurethane foam,polyurethane_foam,poissons_ratio,0.1,0.5,dimensionless,,generic 'foam',,,,wiki_poisson,| foam | 0.1–0.5 (0.3),foam type & density not stated
+cork,cork,poissons_ratio,0.0,0.0,dimensionless,,,,,,wiki_poisson,| cork | 0.0,
+ABS,abs,youngs_modulus,2.28,2.28,GPa,,typical,,,,wiki_abs,|[[Young's modulus]] ... |2.28 GPa,
+ABS,abs,youngs_modulus,2.48,2.48,GPa,flexural,typical,,,,wiki_abs,|Flexural modulus ... |2.48 GPa,
+polycarbonate,polycarbonate,youngs_modulus,2.0,2.4,GPa,,,,,,wiki_pc,| youngs_modulus = 2.0–2.4 [[Giga|G]][[Pascal (unit)|Pa]],probably same Goodfellow origin as proplas
+polycarbonate,polycarbonate,poissons_ratio,0.37,0.37,dimensionless,,,,,,wiki_pc,| poissons_ratio = 0.37,probably same Goodfellow origin as proplas
+PET,pet,youngs_modulus,2800,3100,MPa,,,,,,wiki_pet,"| [[Young's modulus]], ''E'' ... | 2800–3100 [[Pascal (unit)|MPa]]",
+polypropylene,polypropylene,youngs_modulus,1300,1800,N/mm2,,,,,,wiki_pp,The [[Young's modulus]] of PP is between 1300 and 1800&nbsp;N/mm².,
+polystyrene,polystyrene,youngs_modulus,3000,3600,MPa,,,,,,wiki_ps,| [[Young's modulus]] (''E'') ... | 3000–3600 [[Pascal (unit)|MPa]],
+PVC,pvc,youngs_modulus,3.4,3.4,GPa,,rigid PVC (flexible column is a dash),,,,wiki_pvc,"[[Young's modulus]]<ref name=""titow857""> ... | 3.4","also given as 490,000 psi in the row above"
+stainless steel,stainless_steel,youngs_modulus,26.6,29.0,Mpsi,,SAE 304,,,,wiki_304,|youngs_modulus={{cvt|26.6|to|29.0|e6psi|GPa|order=flip}},wikitext convert template; source unit is e6 psi
+stainless steel,stainless_steel,poissons_ratio,0.27,0.27,dimensionless,,SAE 304,,,,wiki_304,|poissons_ratio=0.27,
+aluminum,aluminum,youngs_modulus,68,68,GPa,,6061,,,,wiki_6061,| youngs_modulus = {{cvt|68|GPa|ksi}},
+aluminum,aluminum,poissons_ratio,0.33,0.33,dimensionless,,6061,,,,wiki_6061,| poissons_ratio = 0.33,
+steel (carbon/mild),steel,youngs_modulus,200,200,GPa,,mild steel,,,,wiki_carbon_steel,the [[Young's modulus]] is {{convert|200|GPa|e6psi|abbr=on}},
+cast iron,cast_iron,youngs_modulus,10,21,Mpsi,tensile,"gray iron, ASTM A48 classes 20 to 60",,,,wiki_gray_iron,| 20 || 22 || 83 || 10 ... | 60 || 62.5 || 187.5 || 21,"low = class 20, high = class 60; classes 30 & 40 give 14 & 18"
+glass (soda-lime),glass,youngs_modulus,72,72,GPa,,container glass,,20 oC,,wiki_sodalime,"| [[Young's modulus]]<br />at {{convert|20|C|F}}, GPa ... | ''72''",italic = interpolated from similar compositions per the article
+glass (soda-lime),glass,youngs_modulus,74,74,GPa,,flat glass,,20 oC,,wiki_sodalime,"| [[Young's modulus]]<br />at {{convert|20|C|F}}, GPa ... | ''74''",italic = interpolated from similar compositions per the article
+foam rubber / latex foam,,youngs_modulus,5.9e-07,5.9e-07,GPa,compressive,"latex foam, low density, 10% compression",,,0.06 g/cm3,wiki_specific_modulus,"Latex foam, low density, 10% compression ... | {{Nts|5.9e-07}} ... | {{Nts|0.06}}","not used: looks like a stress at 10% compression, not a modulus"
+foam rubber / latex foam,,youngs_modulus,1.3e-05,1.3e-05,GPa,compressive,"latex foam, high density, 10% compression",,,0.2 g/cm3,wiki_specific_modulus,"Latex foam, high density, 10% compression ... | {{Nts|1.3e-05}} ... | {{Nts|0.2}}","not used: looks like a stress at 10% compression, not a modulus"
+ABS,abs,youngs_modulus,2.1,2.4,GPa,tensile,,,,,profplastics,ABS - 0.5 - - - 45 R100-110 ... 0.35 - 2.1-2.4 41-45,cells are split over several lines in the text extraction; check against the PDF.
+ABS,abs,poissons_ratio,0.35,0.35,dimensionless,,,,,,profplastics,ABS - 0.5 - - - 45 R100-110 ... 0.35 - 2.1-2.4 41-45,cells are split over several lines in the text extraction; check against the PDF.
+nylon,nylon,youngs_modulus,2.6,3.0,GPa,tensile,nylon 6; moisture not stated,,,,profplastics,Nylon 6 ... PA 6 5 0.2-0.3 - - - - M82 30-250 0.39 - 2.6-3.0 78,cells are split over several lines in the text extraction; check against the PDF.
+nylon,nylon,poissons_ratio,0.39,0.39,dimensionless,,nylon 6; moisture not stated,,,,profplastics,Nylon 6 ... PA 6 5 0.2-0.3 - - - - M82 30-250 0.39 - 2.6-3.0 78,cells are split over several lines in the text extraction; check against the PDF.
+nylon,nylon,youngs_modulus,3.3,3.3,GPa,tensile,nylon 6/6; moisture not stated,,,,profplastics,"PA 6,6 3-5 0.2-0.3 - - - - M89 40-110 0.41 - 3.3 82",cells are split over several lines in the text extraction; check against the PDF.
+nylon,nylon,poissons_ratio,0.41,0.41,dimensionless,,nylon 6/6; moisture not stated,,,,profplastics,"PA 6,6 3-5 0.2-0.3 - - - - M89 40-110 0.41 - 3.3 82",cells are split over several lines in the text extraction; check against the PDF.
+polycarbonate,polycarbonate,youngs_modulus,2.3,2.4,GPa,tensile,,,,,profplastics,PC 10-15 0.31 - - >80 100-150 M70 ... 0.37 - 2.3-2.4 55-75,cells are split over several lines in the text extraction; check against the PDF.
+polycarbonate,polycarbonate,poissons_ratio,0.37,0.37,dimensionless,,,,,,profplastics,PC 10-15 0.31 - - >80 100-150 M70 ... 0.37 - 2.3-2.4 55-75,cells are split over several lines in the text extraction; check against the PDF.
+polyethylene,polyethylene,youngs_modulus,0.5,1.2,GPa,tensile,HDPE,,,,profplastics,HDPE - 0.29 - - - - ... 20-210 0.46 - 0.5-1.2 15-40,cells are split over several lines in the text extraction; check against the PDF.
+polyethylene,polyethylene,poissons_ratio,0.46,0.46,dimensionless,,HDPE,,,,profplastics,HDPE - 0.29 - - - - ... 20-210 0.46 - 0.5-1.2 15-40,cells are split over several lines in the text extraction; check against the PDF.
+polyethylene,polyethylene,youngs_modulus,0.1,0.3,GPa,tensile,LDPE,,,,profplastics,LDPE - - - - - 400 ... >1000 - - 0.1-0.3 5-25,cells are split over several lines in the text extraction; check against the PDF.
+PET,pet,youngs_modulus,2,4,GPa,tensile,"'Polyester, PET, PETP'; Poisson value marked (oriented)",,,,profplastics,"M94-101 13-35 0.37- ... 0.44(orie ... - 2-4 80, for biax",cells are split over several lines in the text extraction; check against the PDF. Poisson's ratio printed as '0.37-0.44(oriented)'
+PET,pet,poissons_ratio,0.37,0.44,dimensionless,,"'Polyester, PET, PETP'; Poisson value marked (oriented)",,,,profplastics,"M94-101 13-35 0.37- ... 0.44(orie ... - 2-4 80, for biax",cells are split over several lines in the text extraction; check against the PDF. Poisson's ratio printed as '0.37-0.44(oriented)'
+acrylic (PMMA),acrylic,youngs_modulus,2.4,3.3,GPa,tensile,,,,,profplastics,2.5-4 M92-100 16-32 0.35 - ... 0.4 ... - 2.4-3.3 80,cells are split over several lines in the text extraction; check against the PDF.
+acrylic (PMMA),acrylic,poissons_ratio,0.35,0.4,dimensionless,,,,,,profplastics,2.5-4 M92-100 16-32 0.35 - ... 0.4 ... - 2.4-3.3 80,cells are split over several lines in the text extraction; check against the PDF.
+polypropylene,polypropylene,youngs_modulus,0.9,1.5,GPa,tensile,unoriented (biax film value 2.2-4.2 given separately),,,,profplastics,"PP 13-16 0.1-0.3 ... R80-100 20-100 - - 0.9-1.5, for",cells are split over several lines in the text extraction; check against the PDF.
+polystyrene,polystyrene,youngs_modulus,2.3,4.1,GPa,tensile,,,,,profplastics,PS - - - - - 1.6 M60-90 19-24 0.35 - 2.3-4.1 30-100,cells are split over several lines in the text extraction; check against the PDF.
+polystyrene,polystyrene,poissons_ratio,0.35,0.35,dimensionless,,,,,,profplastics,PS - - - - - 1.6 M60-90 19-24 0.35 - 2.3-4.1 30-100,cells are split over several lines in the text extraction; check against the PDF.
+PVC,,youngs_modulus,2.5,4.0,GPa,tensile,rigid (unplasticized UPVC),,,,profplastics,UPVC - - - - - 60 R106-120 ... - - 2.5-4.0 25-70,not used: plasticised (flexible) PVC; the table's pvc entry is rigid PVC
+ABS,abs,youngs_modulus,294000,294000,psi,tensile,ABS sheet,,,,curbell_abs,"| TENSILE MODULUS OF ELASTICITY | psi | D638 | 294,000",ASTM D638.
+ABS,abs,youngs_modulus,304000,304000,psi,flexural,ABS sheet,,,,curbell_abs,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 304,000",ASTM D790.
+acrylic (PMMA),acrylic,youngs_modulus,400000,400000,psi,tensile,continuously processed acrylic,,,,curbell_acrylic,"| TENSILE MODULUS OF ELASTICITY | psi | D638 | 400,000",ASTM D638.
+acrylic (PMMA),acrylic,youngs_modulus,480000,480000,psi,flexural,continuously processed acrylic,,,,curbell_acrylic,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 480,000",ASTM D790.
+polyethylene,polyethylene,youngs_modulus,200000,200000,psi,flexural,HDPE,,,,curbell_hdpe,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 200,000",ASTM D790. tensile modulus cell is '-'
+nylon,nylon,youngs_modulus,470000,470000,psi,tensile,extruded nylon 6/6; conditioning not stated,,,,curbell_nylon,"| TENSILE MODULUS OF ELASTICITY | psi | D638 | 470,000 | 400,000 - 550,000",ASTM D638. first value column = EXTRUDED NYLON 6/6
+nylon,nylon,youngs_modulus,410000,410000,psi,flexural,extruded nylon 6/6; conditioning not stated,,,,curbell_nylon,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 410,000 | 420,000 - 500,000",ASTM D790. first value column = EXTRUDED NYLON 6/6
+nylon,nylon,youngs_modulus,400000,550000,psi,tensile,cast nylon 6; conditioning not stated,,,,curbell_nylon,"| TENSILE MODULUS OF ELASTICITY | psi | D638 | 470,000 | 400,000 - 550,000",ASTM D638. second value column = CAST NYLON 6
+nylon,nylon,youngs_modulus,420000,500000,psi,flexural,cast nylon 6; conditioning not stated,,,,curbell_nylon,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 410,000 | 420,000 - 500,000",ASTM D790. second value column = CAST NYLON 6
+PET,pet,youngs_modulus,400000,400000,psi,tensile,PET,,,,curbell_pet,"| TENSILE MODULUS OF ELASTICITY | psi | D638 | 400,000",ASTM D638.
+PET,pet,youngs_modulus,400000,400000,psi,flexural,PET,,,,curbell_pet,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 400,000",ASTM D790.
+polycarbonate,polycarbonate,youngs_modulus,345000,345000,psi,tensile,unfilled polycarbonate,,,,curbell_polycarbonate,"| TENSILE MODULUS OF ELASTICITY | psi | D638 | 345,000 | 860,000",ASTM D638. first value column = unfilled; second = 20% glass-filled
+polycarbonate,polycarbonate,youngs_modulus,345000,345000,psi,flexural,unfilled polycarbonate,,,,curbell_polycarbonate,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 345,000 | 800,000",ASTM D790. first value column = unfilled; second = 20% glass-filled
+polypropylene,polypropylene,youngs_modulus,225000,225000,psi,flexural,polypropylene homopolymer,,,,curbell_polypropylene,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 225,000 | 215,000",ASTM D790. first value column = HOMOPOLYMER; tensile modulus cells are '-'
+polypropylene,polypropylene,youngs_modulus,215000,215000,psi,flexural,polypropylene copolymer,,,,curbell_polypropylene,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 225,000 | 215,000",ASTM D790. second value column = COPOLYMER; tensile modulus cells are '-'
+PVC,pvc,youngs_modulus,411000,411000,psi,tensile,rigid PVC,,,,curbell_pvc,"| TENSILE MODULUS OF ELASTICITY | psi | D638 | 411,000",ASTM D638.
+PVC,pvc,youngs_modulus,481000,481000,psi,flexural,rigid PVC,,,,curbell_pvc,"| FLEXURAL MODULUS OF ELASTICITY | psi | D790 | 481,000",ASTM D790.
+ABS,abs,youngs_modulus,2.0,2.6,GPa,tensile,summary range across five ABS variants incl. 40% glass fibre,,,,mif_abs,"Elastic (Young's, Tensile) Modulus ... 2.0 to 2.6 GPa",page range spans filled & unfilled variants; its flexural range (2.1 to 7.6 GPa) is not transcribed because it is dominated by the glass-filled grade
+polystyrene,polystyrene,youngs_modulus,2.9,2.9,GPa,tensile,general purpose polystyrene (GPPS),,,,mif_gpps,"Elastic (Young's, Tensile) Modulus ... 2.9 GPa",
+polystyrene,polystyrene,youngs_modulus,3.2,3.2,GPa,flexural,general purpose polystyrene (GPPS),,,,mif_gpps,Flexural Modulus ... 3.2 GPa,
+polystyrene,polystyrene,poissons_ratio,0.4,0.4,dimensionless,,general purpose polystyrene (GPPS),,,,mif_gpps,Poisson's Ratio ... 0.4,
+PVC,,youngs_modulus,1.4,1.4,GPa,tensile,plasticized (flexible) PVC-P,,,,mif_pvc_p,"Elastic (Young's, Tensile) Modulus ... 1.4 GPa",not used: plasticised (flexible) PVC; the table's pvc entry is rigid PVC
+PVC,,poissons_ratio,0.39,0.39,dimensionless,,plasticized (flexible) PVC-P,,,,mif_pvc_p,Poisson's Ratio ... 0.39,not used: plasticised (flexible) PVC; the table's pvc entry is rigid PVC
+glass (soda-lime),glass,youngs_modulus,70,71,GPa,tensile,soda-lime float glass,,,,mif_sodalime,"Elastic (Young's, Tensile) Modulus ... 70 to 71 GPa",
+glass (soda-lime),glass,poissons_ratio,0.23,0.23,dimensionless,,soda-lime float glass,,,,mif_sodalime,Poisson's Ratio ... 0.23,
+borosilicate glass,borosilicate_glass,youngs_modulus,67,80,GPa,tensile,summary range across four borosilicate variants,,,,mif_boro,"Elastic (Young's, Tensile) Modulus ... 67 to 80 GPa",
+borosilicate glass,borosilicate_glass,poissons_ratio,0.21,0.21,dimensionless,,summary range across four borosilicate variants,,,,mif_boro,Poisson's Ratio ... 0.21,
+granite,granite,youngs_modulus,70,70,GPa,tensile,,,,,mif_granite,"Elastic (Young's, Tensile) Modulus ... 70 GPa",
+granite,granite,poissons_ratio,0.25,0.25,dimensionless,,,,,,mif_granite,Poisson's Ratio ... 0.25,
+marble,marble,youngs_modulus,54,54,GPa,tensile,,,,,mif_marble,"Elastic (Young's, Tensile) Modulus ... 54 GPa",
+marble,marble,poissons_ratio,0.2,0.2,dimensionless,,,,,,mif_marble,Poisson's Ratio ... 0.2,
+MDF,mdf,youngs_modulus,4.0,4.0,GPa,tensile,density 0.75 g/cm3,,,,mif_mdf,"Elastic (Young's, Tensile) Modulus ... 4.0 GPa",
+MDF,mdf,poissons_ratio,0.25,0.25,dimensionless,,density 0.75 g/cm3,,,,mif_mdf,Poisson's Ratio ... 0.25,
+cork,cork,youngs_modulus,0.020,0.020,GPa,tensile,density 0.15 g/cm3,,,,mif_cork,"Elastic (Young's, Tensile) Modulus ... 0.020 GPa",
+cast iron,cast_iron,youngs_modulus,180,180,GPa,tensile,grey cast iron,,,,mif_grey_iron,"Elastic (Young's, Tensile) Modulus ... 180 GPa",
+cast iron,cast_iron,poissons_ratio,0.29,0.29,dimensionless,,grey cast iron,,,,mif_grey_iron,Poisson's Ratio ... 0.29,
+stainless steel,stainless_steel,youngs_modulus,200,200,GPa,tensile,AISI 304,,,,mif_304,"Elastic (Young's, Tensile) Modulus ... 200 GPa",
+stainless steel,stainless_steel,poissons_ratio,0.28,0.28,dimensionless,,AISI 304,,,,mif_304,Poisson's Ratio ... 0.28,
+aluminum,aluminum,youngs_modulus,69,69,GPa,tensile,6061-T6,,,,mif_6061,"Elastic (Young's, Tensile) Modulus ... 69 GPa",
+aluminum,aluminum,poissons_ratio,0.33,0.33,dimensionless,,6061-T6,,,,mif_6061,Poisson's Ratio ... 0.33,
+borosilicate glass,borosilicate_glass,youngs_modulus,64,64,kN/mm2,,BOROFLOAT 33,,,,schott_borofloat,Young´s Modulus E (according to DIN 13316): 64 kN/mm2,
+borosilicate glass,borosilicate_glass,poissons_ratio,0.2,0.2,dimensionless,,BOROFLOAT 33,,,,schott_borofloat,Poisson's Ratio μ (according to DIN 13316): 0.2,
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,2200,2200,kPa,compressive,"EPS12 geofoam, minimum, at 1% strain",,,11.2 kg/m3 (minimum),geofoam_syr,"| Type | EPS12 | EPS15 | EPS19 | EPS22 | EPS29 ... | * Compressive Modulus, min., kPa (psi) @ 1% | 2200 (319)","minimum requirement, not a typical value; footnote: 50 mm cubes at 10 %/min strain rate per D 1621. Column matched by position (5 types, 5 values)"
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,3200,3200,kPa,compressive,"EPS15 geofoam, minimum, at 1% strain",,,14.4 kg/m3 (minimum),geofoam_syr,| Type | EPS12 | EPS15 | EPS19 | EPS22 | EPS29 ... | 3200 (464),"minimum requirement, not a typical value; footnote: 50 mm cubes at 10 %/min strain rate per D 1621. Column matched by position (5 types, 5 values)"
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,4300,4300,kPa,compressive,"EPS19 geofoam, minimum, at 1% strain",,,18.4 kg/m3 (minimum),geofoam_syr,| Type | EPS12 | EPS15 | EPS19 | EPS22 | EPS29 ... | 4300 (624),"minimum requirement, not a typical value; footnote: 50 mm cubes at 10 %/min strain rate per D 1621. Column matched by position (5 types, 5 values)"
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,5700,5700,kPa,compressive,"EPS22 geofoam, minimum, at 1% strain",,,21.6 kg/m3 (minimum),geofoam_syr,| Type | EPS12 | EPS15 | EPS19 | EPS22 | EPS29 ... | 5700 (827),"minimum requirement, not a typical value; footnote: 50 mm cubes at 10 %/min strain rate per D 1621. Column matched by position (5 types, 5 values)"
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,8200,8200,kPa,compressive,"EPS29 geofoam, minimum, at 1% strain",,,28.8 kg/m3 (minimum),geofoam_syr,| Type | EPS12 | EPS15 | EPS19 | EPS22 | EPS29 ... | 8200 (1189),"minimum requirement, not a typical value; footnote: 50 mm cubes at 10 %/min strain rate per D 1621. Column matched by position (5 types, 5 values)"
+expanded polystyrene EPS,expanded_polystyrene,poissons_ratio,0.12,0.12,dimensionless,,"EPS geofoam, within the elastic range",,,not stated (all geofoam types),geofoam_epsia,Poisson’s ratio for EPS is approximately ... value of 0.12 within the elastic range.,"the booklet's D6817 table gives compressive resistance at 1% strain (15, 25, 40, 50, 75, 103, 128 kPa for EPS12-EPS46), which is a stress, so it is not transcribed as a modulus"
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,200,200,psi,,1.02 lb/ft3 EPS,,,1.02 lb/ft3,eps_foambymail,| 1LB Polystyrene ... | Density (LB/Cubic Ft.) | 1.02 ... | Modulus of Elasticity (PSI) | 200,Wikipedia's specific-modulus EPS rows are conversions of this sheet
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,480,480,psi,,2.00 lb/ft3 EPS,,,2.00 lb/ft3,eps_foambymail,| 2LB Polystyrene ... | Density (LB/Cubic Ft.) | 2.00 ... | Modulus of Elasticity (PSI) | 480,Wikipedia's specific-modulus EPS rows are conversions of this sheet
+expanded polystyrene EPS,expanded_polystyrene,youngs_modulus,760,760,psi,,3.00 lb/ft3 EPS,,,3.00 lb/ft3,eps_foambymail,| 3LB Polystyrene ... | Density (LB/Cubic Ft.) | 3.00 ... | Modulus of Elasticity (PSI) | 760,Wikipedia's specific-modulus EPS rows are conversions of this sheet
+flexible polyurethane foam,polyurethane_foam,youngs_modulus,36,36,kPa,compressive,"upholstery polyurethane foam block, 10 cm cube",,,30.8 kg/m3,foam_hu2020,Foam Density (kg/m3) ... 30.8 33.3 ... E1 36 (11) B 67 (2) A,"E1 = initial linear-elastic phase of the compression curve; values in parentheses are coefficients of variation (%). Later phases: E2 6 / 8 kPa (plateau), E3 398 / 432 kPa (densification)"
+flexible polyurethane foam,polyurethane_foam,youngs_modulus,67,67,kPa,compressive,"upholstery polyurethane foam block, 10 cm cube",,,33.3 kg/m3,foam_hu2020,Foam Density (kg/m3) ... 30.8 33.3 ... E1 36 (11) B 67 (2) A,"E1 = initial linear-elastic phase of the compression curve; values in parentheses are coefficients of variation (%). Later phases: E2 6 / 8 kPa (plateau), E3 398 / 432 kPa (densification)"
+leather,leather,youngs_modulus,24.1,53.0,MPa,tensile,"vegetable-tanned bovine leather L1 (back 53.0, flank 24.1, axilla 30.6), thickness about 1.6-1.8 mm",,,,leather_bas2021,| L1 | back | 1.60 | 1095 | 61 | 178 | 53.0 ... | flank | 1.56 | 893 | 52 | 102 | 24.1,E = slope of the linear part of the stress-strain curve
+leather,leather,youngs_modulus,32.1,49.4,MPa,tensile,"vegetable-tanned bovine leather L2 (back 49.4, flank 38.5, axilla 32.1)",,,,leather_bas2021,| L2 | back | 1.66 | 1130 | 63 | 196 | 49.4 ... | axilla | 1.74 | 881 | 61 | 143 | 32.1,E = slope of the linear part of the stress-strain curve
+leather,leather,youngs_modulus,72,72,N/mm2,tensile,"calfskin shoe-upper leather, one layer, unprocessed (S1), 1.1 mm",,,,leather_shoe2022,| M1 | Mean (N/mm2) | 72 | ... (72 N/mm2) and the Poisson’s ratio (0.6) for one-layer calfskin samples,CV 29 %. The text quotes literature values 69.9 N/mm2 & 0.7 for comparison
+leather,leather,youngs_modulus,20,100,N/mm2,tensile,leather in general (authors' statement),,,,leather_shoe2022,Leather has an extensive Young’s modulus range (from 20 to 100 N/mm2),"authors' summary of the literature, not their own measurement"
+silk,,youngs_modulus,10,10,GPa,tensile,silk FIBRE,,,,plymouth_nfibre,| Silk | 1340 | 10 | 18-20 | 600 |,"not used: the modulus of a single fibre, not of a woven fabric (a cloth is far more compliant than its fibres)"
+cotton,,youngs_modulus,27,27,GPa,tensile,cotton FIBRE,,,,plymouth_nfibre,| Cotton | 1520 | 27 | 6-12 | 200-800 |,"not used: the modulus of a single fibre, not of a woven fabric (a cloth is far more compliant than its fibres)"
+fabric / linen (flax),,youngs_modulus,100,100,GPa,tensile,flax FIBRE,,,,plymouth_nfibre,| Flax | 1520 | 100 | 1.8 | 840 |,"not used: the modulus of a single fibre, not of a woven fabric (a cloth is far more compliant than its fibres)"
+cotton,,youngs_modulus,30,30,GPa,,cotton FIBRE,,,,dnfi_fibres,Cotton (Gossypium) ... Young’s Modulus [GPa]: 30 [10],"not used: the modulus of a single fibre, not of a woven fabric (a cloth is far more compliant than its fibres)"
+fabric / linen (flax),,youngs_modulus,100,100,GPa,,flax FIBRE,,,,dnfi_fibres,Flax (Linum usitatissimum) ... Young’s Modulus [GPa]: 100 [3],"not used: the modulus of a single fibre, not of a woven fabric (a cloth is far more compliant than its fibres)"
+corrugated cardboard,corrugated_cardboard,youngs_modulus,644.45,644.45,MPa,tensile,"single-wall corrugated cardboard (2 liners + 1 flute), whole board; in plane, MD (machine direction)",in_plane,,,corr_allaoui,Young Moduli (MPa) ... MD 644.45 4322.20 4433.48 5106.67,effective modulus over the whole board thickness
+corrugated cardboard,corrugated_cardboard,youngs_modulus,433.10,433.10,MPa,tensile,"single-wall corrugated cardboard (2 liners + 1 flute), whole board; in plane, CD (cross direction)",in_plane,,,corr_allaoui,Young Moduli (MPa) ... CD 433.10 2048.27 2032.91 1962.35,effective modulus over the whole board thickness
+cardboard / paperboard,cardboard,youngs_modulus,4322.20,5106.67,MPa,tensile,"paperboard constituents of corrugated board: upper liner 4322.20, lower liner 4433.48, flute paper 5106.67; in plane, MD",in_plane,,,corr_allaoui,MD 644.45 4322.20 4433.48 5106.67,
+cardboard / paperboard,cardboard,youngs_modulus,1962.35,2048.27,MPa,tensile,"paperboard constituents of corrugated board: upper liner 2048.27, lower liner 2032.91, flute paper 1962.35; in plane, CD",in_plane,,,corr_allaoui,CD 433.10 2048.27 2032.91 1962.35,
+cardboard / paperboard,cardboard,youngs_modulus,1.46,1.89,GPa,compressive,"paper of B-, C-, E-flute corrugated boards (mixed, recycled, non-recycled); in plane, MD",in_plane,,,corr_fitas,Mixed* E-Flute 1.46*** 0.35 1.14 0.23 ... Non-Recycled C-Flute 1.89** 0.90 1.11 0.51,"moduli of the PAPER of corrugated boards, estimated from ECT & SCT (compression) tests through a model: 8 board types. Much lower than the tensile values of corr_allaoui"
+cardboard / paperboard,cardboard,youngs_modulus,1.08,1.20,GPa,compressive,"paper of B-, C-, E-flute corrugated boards (mixed, recycled, non-recycled); in plane, CD",in_plane,,,corr_fitas,Non-Recycled B-Flute 1.75 0.44 1.08*** 0.21 ... Recycled C-Flute 1.47 0.53 1.20** 0.60,"moduli of the PAPER of corrugated boards, estimated from ECT & SCT (compression) tests through a model: 8 board types. Much lower than the tensile values of corr_allaoui"
+corrugated cardboard,corrugated_cardboard,youngs_modulus,5.588,5.588,MPa,compressive,"corrugated board, flat crush test (FCT), one sample",through_thickness,,,corr_fitas,Variable Value [MPa] ... Experimental Effective E 5.588,effective modulus of the whole board squeezed flat-wise
+paper,paper,youngs_modulus,6.6,6.6,GPa,tensile,"copy paper; in plane, MD (machine direction)",in_plane,"23 oC, 50% RH",,paper_yokoyama2009,MD (0˚) 6.6±0.5* (10) † 0.378±0.058 (7),"mean ± S.D., number of tests in parentheses; optical extensometer. Table 1: basis weight / thickness / apparent density = 65 g/m2, 85 um, 765 kg/m3"
+paper,paper,youngs_modulus,2.6,2.6,GPa,tensile,"copy paper; in plane, CD (cross direction)",in_plane,"23 oC, 50% RH",,paper_yokoyama2009,CD (90˚) 2.6±0.3* (10) 0.129±0.022 (5),"mean ± S.D., number of tests in parentheses; optical extensometer. Table 1: basis weight / thickness / apparent density = 65 g/m2, 85 um, 765 kg/m3"
+paper,paper,youngs_modulus,7.1,7.1,GPa,tensile,"unbleached kraft (UKP) sack paper; in plane, MD (machine direction)",in_plane,"23 oC, 50% RH",,paper_yokoyama2009,MD (0˚) 7.1±0.5* (5) † 0.360±0.028 (5),"mean ± S.D., number of tests in parentheses; optical extensometer. Table 1: basis weight / thickness / apparent density = 87 g/m2, 125 um, 696 kg/m3"
+paper,paper,youngs_modulus,3.4,3.4,GPa,tensile,"unbleached kraft (UKP) sack paper; in plane, CD (cross direction)",in_plane,"23 oC, 50% RH",,paper_yokoyama2009,CD(90˚) 3.4±0.2* (5) 0.141±0.015 (5),"mean ± S.D., number of tests in parentheses; optical extensometer. Table 1: basis weight / thickness / apparent density = 87 g/m2, 125 um, 696 kg/m3"
+paper,paper,youngs_modulus,5.2,5.2,GPa,tensile,"newsprint; in plane, MD (machine direction)",in_plane,"23 oC, 50% RH",,paper_yokoyama2009,MD (0˚) 5.2±0.2* (5) † 0.387±0.028 (5),"mean ± S.D., number of tests in parentheses; optical extensometer. Table 1: basis weight / thickness / apparent density = 43 g/m2, 69 um, 623 kg/m3"
+paper,paper,youngs_modulus,1.1,1.1,GPa,tensile,"newsprint; in plane, CD (cross direction)",in_plane,"23 oC, 50% RH",,paper_yokoyama2009,CD(90˚) 1.1±0.2 (6) 0.102±0.006 (5),"mean ± S.D., number of tests in parentheses; optical extensometer. Table 1: basis weight / thickness / apparent density = 43 g/m2, 69 um, 623 kg/m3"
+granite,granite,youngs_modulus,20,70,GPa,,typical range,,,,rock_freiberg,Granite 20 - 70,
+marble,marble,youngs_modulus,30,70,GPa,,typical range,,,,rock_freiberg,Marble 30 – 70,
+stone,stone,youngs_modulus,15,70,GPa,,typical range,,,,rock_freiberg,Limestone 15 – 70,limestone
+stone,stone,youngs_modulus,5,50,GPa,,typical range,,,,rock_freiberg,Sandstone 5 – 50,sandstone
+concrete,concrete,youngs_modulus,15,30,GPa,,typical range,,,,rock_freiberg,Concrete 15 - 30,
+glass (soda-lime),glass,youngs_modulus,70,70,GPa,,typical range,,,,rock_freiberg,Glass ~ 70,glass type not stated
+wood (generic),wood,youngs_modulus,6,15,GPa,,typical range,,,,rock_freiberg,Wood 6 - 15,direction not stated
+steel (carbon/mild),steel,youngs_modulus,200,200,GPa,,typical range,,,,rock_freiberg,Steel ~ 200 Note plastic behavior,
+granite,granite,poissons_ratio,0.1,0.2,dimensionless,,typical range,,,,rock_freiberg,Granite 0.1 – 0.2,
+marble,marble,poissons_ratio,0.1,0.3,dimensionless,,typical range,,,,rock_freiberg,Marble 0.1 – 0.3,
+stone,stone,poissons_ratio,0.2,0.35,dimensionless,,typical range,,,,rock_freiberg,Limestone 0.2 – 0.35,limestone
+concrete,concrete,poissons_ratio,0.1,0.2,dimensionless,,typical range,,,,rock_freiberg,Concrete 0.1 – 0.2,
+glass (soda-lime),glass,poissons_ratio,0.2,0.3,dimensionless,,typical range,,,,rock_freiberg,Glass 0.2 – 0.3,"glass type not stated. (The same table prints 'Wood 6 - 15' for Poisson ratio: an obvious slip, not transcribed)"
+steel (carbon/mild),steel,poissons_ratio,0.26,0.3,dimensionless,,typical range,,,,rock_freiberg,Steel 0.26 – 0.3 Note plastic behavior,
+granite,granite,youngs_modulus,10,70,GPa,,typical range,,,,rock_psu,Granite 10-70 GPa,
+marble,marble,youngs_modulus,50,70,GPa,,typical range,,,,rock_psu,Marble 50-70 GPa,
+stone,stone,youngs_modulus,15,55,GPa,,typical range,,,,rock_psu,Limestone 15-55 GPa,limestone
+stone,stone,youngs_modulus,1,20,GPa,,typical range,,,,rock_psu,Sandstone 1-20 GPa,sandstone
+glass (soda-lime),glass,youngs_modulus,45,45,GPa,,typical range,,,,rock_psu,Glass 45 GPa,glass type not stated; low compared with every other source
+wood (generic),wood,youngs_modulus,6000,15000,MPa,,typical range,,,,rock_psu,"Wood 6,000-15,000 MPa",direction not stated; same range as rock_freiberg
+granite,granite,poissons_ratio,0.1,0.3,dimensionless,,typical range,,,,rock_psu,Granite 0.1-0.3,
+marble,marble,poissons_ratio,0.06,0.22,dimensionless,,typical range,,,,rock_psu,Marble 0.06-0.22,
+stone,stone,poissons_ratio,0.18,0.33,dimensionless,,typical range,,,,rock_psu,Limestone 0.18-0.33,limestone
+bamboo,bamboo,youngs_modulus,10.56,10.56,GPa,flexural,"Moso bamboo, mean of flexure specimens with r/a > 0.15, density 630 kg/m3",along_grain,,,bamboo_dixon2014,| Moso bamboo | 630 | 69.1 | 10.56 | 130.0,
+bamboo,bamboo,youngs_modulus,5,20,GPa,flexural,"Moso bamboo, small beams from inner to outer culm wall",along_grain,,,bamboo_dixon2014,The axial flexural Young's modulus varies from about 5 to 20 GPa,rises with density from inner to outer culm wall
+bamboo,bamboo,youngs_modulus,5,25,GPa,tensile,"bamboo, literature summary, inner to outer culm",along_grain,,,bamboo_dixon2014,the axial tensile Young's modulus varies from about 5 to 25 GPa,"the authors' summary of earlier literature, not their measurement"
+cork,cork,youngs_modulus,13,13,MPa,,"natural cork, measured; in the plane normal to the radial direction (tangential / axial)",,,,cork_mit,Model Measured ... = 15 MPa 13 MPa,"notes summarise Gibson, Easterling & Ashby (1981) measurements on natural cork. Formula text is garbled by extraction; the 'Measured' numbers are clear. Model value 15 MPa"
+cork,cork,youngs_modulus,20,20,MPa,,"natural cork, measured; radial direction (x3)",,,,cork_mit,Modeling: radial direction (x3) ... Measured: 20 MPa,"notes summarise Gibson, Easterling & Ashby (1981) measurements on natural cork. Formula text is garbled by extraction; the 'Measured' numbers are clear"
+brick,,youngs_modulus,2300,2300,MPa,compressive,"clay brick masonry prisms, weak mortar 1:0:6, average of 4 brick types; normal to bed joints",,,,brick_kaushik2007,Average 20.8 (0.33) 4.1 (0.24) 0.0059 (0.43) 2300 (0.24),"not used: masonry prisms (bricks with mortar joints), not a brick"
+brick,,youngs_modulus,4200,4200,MPa,compressive,"clay brick masonry prisms, strong mortar 1:0:3, average of 4 brick types; normal to bed joints",,,,brick_kaushik2007,Average 20.8 (0.33) 7.5 (0.18) 0.0053 (0.41) 4200 (0.38),"not used: masonry prisms (bricks with mortar joints), not a brick"
+MDF,mdf,youngs_modulus,2100,2500,N/mm2,flexural,"Mediland LP EZ; thickness 10-12 mm: 2500 (density 720), >12-19: 2200 (690-640), >19-30: 2100 (630-620 kg/m3)",in_plane,,,mdf_finsa_mediland,Density (*) EN 323:1993 kg/m³ 720 690-640 630-620 ... Modulus of Elasticity EN 310:1993 N/mm² 2500 2200 2100,light MDF grade
+MDF,mdf,youngs_modulus,1900,2700,N/mm2,flexural,Fibraplast; thickness >2.5 to 45 mm; density 850 down to 660 kg/m3,in_plane,,,mdf_finsa_fibraplast,DENSITY (*) EN 323 kg/m3 850/825 820/800 780/740 735/720 720/675 675/655 660 ... MODULUS OF ELASTICITY EN 310 N/mm2 2700 2700 2700 2500 2200 2100 1900,same manufacturer as mdf_finsa_mediland: not independent
+MDF,mdf,youngs_modulus,2000,2200,N/mm2,flexural,StyleBoard MDF plus; thickness bands to 40 mm; mean density 720 to 700 kg/m3,in_plane,,,mdf_pfleiderer,"Mean density EN 323 kg/m³ 720 720 720 710 710 700 ... Bending modulus of elasticity EN 310 N/mm² 2,200 2,200 2,200 2,100 2,100 2,000",
+particleboard (chipboard),,youngs_modulus,1500,1800,N/mm2,flexural,"ClassicBoard P2; <=8.9 mm & >8.9-13 mm: 1,800; >13-20 mm: 1,600; >20-25 mm: 1,500; mean density >=720 down to 620-600 kg/m3",in_plane,,,pb_pfleiderer,"Mean density EN 323 kg/m³ ≥ 720 720 – 640 640 – 620 620 – 600 ... Bending modulus of elasticity EN 310 N/mm² 1,800 1,800 1,600 1,500","not used: equals the minimum the product standard requires, not a typical value"
+laminate flooring,,youngs_modulus,3000,3000,N/mm2,flexural,"raw HDF board (laminate-flooring core), minimum value",in_plane,,,hdf_kastamonu,ELASTICITY*2 EN 310 N/mm² ≥3000,"not used: a minimum requirement for the fibreboard core, not a finished laminate plank"
+plywood,plywood,youngs_modulus,10048,10048,N/mm2,flexural,"birch plywood WISA-Form Birch, 18 mm, moisture content 10±2 %; bending, parallel to face grain",in_plane,,,ply_upm,Mean modulus of elasticity bending ... 18 10048 7452 40.2 34.1,
+plywood,plywood,youngs_modulus,7452,7452,N/mm2,flexural,"birch plywood WISA-Form Birch, 18 mm, moisture content 10±2 %; bending, perpendicular to face grain",in_plane,,,ply_upm,Mean modulus of elasticity bending ... 18 10048 7452 40.2 34.1,
+plywood,plywood,youngs_modulus,10048,10316,N/mm2,flexural,"birch plywood DokaPly Birch, 15 mm: 10316, 18 mm: 10048; bending, parallel to face grain",in_plane,,,ply_doka,15 10316 7184 41.3 33.8 2.79 1.94 ... 18 10048 7452 40.2 34.1 4.56 3.38,18 mm values identical to ply_upm: copy. A third row '10719 6781' has lost its thickness label in the text
+plywood,plywood,youngs_modulus,7184,7452,N/mm2,flexural,"birch plywood DokaPly Birch, 15 mm: 7184, 18 mm: 7452; bending, perpendicular to face grain",in_plane,,,ply_doka,15 10316 7184 41.3 33.8 2.79 1.94 ... 18 10048 7452 40.2 34.1 4.56 3.38,18 mm values identical to ply_upm: copy
+ceramic (alumina),,youngs_modulus,416,416,GPa,,"sintered alpha-alumina, >=99.5 % pure, >=98 % dense, 5 um grain; value 416(30)",,20 oC (first column),,alumina_nist,Elastic Modulus [GPa]...............  416(30)      390          364,"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+ceramic (alumina),,poissons_ratio,0.231,0.231,dimensionless,,"sintered alpha-alumina, >=99.5 % pure; value 0.231(1)",,20 oC (first column),,alumina_nist,Poisson's Ratio []..................  0.231(1)     0.237,"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+ceramic (alumina),,youngs_modulus,380,380,GPa,,"Kyocera F99.7 (99.7 % Al2O3), static",,,,alumina_kyocera,Young's modulus (static) [GPa] 380,"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+ceramic (alumina),,poissons_ratio,0.22,0.22,dimensionless,,Kyocera F99.7 (99.7 % Al2O3),,,,alumina_kyocera,Poisson's ratio [-] 0.22,"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+ceramic (porcelain),ceramic,youngs_modulus,104,104,GPa,,CoorsTek porcelain,,20 oC,,coorstek,Porcelain Mullite AD-85 AD-90 AD-94 AD-96 FG-995 AD-995 AD-998 ... Elastic Modulus 20° C GPa (psi x 106) ASTM-C848 104 (15) 150 (22) 221 (32) 276 (40) 303 (44) 303 (44) 350 (51) 370 (54) 370 (54),column matched by position in a 19-column row; Poisson's ratio cell for porcelain is a dash
+ceramic (alumina),,youngs_modulus,221,221,GPa,,CoorsTek AD-85 (nominal 85 % alumina),,20 oC,,coorstek,Porcelain Mullite AD-85 AD-90 AD-94 AD-96 FG-995 AD-995 AD-998 ... Elastic Modulus 20° C GPa (psi x 106) ASTM-C848 104 (15) 150 (22) 221 (32) 276 (40) 303 (44) 303 (44) 350 (51) 370 (54) 370 (54),"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+ceramic (alumina),,youngs_modulus,303,303,GPa,,CoorsTek AD-96 (nominal 96 % alumina),,20 oC,,coorstek,Porcelain Mullite AD-85 AD-90 AD-94 AD-96 FG-995 AD-995 AD-998 ... Elastic Modulus 20° C GPa (psi x 106) ASTM-C848 104 (15) 150 (22) 221 (32) 276 (40) 303 (44) 303 (44) 350 (51) 370 (54) 370 (54),"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+ceramic (alumina),,youngs_modulus,370,370,GPa,,CoorsTek AD-995 (nominal 99.5 % alumina),,20 oC,,coorstek,Porcelain Mullite AD-85 AD-90 AD-94 AD-96 FG-995 AD-995 AD-998 ... Elastic Modulus 20° C GPa (psi x 106) ASTM-C848 104 (15) 150 (22) 221 (32) 276 (40) 303 (44) 303 (44) 350 (51) 370 (54) 370 (54),"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+ceramic (alumina),,poissons_ratio,0.21,0.22,dimensionless,,"CoorsTek alumina grades AD-85 to AD-998 (AD-94 & AD-96: 0.21, others 0.22)",,20 oC,,coorstek,Porcelain Mullite AD-85 AD-90 AD-94 AD-96 FG-995 AD-995 AD-998 ... Poisson’s Ratio 20° C – ASTM-C848 – – 0.22 0.22 0.21 0.21 0.22 0.22 0.22,"not used: alumina is a technical ceramic, several times stiffer than household porcelain or earthenware, which is what the 'ceramic' entry means"
+silicone rubber,silicone,youngs_modulus,1.32,1.32,MPa,tensile,Sylgard 184 PDMS cured at 25 oC; hardness 43.8 Shore A,,room temperature test (cure 25 oC),,silicone_johnston2014,25 1.32 ± 0.07 5.13 ± 0.55 43.8 ± 0.76 186.9 ± 5.39,"same row gives a 'compressive modulus' Ec of 186.9 MPa, about 100x the tensile value (confined-type compression test); not transcribed as Young's modulus"
+silicone rubber,silicone,youngs_modulus,2.97,2.97,MPa,tensile,Sylgard 184 PDMS cured at 200 oC; hardness 54.0 Shore A,,room temperature test (cure 200 oC),,silicone_johnston2014,200 2.97 ± 0.04 3.51 ± 1.11 54.0 ± 0.08 117.8 ± 2.17,"intermediate cures: 100 oC 2.05, 125 oC 2.46, 150 oC 2.59 MPa"
+silicone rubber,silicone,youngs_modulus,0.001,0.05,GPa,,"generic silicone rubber, hardness not stated",,,,azom_silicone,| Young's Modulus | 0.001 | 0.05 | GPa,
+silicone rubber,silicone,poissons_ratio,0.47,0.49,dimensionless,,generic silicone rubber,,,,azom_silicone,| Poisson's Ratio | 0.47 | 0.49,
+polyurethane elastomer,polyurethane,youngs_modulus,7000,7000,psi,tensile,"cast polyurethane Die-Thane DT-25, hardness 90A",,as printed: 720 F (220 C),,pu_boedeker,"Die-Thane Grade DT-5 DT-15 DT-25 DT-35 DT-40 ... 75D 95A 90A 80A 60A ... Die-Thane DT-25 7,000 psi","slope of the stress-strain curve as near the origin as could be measured, 'should be considered only approximate'. Temperature printed as '720 F (220 C)' (evidently 72 F / 22 C). Hardness matched from the grade table on another page"
+polyurethane elastomer,polyurethane,youngs_modulus,11000,11000,psi,tensile,"cast polyurethane Die-Thane DT-15, hardness 95A",,as printed: 720 F (220 C),,pu_boedeker,"Die-Thane Grade DT-5 DT-15 DT-25 DT-35 DT-40 ... 75D 95A 90A 80A 60A ... Die-Thane DT-15 11,000 psi","slope of the stress-strain curve as near the origin as could be measured, 'should be considered only approximate'. Temperature printed as '720 F (220 C)' (evidently 72 F / 22 C). Hardness matched from the grade table on another page"
+polyurethane elastomer,polyurethane,youngs_modulus,52000,52000,psi,tensile,"cast polyurethane Die-Thane DT-5, hardness 75D",,as printed: 720 F (220 C),,pu_boedeker,"Die-Thane Grade DT-5 DT-15 DT-25 DT-35 DT-40 ... 75D 95A 90A 80A 60A ... Die-Thane DT-5 52,000 psi","slope of the stress-strain curve as near the origin as could be measured, 'should be considered only approximate'. Temperature printed as '720 F (220 C)' (evidently 72 F / 22 C). Hardness matched from the grade table on another page"

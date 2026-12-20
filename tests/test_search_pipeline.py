@@ -154,6 +154,9 @@ def run(tmp_path, photo, results, answers, fetched=(), pages=None, snippets=(),
     a test passes its own `check` or `revise`."""
     kwargs.setdefault("check", fake_check())
     kwargs.setdefault("revise", no_revision)
+    # The learned-estimator fallback is off unless a test asks for it: with it
+    # on, "no mass" would depend on whether trained heads are on this machine.
+    kwargs.setdefault("estimator", False)
     # The third response is for the one extra search the pipeline may run
     # (a corrected name, or no page gave a weight): it finds nothing.
     client = FakeClient([text_response(description),
@@ -629,7 +632,8 @@ def test_rerun_is_served_entirely_from_the_cache(tmp_path, photo):
                          text_response(MAKER_ANSWER), text_response(SAME_REPLY)])
     cache = Cache(cache_dir)
     first, trace1 = pipeline.run_pipeline(
-        query, cache=cache, client=client, fetch=lambda u: fetch.fetch_page(u, cache, get=get))
+        query, estimator=False, cache=cache, client=client,
+        fetch=lambda u: fetch.fetch_page(u, cache, get=get))
     assert client.responses == [] and trace1.cost["requests"] == 4   # + the photo check
     assert trace1.cost["cost_usd"] > 0
     assert first.params["mass"].mean == pytest.approx(1.9 * LB)
@@ -643,7 +647,7 @@ def test_rerun_is_served_entirely_from_the_cache(tmp_path, photo):
         raise AssertionError("the page should have come from the cache")
     offline = Cache(cache_dir, offline=True)
     second, trace2 = pipeline.run_pipeline(
-        query, cache=offline, client=FakeClient([]),
+        query, estimator=False, cache=offline, client=FakeClient([]),
         fetch=lambda u: fetch.fetch_page(u, offline, get=must_not_fetch))
     assert second == first
     assert trace2.cost["requests"] == 0 and trace2.cost["cost_usd"] == 0
@@ -652,7 +656,7 @@ def test_rerun_is_served_entirely_from_the_cache(tmp_path, photo):
 def test_offline_with_an_empty_cache_raises(tmp_path, photo):
     query = ObjectQuery(id="k", image_paths=(photo,))
     with pytest.raises(CacheMiss):
-        pipeline.run_pipeline(query, cache=Cache(tmp_path / "c", offline=True),
+        pipeline.run_pipeline(query, estimator=False, cache=Cache(tmp_path / "c", offline=True),
                               client=FakeClient([]))
 
 
@@ -704,7 +708,7 @@ def test_unusable_description_still_returns_a_valid_estimate(tmp_path, photo):
     bad = {"stop_reason": "max_tokens", "content": [{"type": "text", "text": "{"}],
            "usage": {"input_tokens": 10, "output_tokens": 10}}
     query = ObjectQuery(id="k", image_paths=(photo,), dimensions_m=OURS)
-    est, trace = pipeline.run_pipeline(query, cache=Cache(tmp_path / "c"),
+    est, trace = pipeline.run_pipeline(query, estimator=False, cache=Cache(tmp_path / "c"),
                                        client=FakeClient([bad]))
     assert "mass" not in est.params and est.params["friction"].source == "default"
     assert any("describe failed" in e for e in trace.errors)
@@ -734,8 +738,8 @@ def test_cli_offline_prints_the_trace_and_writes_the_estimate(tmp_path, photo, c
     dims = [f"{d:.6f}" for d in OURS]
     query = ObjectQuery(id="kettle", image_paths=(photo,),
                         dimensions_m=tuple(float(d) for d in dims))
-    pipeline.run_pipeline(query, blocked_domains=("amazon.com",), cache=Cache(cache_dir),
-                          client=client)
+    pipeline.run_pipeline(query, estimator=False, blocked_domains=("amazon.com",),
+                          cache=Cache(cache_dir), client=client)
     out, trace_out = tmp_path / "out" / "kettle.json", tmp_path / "out" / "trace.json"
     pipeline.main(["--image", photo, "--dims", *dims, "--block", "amazon.com",
                    "--cache-dir", str(cache_dir), "--offline",
@@ -837,7 +841,8 @@ def test_second_reading_corrects_the_description_and_searches_again(tmp_path, ph
     ])
     query = ObjectQuery(id="kettle_01", image_paths=(photo,), dimensions_m=OURS)
     est, trace = pipeline.run_pipeline(
-        query, cache=Cache(tmp_path / "cache"), client=client, fetch=fake_fetch({}),
+        query, estimator=False, cache=Cache(tmp_path / "cache"), client=client,
+        fetch=fake_fetch({}),
         complete=fake_complete({small_url: small_answer, MAKER_URL: MAKER_ANSWER}),
         check=fake_check(), revise=revise)
 
@@ -957,7 +962,8 @@ def test_no_weight_anywhere_triggers_one_search_for_the_spec_sheet(tmp_path, pho
     ])
     query = ObjectQuery(id="kettle_01", image_paths=(photo,), dimensions_m=OURS)
     est, trace = pipeline.run_pipeline(
-        query, cache=Cache(tmp_path / "cache"), client=client, fetch=fake_fetch({}),
+        query, estimator=False, cache=Cache(tmp_path / "cache"), client=client,
+        fetch=fake_fetch({}),
         complete=fake_complete({shop: EMPTY_ANSWER, MAKER_URL: MAKER_ANSWER}),
         check=fake_check(), revise=no_revision)
     assert trace.extra_query == "Acme KT-200 kettle weight specifications"
@@ -1202,3 +1208,102 @@ def test_a_mass_far_denser_than_the_material_is_blocked(tmp_path, photo):
     assert "mass" not in est.params
     assert any("BLOCKED" in f for f in trace.flags)
     assert "BLOCKED" in trace.candidates[0].insane
+
+
+# ---------- the fallback: the learned estimator, when search gives no mass ----------
+from estimates import ObjectEstimate as _Estimate, ParamEstimate as _Param  # noqa: E402
+from physest.search import fallback  # noqa: E402
+
+NO_WEIGHT_URL = "https://shop.example/kettle"
+
+
+def fake_predict(source="learned_estimator", std=0.9, calls=None):
+    """Stands in for physest.estimator.predict.predict."""
+    def predict(image_path, dimensions_m, **extras):
+        if calls is not None:
+            calls.append((image_path, dimensions_m, extras))
+        mass = _Param(mean=1.5, std=std, units="kg", source=source, reference=None,
+                      note="the estimator's own note")
+        return _Estimate(id=extras.get("item_id", "x"), label="", dimensions_m=dimensions_m,
+                         params={"mass": mass})
+    return predict
+
+
+def no_weight_run(tmp_path, photo, **kwargs):
+    """A run where the only page matches but lists no weight."""
+    return run(tmp_path, photo, results=[(NO_WEIGHT_URL, "Acme Kettle KT-200")],
+               fetched=[(NO_WEIGHT_URL, "Acme Kettle KT-200. A kettle.")],
+               answers={NO_WEIGHT_URL: EMPTY_ANSWER}, **kwargs)
+
+
+def test_no_mass_from_search_calls_the_learned_estimator(tmp_path, photo):
+    calls = []
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=fake_predict(calls=calls),
+                                  estimator_checkpoints="some/folder")
+    mass = est.params["mass"]
+    # The estimator's answer, exactly as it gave it.
+    assert (mass.mean, mass.std, mass.source, mass.note) == (
+        1.5, 0.9, "learned_estimator", "the estimator's own note")
+    # It was given the photo, the measured size & the checkpoint folder.
+    (image, dims, extras), = calls
+    assert image == photo and dims == OURS and extras["checkpoint_dir"] == "some/folder"
+    # The trace says why search failed.
+    assert "search gave no mass" in trace.fallback and "lists a weight" in trace.fallback
+    assert "FALLBACK" in pipeline.format_trace(est, trace)
+    assert est_format.from_dict(est_format.to_dict(est)) == est
+
+
+def test_the_estimators_decline_signal_passes_through_untouched(tmp_path, photo):
+    # When the estimator declines it answers with a wide prior & source
+    # "default"; the pipeline must not relabel or narrow it.
+    est, trace, _ = no_weight_run(tmp_path, photo,
+                                  estimator=fake_predict(source="default", std=40.0))
+    mass = est.params["mass"]
+    assert mass.source == "default" and mass.std == 40.0
+    assert "source 'default'" in trace.fallback
+
+
+def test_missing_checkpoint_degrades_to_no_mass_with_a_note(tmp_path, photo):
+    # The real predict, pointed at a folder with no trained heads.
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=None,
+                                  estimator_checkpoints=str(tmp_path / "no_heads"))
+    assert "mass" not in est.params
+    assert "learned estimator not available" in trace.fallback
+    assert "run_v2 --save" in trace.fallback and "search gave no mass" in trace.fallback
+    assert est_format.from_dict(est_format.to_dict(est)) == est
+
+
+def test_a_crashing_estimator_never_crashes_the_pipeline(tmp_path, photo):
+    def broken(image_path, dimensions_m, **extras):
+        raise RuntimeError("encoder exploded")
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=broken)
+    assert "mass" not in est.params
+    assert "learned estimator failed (RuntimeError: encoder exploded)" in trace.fallback
+
+
+def test_estimator_is_not_asked_when_search_has_a_mass_or_when_turned_off(tmp_path, photo):
+    calls = []
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
+                        fetched=[(MAKER_URL, MAKER_PAGE)], answers={MAKER_URL: MAKER_ANSWER},
+                        estimator=fake_predict(calls=calls))
+    assert est.params["mass"].source == "exact_match" and not calls and trace.fallback == ""
+    est, trace, _ = no_weight_run(tmp_path / "off", photo, estimator=False)
+    assert "mass" not in est.params and trace.fallback == ""
+
+
+def test_a_blocked_mass_falls_back_and_says_why(tmp_path, photo):
+    page = MAKER_PAGE.replace("1.9 lb", "250 lb")
+    answer = {**MAKER_ANSWER,
+              "item_weights": [{"value": 250, "unit": "lb", "variant": "",
+                                "quote": "Item Weight\n250 lb"}]}
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
+                        fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer},
+                        estimator=fake_predict())
+    assert est.params["mass"].source == "learned_estimator"
+    assert "search gave no mass" in trace.fallback
+
+
+def test_learned_mass_without_a_photo_file():
+    query = ObjectQuery(id="x", image_paths=("/no/such/photo.jpg",), dimensions_m=None)
+    assert fallback.learned_mass(query, predict_fn=fake_predict()) == (
+        None, "learned estimator not used: photo /no/such/photo.jpg does not exist")

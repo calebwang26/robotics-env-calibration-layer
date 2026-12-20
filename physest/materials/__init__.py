@@ -46,7 +46,19 @@ from physest.materials.table import (
     summarise,
 )
 
+# Stiffness & hardness (tracker item B22) live in their own modules & data
+# files; only their entry points are re-exported here.
+from physest.materials.hardness import hardness_estimate, hardness_lookup
+from physest.materials.stiffness import (
+    poisson_estimate,
+    poisson_lookup,
+    stiffness_estimate,
+    stiffness_lookup,
+)
+
 __all__ = [
+    "hardness_estimate", "hardness_lookup", "poisson_estimate", "poisson_lookup",
+    "stiffness_estimate", "stiffness_lookup",
     "FALLBACK_D", "FALLBACK_KINETIC_OVER_STATIC", "SPREAD_KINDS", "SPREAD_MIN_PAIRS",
     "SURFACE_CLASSES", "LookupRules", "Spread", "measure_spread",
     "CONDITIONS", "DENSITY_MIN_REL_STD", "DENSITY_UNITS", "FRICTION_MIN_REL_STD",

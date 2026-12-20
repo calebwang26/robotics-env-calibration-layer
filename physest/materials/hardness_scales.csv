@@ -1,0 +1,24 @@
+chart,shore_a,shore_d,source,source_says
+walker,30,6,walker,table row: Shore A 30 | Shore D 6
+walker,35,7,walker,table row: Shore A 35 | Shore D 7
+walker,40,8,walker,table row: Shore A 40 | Shore D 8
+walker,45,10,walker,table row: Shore A 45 | Shore D 10
+walker,50,12,walker,table row: Shore A 50 | Shore D 12
+walker,55,14,walker,table row: Shore A 55 | Shore D 14
+walker,60,16,walker,table row: Shore A 60 | Shore D 16
+walker,65,19,walker,table row: Shore A 65 | Shore D 19
+walker,70,22,walker,table row: Shore A 70 | Shore D 22
+walker,75,25,walker,table row: Shore A 75 | Shore D 25
+walker,80,29,walker,table row: Shore A 80 | Shore D 29
+walker,85,33,walker,table row: Shore A 85 | Shore D 33
+walker,90,39,walker,table row: Shore A 90 | Shore D 39
+walker,95,46,walker,table row: Shore A 95 | Shore D 46
+walker,100,58,walker,table row: Shore A 100 | Shore D 58
+mykin,50,10,mykin,alignment table: Shore A 50 & Shore D 10 are printed in the same column
+mykin,60,20,mykin,alignment table: Shore A 60 & Shore D 20 are printed in the same column
+mykin,70,30,mykin,alignment table: Shore A 70 & Shore D 30 are printed in the same column
+mykin,80,40,mykin,alignment table: Shore A 80 & Shore D 40 are printed in the same column
+mykin,90,50,mykin,alignment table: Shore A 90 & Shore D 50 are printed in the same column
+mykin,100,60,mykin,alignment table: Shore A 100 & Shore D 60 are printed in the same column
+pleiger,50,10,pleiger,alignment table headed 'For comparison purposes only. Do not use as a conversion chart.': Shore A 50 & Shore D 10 share a column
+pleiger,100,50,pleiger,same table: Shore A 100 & Shore D 50 share a column
