@@ -50,8 +50,8 @@ from physest import materials
 from physest.search import ledger
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
-from physest.search.extract import (OPTION_KEY, SPREAD_KEY, ExtractError,
-                                    extract_specs_detailed)
+from physest.search.extract import (OPTION_KEY, SPREAD_KEY, UNLABELLED_NOTE,
+                                    ExtractError, extract_specs_detailed)
 from physest.search.fetch import FetchError, fetch_page
 from physest.search.match import brand_found, category_found, check_match, model_text_found
 from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES,
@@ -100,9 +100,9 @@ EXACT_DISAGREE_TOL = 0.10
 # object's size along that axis, or 2 cm when the size is unknown.
 PLACEHOLDER_COM_REL_STD = 0.10
 PLACEHOLDER_COM_STD_M = 0.02
-PLACEHOLDER_COM_REFERENCE = ("placeholder default, no evidence: centred, std "
-                             f"{PLACEHOLDER_COM_REL_STD:.0%} of the side length "
-                             "(to be replaced by the learned estimator's default)")
+PLACEHOLDER_COM_NOTE = ("placeholder default, no evidence: centred, std "
+                        f"{PLACEHOLDER_COM_REL_STD:.0%} of the side length "
+                        "(to be replaced by the learned estimator's default)")
 
 _LEVEL_RANK = {"exact": 2, "near": 1, "none": 0}
 
@@ -210,16 +210,19 @@ def choose_candidate(traces):
       2. better match level (exact > near > none);
       3. an item weight beats a shipping weight;
       4. a single item weight beats a midpoint of several;
-      5. higher match score, then smaller dimension error, then search order.
+      5. a weight the page labels as the item's ("Item Weight", "Net Weight")
+         beats a bare "Weight", which may include packaging;
+      6. higher match score, then smaller dimension error, then search order.
     """
     def key(i):
         t = traces[i]
         specs, verdict = t.specs, t.verdict
         weight_rank = 2 if specs.item_weight else 1 if specs.shipping_weight else 0
         unambiguous = SPREAD_KEY not in specs.other
+        labelled = bool(specs.item_weight) and UNLABELLED_NOTE not in specs.item_weight.note
         dim_err = verdict.dimension_error if verdict.dimension_error is not None else 1e9
         return (t.mass is not None, _LEVEL_RANK[verdict.level], weight_rank, unambiguous,
-                verdict.score, -dim_err, -i)
+                labelled, verdict.score, -dim_err, -i)
 
     read = [i for i, t in enumerate(traces) if t.verdict is not None]
     if not read:
@@ -254,18 +257,30 @@ def resolve_material(name):
     return None
 
 
-def friction_from_materials(names):
-    """(friction estimate, material row or None, note) for a list of material
-    names, best first. The first name the table knows AND has friction data
-    for is used; otherwise the table's wide default."""
+def friction_from_materials(names, against=None):
+    """(friction estimate, material name or None, note) for a list of material
+    names, best first.
+
+    Each name is looked up in the material table, which answers in tiers:
+    sourced rows for the material (source `material_table`), a value derived
+    from similar materials (`similar_material`), or its wide default. The
+    first name that gets anything better than the default is used.
+
+    against  what the object rests on, if known (e.g. "oak"); passed to the
+             table so it can use a row for that exact pair. The pipeline
+             itself never knows this; a caller that does can pass it in.
+    """
     tried = []
     for name in names:
         row = resolve_material(name)
-        if row is not None and row.has_friction:
-            return (materials.friction_estimate(row.name), row,
-                    f"friction from the material table row '{row.name}' (named as '{name}')")
+        if row is not None:
+            result = materials.friction_lookup(row.name, against=against)
+            if result.estimate.source != "default":
+                return (result.estimate, row.name,
+                        f"friction for '{row.name}' (named as '{name}'), "
+                        f"evidence tier {result.tier}: {result.tier_name}")
         tried.append(name)
-    why = (f"none of {tried} has sourced friction in the table" if tried
+    why = (f"none of {tried} has friction data in the material table" if tried
            else "no material named by the page or the description")
     return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
 
@@ -305,7 +320,7 @@ def placeholder_center_of_mass(dimensions_m):
         std = (PLACEHOLDER_COM_REL_STD * dimensions_m[axis] if dimensions_m
                else PLACEHOLDER_COM_STD_M)
         out[name] = ParamEstimate(mean=0.0, std=std, units="m", source="default",
-                                  reference=PLACEHOLDER_COM_REFERENCE)
+                                  note=PLACEHOLDER_COM_NOTE)
     return out
 
 
@@ -322,7 +337,7 @@ def _hints(description):
 
 
 def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None,
-                 fetch=None, complete=None, model=DEFAULT_MODEL,
+                 fetch=None, complete=None, against=None, model=DEFAULT_MODEL,
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
                  max_candidates=DEFAULT_MAX_CANDIDATES):
     """Run one object through the whole search layer.
@@ -335,13 +350,16 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      default is fetch.fetch_page through the cache
     complete         a fake extraction call for tests; None means the cached
                      Claude call
+    against          the surface the object rests on, if known ("oak"), for
+                     the friction lookup; None means unknown
     max_candidates   how many candidate pages are read
 
     Returns (estimate, trace). The estimate always validates against the
     shared format. It has "mass" only if search found a matching page with a
     weight: when "mass" is absent the caller should fall back to the learned
     estimator. "friction", "com_x" & "com_y" are always present; their
-    `source` says whether they came from the material table or are defaults.
+    `source` says whether they came from the material table (`material_table`,
+    or `similar_material` when derived from related materials) or are defaults.
     """
     cache = cache if cache is not None else Cache()
     blocked_domains = tuple(blocked_domains)
@@ -356,9 +374,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         params = {}
         if mass is not None:
             params["mass"] = mass
-        friction, row, note = friction_from_materials(material_names)
+        friction, trace.material, note = friction_from_materials(material_names, against)
         params["friction"] = friction
-        trace.material = row.name if row is not None else None
         trace.notes.append(note)
         if mass is not None:
             note, flag = density_check(mass.mean, query.dimensions_m, material_names)
@@ -503,8 +520,11 @@ def format_trace(estimate, trace):
     out.append("\n== 4. Estimate ==")
     for name, p in estimate.params.items():
         out.append(_param_line(name, p))
-        if name == "mass" and p.reference:
-            out.append(f"            {p.reference}")
+        if name in ("mass", "friction"):
+            if p.reference:
+                out.append(f"            source: {p.reference}")
+            if p.note:
+                out.append(f"            note: {p.note}")
     if "mass" not in estimate.params:
         out.append("  mass      (none from search: fall back to the learned estimator)")
     for note in trace.notes:
@@ -534,6 +554,8 @@ def main(argv=None):
                     help="sites to exclude, e.g. amazon.com or 'amazon.*'")
     ap.add_argument("--block-amazon", action="store_true",
                     help="exclude every Amazon site (needed when testing on ABO)")
+    ap.add_argument("--against", default=None, metavar="MATERIAL",
+                    help="what the object rests on, if known (e.g. oak), for friction")
     ap.add_argument("--id", default=None, help="name for the object (default: first file name)")
     ap.add_argument("--out", default=None,
                     help="where to write the estimate JSON (default data/estimates/<id>.json)")
@@ -561,7 +583,7 @@ def main(argv=None):
     blocked = tuple(a.block) + (AMAZON_DOMAINS if a.block_amazon else ())
     try:
         estimate, trace = run_pipeline(
-            query, blocked_domains=blocked, cache=cache, model=a.model,
+            query, blocked_domains=blocked, cache=cache, against=a.against, model=a.model,
             max_queries=a.max_queries, fetch_pages=a.fetch_pages,
             max_candidates=a.max_candidates)
     except CacheMiss as e:

@@ -397,6 +397,20 @@ def test_variant_label_matching_the_object_wins():
     assert chosen.value == 0.201
 
 
+def test_words_every_label_shares_do_not_pick_a_variant():
+    # "Nintendo Switch" is in every label & in the page title, so it says
+    # nothing; a shorter label must not win just for being shorter.
+    options = [_opt(0.322, "Nintendo Switch - OLED Model"),
+               _opt(0.299, "Nintendo Switch console (HAC-001)"),
+               _opt(0.277, "Nintendo Switch Lite (HDH-001)")]
+    chosen, spread, rule = extract.choose_item_weight(
+        options, hints=("Technical Specs - Nintendo Switch",))
+    assert chosen.value == pytest.approx(0.2995) and spread == pytest.approx(0.0225)
+    assert "midpoint" in rule
+    chosen, spread, _ = extract.choose_item_weight(options, hints=("Nintendo Switch Lite",))
+    assert chosen.value == 0.277 and spread == 0
+
+
 def test_undecidable_close_variants_give_midpoint_and_half_range():
     options = [_opt(0.557, "including battery"), _opt(0.476, "excluding battery")]
     chosen, spread, rule = extract.choose_item_weight(options, hints=("X-T5 camera",))

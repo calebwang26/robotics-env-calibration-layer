@@ -71,7 +71,9 @@ PAGES = [
                    "variant rule should give their midpoint"),
     ("arduino_uno",
      "https://store.arduino.cc/products/arduino-uno-rev3",
-     0.025, None, "TRAP: shop field 'Weight 0.05 kg' vs tech spec 'Weight 25 g'"),
+     0.025, None, "TRAP: shop field 'Weight 0.05 kg' vs tech spec 'Weight 25 g'. Both are "
+                  "bare 'Weight' labels, so the variant rule cannot tell & gives their "
+                  "midpoint with a spread that covers both: a known miss"),
     ("lodge_skillet_webstaurant",
      "https://www.webstaurantstore.com/lodge-l8sk3-10-1-4-pre-seasoned-cast-iron-skillet/530L8SK3.html",
      None, 5.36 * LB, "TRAP: only a 'Shipping Weight' is listed"),
@@ -83,7 +85,8 @@ PAGES = [
      153 * LB, None, "industrial catalogue; 'Unit Weight: 153 lbs.'; size given as 2 numbers"),
     ("nintendo_switch",
      "https://www.nintendo.com/us/switch/tech-specs/",
-     None, None, "several consoles on one page: no single right answer"),
+     0.2994, None, "three consoles on one page (.71, .66 & .61 lb): the variant rule "
+                   "should give the midpoint of the lightest & heaviest"),
     ("abo_logtote_maker",
      "https://classicaccessories.com/products/veranda-water-resistant-24-inch-jumbo-log-tote",
      None, None, "ABO item B005FTM8Y2 (ABO says 1 lb); maker's page lists no weight"),

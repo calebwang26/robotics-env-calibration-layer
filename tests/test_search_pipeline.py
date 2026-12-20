@@ -148,7 +148,7 @@ def test_exact_match_path(tmp_path, photo):
     mass = est.params["mass"]
     assert mass.mean == pytest.approx(1.9 * LB)
     assert mass.std == pytest.approx(1.9 * LB * to_estimate.EXACT_REL_STD)
-    assert mass.source == "exact_match" and mass.reference == MAKER_URL
+    assert mass.source == "exact_match" and mass.reference == MAKER_URL and mass.note is None
     # Friction from the material table, center of mass from the placeholder.
     assert est.params["friction"].source == "material_table"
     assert trace.material == "stainless_steel"
@@ -205,7 +205,8 @@ def test_shipping_weight_only_path(tmp_path, photo):
     parcel = 2.8 * LB
     assert mass.mean == pytest.approx(parcel * to_estimate.SHIPPING_ITEM_FRACTION)
     assert mass.mean + mass.std == pytest.approx(parcel)      # the bound is 1 std up
-    assert mass.source == "exact_match" and "upper bound" in mass.reference
+    assert mass.source == "exact_match" and mass.reference == MAKER_URL
+    assert "upper bound" in mass.note
     assert "only a shipping weight" in trace.chosen_why
 
 
@@ -250,6 +251,23 @@ def test_exact_page_beats_near_page_whatever_the_search_order(tmp_path, photo):
     assert trace.candidates[trace.chosen].url == MAKER_URL
     assert est.params["mass"].source == "exact_match"
     assert [t.verdict.level for t in trace.candidates].count("near") == 1
+
+
+def test_labelled_item_weight_beats_a_bare_weight_label(tmp_path, photo):
+    # Two exact pages: the first says only "Weight", the second "Item Weight".
+    vague_url = "https://shop.example/acme-kt-200"
+    vague_page = MAKER_PAGE.replace("Item Weight\n1.9 lb", "Weight\n1.95 lb").replace(
+        "Shipping Weight\n2.8 lb\n", "")
+    vague_answer = {**MAKER_ANSWER, "shipping_weight": None,
+                    "item_weights": [{"value": 1.95, "unit": "lb", "variant": "",
+                                      "quote": "Weight\n1.95 lb"}]}
+    est, trace, _ = run(
+        tmp_path, photo,
+        results=[(vague_url, "Acme KT-200 kettle"), (MAKER_URL, "Acme Kettle KT-200")],
+        fetched=[(vague_url, vague_page), (MAKER_URL, MAKER_PAGE)],
+        answers={vague_url: vague_answer, MAKER_URL: MAKER_ANSWER})
+    assert [t.verdict.level for t in trace.candidates] == ["exact", "exact"]
+    assert trace.candidates[trace.chosen].url == MAKER_URL
 
 
 def test_two_exact_pages_that_disagree_are_flagged(tmp_path, photo):
@@ -381,6 +399,18 @@ def test_page_material_fills_in_when_the_description_has_none(tmp_path, photo):
     assert est.params["friction"].source == "material_table"
 
 
+def test_friction_derived_from_similar_materials_keeps_its_own_source(tmp_path, photo):
+    # The table has no sourced friction for bamboo itself; it derives a value
+    # from related materials & labels it `similar_material`, with the tier in
+    # the estimate's note. The pipeline passes that through unchanged.
+    friction, material, note = pipeline.friction_from_materials(["bamboo"])
+    assert friction.source == "similar_material" and material == "bamboo"
+    assert "tier 4" in note and friction.note
+    # A known counter-surface is handed to the table.
+    with_surface, _, _ = pipeline.friction_from_materials(["stainless steel"], against="oak")
+    assert with_surface.source in ("material_table", "similar_material")
+
+
 def test_resolve_material_reads_through_extra_words():
     assert pipeline.resolve_material("18/8 stainless steel").name == "stainless_steel"
     assert pipeline.resolve_material("BPA-free polypropylene lid").name == "polypropylene"
@@ -418,7 +448,7 @@ def test_density_check_bounds():
 def test_center_of_mass_placeholder_without_dimensions():
     com = pipeline.placeholder_center_of_mass(None)
     assert com["com_x"].std == pipeline.PLACEHOLDER_COM_STD_M
-    assert com["com_x"].mean == 0.0 and "placeholder" in com["com_x"].reference
+    assert com["com_x"].mean == 0.0 and "placeholder" in com["com_x"].note
 
 
 # ---------- the variant rule, through the pipeline ----------
@@ -465,7 +495,7 @@ def test_undecidable_variants_give_the_midpoint_and_a_wider_std(tmp_path, photo)
     # Exact-match std & the half-range, combined as independent errors.
     assert mass.std == pytest.approx(((2.0 * LB * 0.10) ** 2 + (0.2 * LB) ** 2) ** 0.5)
     assert mass.mean - mass.std < 1.8 * LB and mass.mean + mass.std > 2.2 * LB
-    assert "several item weights" in mass.reference
+    assert "several item weights" in mass.note and mass.reference == MAKER_URL
     assert "midpoint" in specs.item_weight.note
 
 

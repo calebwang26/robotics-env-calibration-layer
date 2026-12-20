@@ -80,8 +80,8 @@ def _volume(dims):
 def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=None):
     """The mass estimate for one page, or None if the page supports none.
 
-    Returns a ParamEstimate (mean & std in kg, source, reference). The
-    reference is the page URL, followed by " | " & a plain-language note
+    Returns a ParamEstimate (mean & std in kg, source, reference, note). The
+    reference is the page URL alone; `note` holds a plain-language remark
     whenever the number is anything other than a straight item weight, so a
     reader of the saved file can see what was done to it.
     """
@@ -139,8 +139,8 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
         notes.append(f"page lists several item weights; midpoint used & std widened by "
                      f"{scaled_spread:.3g} kg to cover them")
     std = max(std, MIN_MASS_STD_KG)
-    reference = specs.url + (" | " + "; ".join(notes) if notes else "")
-    return ParamEstimate(mean=mean, std=std, units="kg", source=source, reference=reference)
+    return ParamEstimate(mean=mean, std=std, units="kg", source=source, reference=specs.url,
+                         note="; ".join(notes) if notes else None)
 
 
 def to_estimate(object_id: str, verdict: MatchVerdict, specs: ProductSpecs,

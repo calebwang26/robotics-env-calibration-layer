@@ -378,12 +378,19 @@ def choose_item_weight(options, hints=()):
     The rule, in order:
       1. Weights within VARIANT_SAME_TOL of each other are one weight.
       2. One weight left: use it.
-      3. Otherwise score each option by its variant label: the share of the
-         label's words that appear in the hints, then the number that do. So
-         for hints "iPhone 15", label "15" (1 of 1 words) beats "15 Plus"
-         (1 of 2); for hints "iPhone 15 Plus", "15 Plus" (2 words) beats "15".
-         A single best option with at least one matching word is used.
-      4. No single best: if the options are within VARIANT_MAX_RATIO of each
+      3. Otherwise look at each option's variant label, but only at the words
+         that tell the labels apart: a word every label shares ("Nintendo
+         Switch" in "Nintendo Switch Lite" & "Nintendo Switch OLED") says
+         nothing about which one is ours.
+         a. An option whose telling words appear in the hints wins: the
+            largest share of them, then the largest number. For hints
+            "iPhone 15 Plus", label "15 Plus" wins over "15" on "plus".
+         b. If no option's telling words appear, the plain one wins: a label
+            with no telling words at all (it is contained in every other
+            label) whose own words are all in the hints. For hints
+            "iPhone 15", label "15" wins over "15 Plus".
+         Either way there must be exactly one winner.
+      4. No winner: if the options are within VARIANT_MAX_RATIO of each
          other, use the midpoint of the lightest & heaviest, & report half
          their range as the spread (so every option is within one spread of
          the value). If they are further apart, use none.
@@ -399,28 +406,42 @@ def choose_item_weight(options, hints=()):
         return distinct[0], 0.0, ""
 
     hint_words = set(_tokens(" ".join(hints)))
-    scored = []
-    for opt in distinct:
-        words = set(_tokens(opt.note))
-        hits = len(words & hint_words)
-        scored.append((hits / len(words) if words else 0.0, hits, opt))
-    best = max(s[:2] for s in scored)
-    winners = [opt for share, hits, opt in scored if (share, hits) == best]
+    labels = [set(_tokens(opt.note)) for opt in distinct]
+    shared = set.intersection(*labels)
     listed = ", ".join(f"{o.value:.4g} kg ({o.note or 'no label'})" for o in distinct)
-    if best[1] > 0 and len(winners) == 1:
-        chosen = winners[0]
-        return chosen, 0.0, (f"page lists {len(distinct)} item weights [{listed}]; chose "
-                             f"'{chosen.note}' because its label best matches the object")
+    prefix = f"page lists {len(distinct)} item weights [{listed}]"
+
+    # 3a. Positive evidence: a telling word of the label is in the hints.
+    scored = []
+    for opt, words in zip(distinct, labels):
+        telling = words - shared
+        hits = len(telling & hint_words)
+        if hits:
+            scored.append((hits / len(telling), hits, opt))
+    if scored:
+        best = max(s[:2] for s in scored)
+        winners = [opt for share, hits, opt in scored if (share, hits) == best]
+        if len(winners) == 1:
+            return winners[0], 0.0, (f"{prefix}; chose '{winners[0].note}' because its "
+                                     "label best matches the object")
+    else:
+        # 3b. The plain variant: nothing extra in its label, & no other
+        # variant's extra words describe our object.
+        plain = [opt for opt, words in zip(distinct, labels)
+                 if words and not (words - shared) and words <= hint_words]
+        if len(plain) == 1:
+            return plain[0], 0.0, (f"{prefix}; chose '{plain[0].note}': the plain variant, "
+                                   "& nothing about the object names another")
 
     low = min(distinct, key=lambda o: o.value)
     high = max(distinct, key=lambda o: o.value)
     if high.value > VARIANT_MAX_RATIO * low.value:
-        return None, 0.0, (f"page lists {len(distinct)} item weights [{listed}] more than "
-                           f"{VARIANT_MAX_RATIO:g}x apart & nothing says which is ours: none used")
+        return None, 0.0, (f"{prefix} more than {VARIANT_MAX_RATIO:g}x apart & nothing says "
+                           "which is ours: none used")
     middle = (low.value + high.value) / 2
     spread = (high.value - low.value) / 2
     chosen = SpecValue(middle, "kg", " | ".join(o.quote for o in distinct), "")
-    return chosen, spread, (f"page lists {len(distinct)} item weights [{listed}] & nothing says "
+    return chosen, spread, (f"{prefix} & nothing says "
                             f"which is ours: using the midpoint {middle:.4g} kg, "
                             f"+- {spread:.4g} kg to cover them all")
 
