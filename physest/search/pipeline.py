@@ -5,6 +5,8 @@ This file joins the steps that were built separately (tracker item B13):
     ObjectQuery (photos, measured size)
       -> describe      what is it?                        (describe.py, B2)
       -> search        candidate product pages            (search.py,   B3)
+                       + pages showing the same photo, if turned on
+                                                       (reverse_image.py, B28)
       -> for each candidate page:
            get its text  search's copy, or our own HTTP fetch (fetch.py)
            extract       weight, size, materials, quoted  (extract.py,  B5)
@@ -55,7 +57,7 @@ from urllib.parse import urlparse
 from estimates.format import ObjectEstimate, ParamEstimate, save
 from physest import materials
 from physest.estimator.estimate import COM_STD_FRACTION
-from physest.search import ledger
+from physest.search import ledger, reverse_image as image_search
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
 from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
@@ -66,8 +68,8 @@ from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
                                   stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
                                   model_text_found)
-from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES,
-                                   DEFAULT_MAX_QUERIES, is_blocked, search)
+from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES, DEFAULT_MAX_QUERIES,
+                                   is_blocked, normalize_url, search)
 from physest.search.to_estimate import mass_from_match, package_kind
 from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
                                   ObjectQuery, ProductSpecs)
@@ -234,6 +236,10 @@ class PipelineTrace:
     flags: list = field(default_factory=list)   # things a person should look at
     errors: list = field(default_factory=list)  # tool or step failures
     cost: dict = field(default_factory=dict)    # ledger totals for this run
+    # (url, title) of every page reverse image search gave, including ones the
+    # text search found too. None: that step was off.
+    reverse_image_pages: list | None = None
+    reverse_image_cost: dict = field(default_factory=dict)  # Google's, not in `cost`
 
 
 # ---- getting a page's text ------------------------------------------------------------
@@ -575,7 +581,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                  photo_checks=DEFAULT_PHOTO_CHECKS, second_reading=True, model=DEFAULT_MODEL,
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
                  max_candidates=DEFAULT_MAX_CANDIDATES, estimator=None,
-                 estimator_checkpoints=None, surface=None):
+                 estimator_checkpoints=None, surface=None, reverse_image=False,
+                 image_post=None):
     """Run one object through the whole search layer.
 
     query            photos & (optionally) the measured size
@@ -615,6 +622,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      pipeline never makes that vision call itself: None (the
                      default) leaves friction exactly as before. Ignored when
                      `against` is given.
+    reverse_image    also look the photos up with Google Cloud Vision & add
+                     the pages that show them to the candidates. Sends the
+                     photos to Google; needs GOOGLE_CLOUD_VISION_API_KEY
+                     (reverse_image.MissingKeyError without it).
+    image_post       a fake HTTP POST for that step, for tests
 
     Returns (estimate, trace). The estimate always validates against the
     shared format. "mass" comes from search when a matching page lists a
@@ -634,6 +646,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         def fetch(url):
             return fetch_page(url, cache)
     spent_before = len(ledger.read(cache.root))
+    google_before = len(image_search.read_ledger(cache.root))
     trace = PipelineTrace(query=query, blocked_domains=blocked_domains)
 
     def finish(mass=None, material_names=(), specs=None):
@@ -688,10 +701,20 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         params.update(default_center_of_mass(query.dimensions_m))
         trace.notes.append("center of mass is the project's wide default (no evidence)")
         trace.cost = ledger.total(cache.root, since=spent_before)
+        if reverse_image:
+            trace.reverse_image_cost = image_search.total(cache.root, since=google_before)
         described = trace.revised_description or trace.description
         label = _label(described) if described else ""
         return ObjectEstimate(id=query.id, label=label, dimensions_m=query.dimensions_m,
                               params=params), trace
+
+    # 0. Reverse image search, if turned on. It needs only the photos, so it
+    # goes first: a missing key then stops the run before anything is spent.
+    by_image = []
+    if reverse_image:
+        by_image = image_search.reverse_image_search(
+            query.image_paths, cache, blocked_domains, post=image_post, errors=trace.errors)
+        trace.reverse_image_pages = [(c.url, c.title) for c in by_image]
 
     # 1. Describe.
     try:
@@ -832,6 +855,10 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     candidates = search(description, blocked_domains=blocked_domains, max_queries=max_queries,
                         fetch_pages=fetch_pages, model=model, cache=cache, client=client,
                         errors=trace.errors)
+    # Pages only the photo led to go in front, so they win ties in
+    # `reading_order`; a page the text search found as well stays as it was.
+    known = {normalize_url(c.url) for c in candidates}
+    candidates = [c for c in by_image if normalize_url(c.url) not in known] + candidates
     trace.candidates_found = len(candidates)
     trace.candidates_all = [(c.url, c.title) for c in candidates]
 
@@ -990,9 +1017,12 @@ def format_trace(estimate, trace):
 
     out.append(f"\n== 2. Candidates: search returned {trace.candidates_found}, "
                f"read {len(trace.candidates)} ==")
+    if trace.reverse_image_pages is not None:
+        out.append(f"reverse image search gave {len(trace.reverse_image_pages)} page(s)")
     for i, t in enumerate(trace.candidates):
         mark = "  <== CHOSEN" if i == trace.chosen else ""
         tags = (" (maker's site)" if t.maker else "") + (" (round 2)" if t.round == 2 else "")
+        tags += " (reverse image search)" if t.query == image_search.QUERY_LABEL else ""
         out.append(f"\n[{i + 1}] {t.title or '(no title)'}{tags}{mark}\n    {t.url}")
         out.append(f"    text: {t.text_source}, {t.text_chars:,} characters"
                    + (f" ({t.text_note})" if t.text_note else ""))
@@ -1066,6 +1096,8 @@ def format_trace(estimate, trace):
         out.append(f"  error: {error}")
     out.append("\n== 5. Cost of this run ==")
     out.append(ledger.format_total(trace.cost) if trace.cost else "(not recorded)")
+    if trace.reverse_image_cost:
+        out.append(image_search.format_total(trace.reverse_image_cost))
     return "\n".join(out)
 
 
@@ -1104,6 +1136,9 @@ def main(argv=None):
                     help="don't re-read the photo & search again when nothing is exact")
     ap.add_argument("--no-estimator", action="store_true",
                     help="when search gives no mass, do not ask the learned estimator")
+    ap.add_argument("--reverse-image", action="store_true",
+                    help="also look the photo(s) up with Google Cloud Vision: SENDS THEM TO "
+                         "GOOGLE & needs GOOGLE_CLOUD_VISION_API_KEY")
     ap.add_argument("--checkpoints", default=None, metavar="DIR",
                     help="folder with the estimator's trained heads (default: its own)")
     ap.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
@@ -1127,8 +1162,8 @@ def main(argv=None):
             photo_checks=a.photo_checks, second_reading=not a.no_second_reading,
             max_candidates=a.max_candidates,
             estimator=False if a.no_estimator else None,
-            estimator_checkpoints=a.checkpoints)
-    except CacheMiss as e:
+            estimator_checkpoints=a.checkpoints, reverse_image=a.reverse_image)
+    except (CacheMiss, image_search.MissingKeyError) as e:
         raise SystemExit(str(e))
     print(format_trace(estimate, trace))
 

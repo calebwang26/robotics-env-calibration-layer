@@ -53,7 +53,7 @@ import json
 import os
 import urllib.request
 
-from physest.search import ledger, pipeline
+from physest.search import ledger, pipeline, reverse_image
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache
 from physest.search.fetch import USER_AGENT
 from physest.search.types import ObjectQuery
@@ -482,10 +482,14 @@ def main(argv=None):
                          "are marked [learned estimator] & counted separately")
     ap.add_argument("--checkpoints", default=None,
                     help="folder with the estimator's trained heads (default: its own)")
+    ap.add_argument("--reverse-image", action="store_true",
+                    help="also look each photo up with Google Cloud Vision (sends it to "
+                         "Google). Give this run its own --trace-dir")
     a = ap.parse_args(argv)
 
     cache = Cache(a.cache_dir)
     spent_before = len(ledger.read(a.cache_dir))
+    google_before = len(reverse_image.read_ledger(a.cache_dir))
     os.makedirs(a.trace_dir, exist_ok=True)
     rows, n = [], {"run": 0, "mass": 0, "in1": 0, "in2": 0, "exact": 0, "exact_right": 0,
                    "fb": 0, "fb_in1": 0, "fb_in2": 0}
@@ -501,7 +505,8 @@ def main(argv=None):
         query = ObjectQuery(id=pid, image_paths=(photo,), dimensions_m=product["dims"])
         estimate, trace = pipeline.run_pipeline(
             query, blocked_domains=product["block"], cache=cache,
-            estimator=None if a.fallback else False, estimator_checkpoints=a.checkpoints)
+            estimator=None if a.fallback else False, estimator_checkpoints=a.checkpoints,
+            reverse_image=a.reverse_image)
         with open(os.path.join(a.trace_dir, pid + ".txt"), "w", encoding="utf-8") as f:
             f.write(pipeline.format_trace(estimate, trace))
         with open(os.path.join(a.trace_dir, pid + ".json"), "w", encoding="utf-8") as f:
@@ -565,6 +570,9 @@ def main(argv=None):
               f"{n['fb_in2']}")
     print("this run: " + ledger.format_total(ledger.total(a.cache_dir, since=spent_before)))
     print("all runs in this cache: " + ledger.format_total(ledger.total(a.cache_dir)))
+    if a.reverse_image:
+        print("this run: " + reverse_image.format_total(
+            reverse_image.total(a.cache_dir, since=google_before)))
     print(f"traces written to {a.trace_dir}/")
 
 

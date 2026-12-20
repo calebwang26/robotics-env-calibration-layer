@@ -98,6 +98,32 @@ Code: `physest/` (not created yet). Mostly runs on a laptop; needs an API key (i
 | B10 | Self-learning loop | Confident matches become training examples; plot error vs scenes processed | B9 | M |
 | B11 | Joints from manuals | Extract hinge & slide types & limits for furniture from product pages & assembly manuals | B3, B5 | L |
 
+### Reverse image search (optional, off by default)
+
+**What it is.** The text search needs words, & an object with no brand or logo has none that single it out: on the held-out test it never found the right page for any of the 6 unbranded objects. This step starts from the photo. It sends it to Google Cloud Vision's "web detection", gets back web pages that show the same picture, & adds them to the candidate pages. Every later step (read, extract, match, photo check) treats them like any other page. Code: `physest/search/reverse_image.py`; the docs it was built from are linked at the top of that file.
+
+**The key.** In a Google Cloud project with billing on, enable the Cloud Vision API, create an API key restricted to that API, & put it in the git-ignored `.env` as `GOOGLE_CLOUD_VISION_API_KEY=...`. Then:
+
+```
+uv run --env-file .env python -m physest.search.pipeline --image mug.jpg --dims 0.08 0.08 0.10 --reverse-image
+```
+
+Without the key the run stops with a message before spending anything. [Google's price](https://cloud.google.com/vision/pricing) is $3.50 per 1,000 photos, with the first 1,000 units each month free. Answers are cached by photo, & the spend goes to `google_usage.jsonl` in the cache folder, apart from the Anthropic ledger.
+
+**Privacy.** Turning it on sends the photo to Google, the whole file, including anything in the background & any location the phone stored in it. [Google says](https://docs.cloud.google.com/vision/docs/data-usage) such images are processed in memory, not saved to disk & not used for training, while some metadata about the request is logged for a while. Don't use it on photos showing people or private places.
+
+**Not tested live yet.** Two limits to expect. A product's own catalogue photo is already on the web, so finding it is much easier than finding a phone photo of the same object, & a good score on catalogue photos says little about real use. For a phone photo, Google may return only similar-looking pictures, which come without a page to read & are ignored.
+
+**Scoring protocol** (written 2026-12-20, before any live call). The 6 unbranded held-out objects have been seen, so they may be used to check that the step runs, reported as "seen", but not to score it. The score comes from a fresh list, run once:
+
+1. *Choose the list first.* Write 10 products into `physest/search/smoke_pipeline.py` as set `heldout4`, each with its `must` / `must_not` same-product rule, & merge it before any of them is run or looked up by image.
+2. *Which products.* No brand, logo or readable text in the photo. The item's own weight (not a shipping weight) is published, & at least one other site shows the same product, checked by hand with text search only. Ten different kinds of object, at most 2 from one shop, none from East Fork, Yamazaki or Uline. Write the ten kinds down first, then take the first product in each shop's listing that qualifies, so nobody picks the easy ones.
+3. *Which photos.* At least 5 of the 10 use an ordinary photo of that product taken by somebody else (a review, a second-hand listing, Wikimedia Commons), with no people in it; the rest use the catalogue photo. If 5 can't be found, say so next to the score.
+4. *Block* the site the weight came from & the site the photo came from, as for the earlier 6.
+5. *Run twice on the same cache folder:* first without `--reverse-image`, then with it, each with its own `--trace-dir`. Nothing is changed in between or after. A failed request may be repeated; a bad result may not.
+6. *Report,* for both runs & separately for ordinary & catalogue photos: how often the right page was among the candidates (the main score), how often it was chosen, & how many masses were given, within 30% & off by more than 2x.
+7. *Decide by this rule.* Propose turning it on by default only if it finds the right page for at least 3 more of the 10 than text search alone, at least 1 of them from an ordinary photo, & adds more masses within 30% than masses off by more than 2x. Ten objects is a small test: below that, report it as "no clear gain".
+
 ## Part C: joining the two & showing the payoff
 
 | # | Component | What it is | Needs | Size |

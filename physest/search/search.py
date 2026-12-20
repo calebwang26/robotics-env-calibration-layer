@@ -27,7 +27,8 @@ allowed to simply find the source listing, so `blocked_domains` is enforced
 twice: it is sent to the API so the search engine drops those sites, & every
 URL that comes back is checked again here.
 
-Reverse image search is not done here: the API has no such tool.
+Reverse image search is not done here: the API has no such tool. It is a
+separate, optional step (reverse_image.py).
 """
 
 import fnmatch
