@@ -12,6 +12,7 @@ Limits of this version, on purpose:
     - every object is a box (no cylinders, no meshes)
     - every object starts flat on the table, turned only about the vertical axis
     - the table is one flat rectangular slab
+    - objects may touch but must not overlap where they are placed
 
 Only the standard library & `estimates.format` are used here, so a script can
 read & write scene files without loading MuJoCo.
@@ -34,7 +35,7 @@ from estimates.format import to_dict as estimate_to_dict
 SCENE_VERSION = 1
 
 # Names the builder uses for its own MuJoCo elements, so no object may take them.
-RESERVED_IDS = ("world", "table")
+RESERVED_IDS = ("world", "table", "floor")
 
 # Ids become MuJoCo names & file names, so keep them to plain characters.
 _ID_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
@@ -123,6 +124,34 @@ class SceneObject:
         object.__setattr__(self, "size_m", _numbers(size, 3, f"{where}: size_m", positive=True))
 
 
+def _corners(obj):
+    """The four corners of an object's footprint on the table, as (x, y)."""
+    c, s = math.cos(obj.yaw_rad), math.sin(obj.yaw_rad)
+    hx, hy = obj.size_m[0] / 2, obj.size_m[1] / 2
+    return [(obj.pos_m[0] + c * dx - s * dy, obj.pos_m[1] + s * dx + c * dy)
+            for dx, dy in ((hx, hy), (-hx, hy), (-hx, -hy), (hx, -hy))]
+
+
+def footprints_overlap(a, b, tolerance=1e-9):
+    """True if two objects' footprints (turned rectangles) overlap.
+
+    Uses the separating-axis test: two rectangles are apart exactly when,
+    looking along one of their edge directions, their shadows on that line do
+    not overlap. So check the 4 edge directions; if none separates them, they
+    overlap. Touching edges (overlap below `tolerance` meters) do not count.
+    Every object stands on the table, so heights never matter.
+    """
+    ca, cb = _corners(a), _corners(b)
+    for obj in (a, b):
+        c, s = math.cos(obj.yaw_rad), math.sin(obj.yaw_rad)
+        for axis in ((c, s), (-s, c)):  # the rectangle's two edge directions
+            pa = [x * axis[0] + y * axis[1] for x, y in ca]
+            pb = [x * axis[0] + y * axis[1] for x, y in cb]
+            if min(max(pa), max(pb)) - max(min(pa), min(pb)) <= tolerance:
+                return False  # a gap along this direction: they are apart
+    return True
+
+
 @dataclass(frozen=True)
 class SceneDescription:
     """A whole scene: one table & a list of objects on it."""
@@ -151,6 +180,13 @@ class SceneDescription:
                     raise SceneError(
                         f"object {obj.id!r}: pos_m {axis} = {p} is off the table "
                         f"(table spans +-{extent / 2} m)")
+        # Two boxes may touch but not occupy the same space: the simulator
+        # would shove overlapping boxes apart violently on the first step.
+        for i, a in enumerate(objects):
+            for b in objects[i + 1:]:
+                if footprints_overlap(a, b):
+                    raise SceneError(
+                        f"objects {a.id!r} & {b.id!r} overlap; move them apart")
         object.__setattr__(self, "objects", objects)
 
     @property

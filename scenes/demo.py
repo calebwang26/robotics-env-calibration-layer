@@ -28,29 +28,53 @@ from scenes.rollout import object_pose, push, step_for
 EXAMPLE_SCENE = os.path.join(os.path.dirname(__file__), "examples", "demo_scene.json")
 
 
+def touching(model, data, object_id):
+    """Ids of the other objects this one is in contact with right now."""
+    geom = model.geom(object_id).id
+    ignore = {model.geom("table").id, model.geom("floor").id}
+    others = set()
+    for c in data.contact:
+        pair = {int(c.geom1), int(c.geom2)}
+        if geom in pair and not pair & ignore:
+            others |= {model.geom(g).name for g in pair - {geom}}
+    return others
+
+
 def rollout(model, data, scene, force, push_seconds):
-    """Reset, push every object along +x with the same force, wait for rest.
+    """Push every object along +x with the same force & see where it ends up.
 
     Returns {object id: (distance moved in m, turn in degrees, what happened)},
-    where what happened is "" (still flat on the table), "tipped over" or
-    "fell off the table".
-    The objects sit in separate lanes, so pushing them in turn in one
-    simulation is the same as testing each alone.
+    where what happened is "" (still flat on the table), "tipped over",
+    "fell off the table" or "bumped into <other object>".
+
+    Each object gets its own run from a fresh reset, & a run in which it
+    touched a neighbour is flagged. An earlier version pushed all objects in
+    one run & assumed their lanes kept them apart; a parcel that swung round
+    clipped the book next to it & the book's small turn came out with the
+    wrong sign. Never read a number off a run where objects touched.
     """
-    mujoco.mj_resetData(model, data)
-    step_for(model, data, 0.2)  # let everything settle on the table
-    start = {obj.id: object_pose(model, data, obj.id) for obj in scene.objects}
-    for obj in scene.objects:
-        push(model, data, obj.id, (force, 0.0), push_seconds)
-    step_for(model, data, 2.0)
+    steps = round(2.0 / model.opt.timestep)
     result = {}
     for obj in scene.objects:
+        mujoco.mj_resetData(model, data)
+        step_for(model, data, 0.2)  # let everything settle on the table
+        start = object_pose(model, data, obj.id)
+        bumped = set()
+        # Push in short slices so contacts are looked at along the way.
+        for _ in range(round(push_seconds / model.opt.timestep)):
+            push(model, data, obj.id, (force, 0.0), model.opt.timestep)
+            bumped |= touching(model, data, obj.id)
+        for _ in range(steps):
+            mujoco.mj_step(model, data)
+            bumped |= touching(model, data, obj.id)
         end = object_pose(model, data, obj.id)
-        moved = float(np.linalg.norm(end[:2] - start[obj.id][:2]))
-        turn = float(np.degrees(end[3] - start[obj.id][3]))
+        moved = float(np.linalg.norm(end[:2] - start[:2]))
+        turn = float(np.degrees(end[3] - start[3]))
         # Flat on the table = its center is still at half its height. Below
         # the table top it has gone over the edge; otherwise it lies on a side.
-        if abs(end[2] - obj.size_m[2] / 2) < 2e-3:
+        if bumped:
+            outcome = "bumped into " + " & ".join(sorted(bumped))
+        elif abs(end[2] - obj.size_m[2] / 2) < 2e-3:
             outcome = ""
         elif end[2] < 0:
             outcome = "fell off the table"
@@ -126,7 +150,7 @@ def main(argv=None):
             d = 100 * np.array(moved[obj.id])
             other = args.samples - len(d)
             spread = f"{d.min():5.1f} to {d.max():5.1f} cm" if len(d) else "never stayed flat"
-            print(f"  {obj.id:<8} {spread}" + (f"  ({other} tipped or fell)" if other else ""))
+            print(f"  {obj.id:<8} {spread}" + (f"  ({other} tipped, fell or bumped)" if other else ""))
 
 
 if __name__ == "__main__":

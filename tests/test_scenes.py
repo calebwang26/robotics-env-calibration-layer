@@ -12,10 +12,11 @@ import pytest
 
 from envs import push_box
 from estimates import ObjectEstimate, ParamEstimate, save
+from physest.estimator.estimate import center_of_mass_default
 from scenes import demo
 from scenes import (SceneDescription, SceneError, SceneObject, TableSpec, load_scene, save_scene,
                     scene_from_dict, scene_to_dict)
-from scenes.builder import (COM_MAX_FRACTION, MIN_FRICTION, MIN_MASS, apply_params, box_inertia,
+from scenes.builder import (COM_MAX_FRACTION, FLOOR_DEPTH, MIN_FRICTION, MIN_MASS, apply_params, box_inertia,
                             build_scene, choose_params, scene_xml, update_scene)
 from scenes.rollout import object_pose, push, step_for
 
@@ -71,6 +72,7 @@ def test_object_without_any_size_is_refused():
 
 @pytest.mark.parametrize("make, message", [
     (lambda: SceneObject("table", estimate()), "reserved"),
+    (lambda: SceneObject("floor", estimate()), "reserved"),
     (lambda: SceneObject("a b", estimate()), "object id"),
     (lambda: SceneObject("a", estimate(), size_m=(0.1, 0.1, 0.0)), "> 0"),
     (lambda: SceneObject("a", estimate(), pos_m=(0.0, float("nan"))), "finite"),
@@ -142,6 +144,74 @@ def test_missing_estimate_file_is_a_scene_error(tmp_path):
         load_scene(tmp_path / "scene.json")
 
 
+def placed(pos, yaw=0.0, name="b", size=(0.2, 0.1, 0.05)):
+    return SceneObject(name, estimate(), pos_m=pos, yaw_rad=yaw, size_m=size)
+
+
+@pytest.mark.parametrize("pos, yaw, overlap", [
+    ((0.15, 0.0), 0.0, True),        # 5 cm into each other along x
+    ((0.2, 0.0), 0.0, False),        # exactly touching: allowed
+    ((0.21, 0.0), 0.0, False),
+    ((0.0, 0.09), 0.0, True),
+    ((0.0, 0.1), 0.0, False),
+    ((0.0, 0.0), 0.3, True),         # same spot
+    # Bounding boxes overlap, the turned rectangles do not: the second sits
+    # diagonally off the first one's corner.
+    ((0.19, 0.13), np.pi / 4, False),
+    ((0.12, 0.10), np.pi / 4, True),
+    # Turned a quarter, a long box reaches where a straight one would not.
+    ((0.0, 0.14), np.pi / 2, True),
+    ((0.0, 0.14), 0.0, False),
+])
+def test_overlap_check_at_placement(pos, yaw, overlap):
+    make = lambda: SceneDescription(objects=[placed((0.0, 0.0), name="a"), placed(pos, yaw)])
+    if overlap:
+        with pytest.raises(SceneError, match="objects 'a' & 'b' overlap"):
+            make()
+    else:
+        make()
+
+
+def test_overlap_check_agrees_with_the_simulator():
+    # Random pairs: the description refuses exactly the pairs MuJoCo finds
+    # in contact (skipping near-touching ones, where rounding decides).
+    rng, seen = np.random.default_rng(0), {True: 0, False: 0}
+    for _ in range(300):
+        a = placed((0.0, 0.0), rng.uniform(0, np.pi), "a")
+        b = placed(tuple(rng.uniform(-0.25, 0.25, 2)), rng.uniform(0, np.pi), "b")
+        # Build the two apart, then move b where it was asked to be.
+        far = SceneDescription(objects=[a, placed((0.5, 0.3), b.yaw_rad, "b")])
+        model, info = build_scene(far)
+        data = mujoco.MjData(model)
+        adr = info["objects"]["b"]["qpos_adr"]
+        data.qpos[adr:adr + 2] = b.pos_m
+        mujoco.mj_forward(model, data)
+        pair = {model.geom("a").id, model.geom("b").id}
+        depth = [-c.dist for c in data.contact if {int(c.geom1), int(c.geom2)} == pair]
+        if depth and max(depth) < 1e-3:
+            continue
+        try:
+            SceneDescription(objects=[a, b])
+            refused = False
+        except SceneError:
+            refused = True
+        assert refused == bool(depth)
+        seen[refused] += 1
+    assert min(seen.values()) > 50  # both outcomes were really exercised
+
+
+def test_a_box_pushed_off_the_table_lands_on_the_floor():
+    model, _ = build_scene(one_box(table=(0.4, 0.4), friction=0.2))
+    data = settle(model)
+    push(model, data, "box", (4.0, 0.0), 0.2)
+    step_for(model, data, 3.0)
+    x, y, z, _ = object_pose(model, data, "box")
+    assert x > 0.2  # past the table's edge
+    assert np.abs(data.qvel).max() < 1e-2  # at rest, not still falling
+    # Lying on the floor on one of its faces.
+    assert -FLOOR_DEPTH + min(SIZE) / 2 - 1e-3 < z < -FLOOR_DEPTH + max(SIZE) / 2 + 1e-3
+
+
 # --- choosing parameters ---------------------------------------------------
 
 def test_mean_mode_uses_the_estimates_means():
@@ -174,15 +244,57 @@ def test_bad_overrides_are_refused_not_clipped(overrides, message):
         choose_params(one_box(), overrides=overrides)
 
 
-def test_estimate_missing_a_parameter_is_refused_unless_overridden():
-    est = ObjectEstimate(id="bare", dimensions_m=SIZE, params={
-        "mass": ParamEstimate(0.5, 0.1, "kg", "exact_match")})
-    scene = SceneDescription(objects=[SceneObject("box", est)])
-    with pytest.raises(SceneError, match="has no 'friction'"):
+def bare_estimate(*names, dims=SIZE):
+    """An estimate holding only the named parameters."""
+    full = estimate(dims=dims).params
+    return ObjectEstimate(id="bare", dimensions_m=dims, params={n: full[n] for n in names})
+
+
+@pytest.mark.parametrize("have, missing", [(("mass",), "friction"), (("friction",), "mass")])
+def test_missing_mass_or_friction_is_refused_unless_overridden(have, missing):
+    scene = SceneDescription(objects=[SceneObject("box", bare_estimate(*have))])
+    with pytest.raises(SceneError, match=f"has no '{missing}'"):
         choose_params(scene)
-    rest = {"friction": 0.4, "com_x": 0.0, "com_y": 0.0}
-    params, _ = choose_params(scene, overrides={"box": rest})
-    assert params["box"] == {**rest, "mass": 0.5}
+    params, _ = choose_params(scene, overrides={"box": {missing: 0.4}})
+    assert params["box"][missing] == 0.4
+
+
+def test_missing_center_of_mass_gets_the_shared_default_and_is_recorded():
+    size = (0.2, 0.1, 0.05)
+    scene = SceneDescription(objects=[
+        SceneObject("bare", bare_estimate("mass", "friction"), pos_m=(-0.2, 0.0), size_m=size),
+        SceneObject("half", bare_estimate("mass", "friction", "com_x"), pos_m=(0.2, 0.0)),
+        SceneObject("full", estimate(), pos_m=(0.0, 0.2)),
+    ])
+    # The same default every other layer uses, sized by the box in the scene.
+    shared = center_of_mass_default(size)
+    assert shared["com_x"].std > 0 and shared["com_y"].std > 0
+
+    model, info = build_scene(scene)
+    assert info["params"]["bare"]["com_x"] == 0.0 and info["params"]["bare"]["com_y"] == 0.0
+    assert info["defaulted"] == [
+        {"object": "bare", "param": "com_x", "mean": 0.0, "std": shared["com_x"].std},
+        {"object": "bare", "param": "com_y", "mean": 0.0, "std": shared["com_y"].std},
+        {"object": "half", "param": "com_y", "mean": 0.0,
+         "std": center_of_mass_default(SIZE)["com_y"].std},
+    ]
+    assert list(model.body_ipos[model.body("bare").id]) == [0.0, 0.0, 0.0]
+
+    # In sample mode the default's std is what gets randomised over.
+    rng, xs, ys = np.random.default_rng(0), [], []
+    for _ in range(3000):
+        params, _ = choose_params(scene, mode="sample", rng=rng)
+        xs.append(params["bare"]["com_x"])
+        ys.append(params["bare"]["com_y"])
+    assert np.std(xs) == pytest.approx(shared["com_x"].std, rel=0.05)
+    assert np.std(ys) == pytest.approx(shared["com_y"].std, rel=0.05)
+    # update_scene reports the same; an override means no default was used.
+    data = mujoco.MjData(model)
+    assert update_scene(model, data, scene)["defaulted"] == info["defaulted"]
+    given = update_scene(model, data, scene, overrides={"bare": {"com_x": 0.01, "com_y": 0.0}})
+    assert [d["object"] for d in given["defaulted"]] == ["half"]
+    # Nothing defaulted, nothing recorded.
+    assert build_scene(one_box())[1]["defaulted"] == []
 
 
 def test_sample_mode_needs_an_rng_and_mode_must_be_known():
@@ -416,13 +528,15 @@ def test_contact_friction_is_the_estimates_value_against_the_table():
 
 
 def test_object_on_object_contact_uses_the_larger_friction():
-    # Two boxes pressed together side by side (overlapping by 1 mm).
+    # Two boxes placed apart, then pressed together side by side (1 mm deep)
+    # by moving one in the simulation state.
     scene = SceneDescription(objects=[
-        SceneObject("slippy", estimate(friction=0.2), pos_m=(-0.0595, 0.0)),
-        SceneObject("grippy", estimate(friction=0.7), pos_m=(0.0595, 0.0)),
+        SceneObject("slippy", estimate(friction=0.2), pos_m=(-0.07, 0.0)),
+        SceneObject("grippy", estimate(friction=0.7), pos_m=(0.07, 0.0)),
     ])
-    model, _ = build_scene(scene)
+    model, info = build_scene(scene)
     data = mujoco.MjData(model)
+    data.qpos[info["objects"]["grippy"]["qpos_adr"]] = -0.07 + 0.119
     mujoco.mj_forward(model, data)
     pair = {model.geom("slippy").id, model.geom("grippy").id}
     between = [c.friction[0] for c in data.contact if {int(c.geom1), int(c.geom2)} == pair]
@@ -491,6 +605,23 @@ def test_shifting_the_center_of_mass_makes_a_pushed_box_rotate():
     # An offset along the push direction keeps the force line through the
     # center of mass: no turning.
     assert abs(along) < 1e-6
+
+
+def test_turn_direction_follows_the_sideways_offset_whatever_the_forward_one():
+    # Pushed along +x through its geometric center, a box alone on the table
+    # turns counter-clockwise when its center of mass is on the +y side &
+    # clockwise when on the -y side. An offset along x changes how much, never
+    # which way. (A demo run once seemed to show the opposite; that box had
+    # been bumped by its neighbour. See test_demo_pushes_each_object_alone.)
+    rng, checked = np.random.default_rng(0), 0
+    for _ in range(40):
+        com = (rng.uniform(-0.03, 0.03), rng.choice([-1, 1]) * rng.uniform(0.003, 0.02))
+        mass, friction = rng.uniform(0.2, 0.7), rng.uniform(0.2, 0.6)
+        force = (friction + 0.5) * mass * G  # always enough to get it moving
+        _, _, yaw = slide(mass, friction, com, force=(force, 0.0), seconds=0.15)
+        assert abs(yaw) > 1e-3 and np.sign(yaw) == np.sign(com[1]), (com, mass, friction, yaw)
+        checked += 1
+    assert checked == 40
 
 
 # --- stability -------------------------------------------------------------
@@ -658,7 +789,7 @@ def test_update_refuses_a_different_layout_and_bad_values():
     with pytest.raises(SceneError, match="cannot change the layout"):
         update_scene(model, data, grid_scene(4))
     bigger = SceneDescription(objects=[
-        SceneObject(o.id, o.estimate, o.pos_m, o.yaw_rad, size_m=(0.2, 0.2, 0.2))
+        SceneObject(o.id, o.estimate, o.pos_m, o.yaw_rad, size_m=(*o.size_m[:2], 0.2))
         for o in scene.objects])
     with pytest.raises(SceneError, match="different size"):
         update_scene(model, data, bigger)
@@ -700,3 +831,38 @@ def test_demo_runs_and_reports_every_object(capsys):
     # Same seed, same printout.
     demo.main(["--samples", "2", "--seed", "3"])
     assert capsys.readouterr().out == out
+
+
+def test_demo_pushes_each_object_alone():
+    # Regression for a wrong number in the first demo: all objects were pushed
+    # in one run, a turning parcel clipped the book & the book's turn came out
+    # with the wrong sign. Draw 4 of seed 0 is the case that showed it. Each
+    # object's result must equal what it does in a scene with nothing else.
+    scene = load_scene(demo.EXAMPLE_SCENE)
+    model, _ = build_scene(scene)
+    data = mujoco.MjData(model)
+    rng = np.random.default_rng(0)
+    for _ in range(4):
+        info = update_scene(model, data, scene, mode="sample", rng=rng)
+    together = demo.rollout(model, data, scene, 3.0, 0.15)
+    assert not any(outcome.startswith("bumped") for _, _, outcome in together.values())
+    for obj in scene.objects:
+        solo = SceneDescription(objects=[obj], table=scene.table)
+        m, _ = build_scene(solo, overrides={obj.id: info["params"][obj.id]})
+        alone = demo.rollout(m, mujoco.MjData(m), solo, 3.0, 0.15)[obj.id]
+        assert together[obj.id][0] == pytest.approx(alone[0], abs=1e-6)
+        assert together[obj.id][1] == pytest.approx(alone[1], abs=1e-4)
+    # The book's center of mass is on the +y side in this draw: it turns left.
+    assert info["params"]["book"]["com_y"] > 0 and together["book"][1] > 0.1
+
+
+def test_demo_flags_a_run_where_objects_touch():
+    # Two boxes in the same lane: the pushed one runs into the other.
+    scene = SceneDescription(objects=[
+        SceneObject("back", estimate(mass=0.3, friction=0.3), pos_m=(-0.2, 0.0)),
+        SceneObject("front", estimate(mass=0.3, friction=0.3), pos_m=(0.0, 0.0)),
+    ])
+    model, _ = build_scene(scene)
+    result = demo.rollout(model, mujoco.MjData(model), scene, 3.0, 0.15)
+    assert result["back"][2] == "bumped into front"
+    assert result["front"][2] == ""
