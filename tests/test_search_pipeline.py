@@ -18,6 +18,7 @@ import math
 import pytest
 
 from estimates import format as est_format
+from physest.containers import allowance
 from physest.search import extract, fetch, pipeline, to_estimate
 from physest.search.cache import Cache, CacheMiss
 from physest.search.types import Candidate, ObjectQuery
@@ -495,6 +496,32 @@ def test_friction_derived_from_similar_materials_keeps_its_own_source(tmp_path, 
     # A known counter-surface is handed to the table.
     with_surface, _, _ = pipeline.friction_from_materials(["stainless steel"], against="oak")
     assert with_surface.source in ("material_table", "similar_material")
+
+
+def test_a_recognised_support_surface_is_optional_and_changes_only_friction(tmp_path, photo):
+    from physest.surface import SurfaceCandidate, SurfaceEstimate, friction_with_surface
+
+    rubber = SurfaceEstimate(candidates=(SurfaceCandidate("rubber", "rubbery", 0.9),),
+                             classes=(("rubbery", 0.9),), unknown=0.1,
+                             what_it_is="black rubber mat")
+    kwargs = dict(results=[(MAKER_URL, "Acme Kettle KT-200")], fetched=[(MAKER_URL, MAKER_PAGE)],
+                  answers={MAKER_URL: MAKER_ANSWER})
+    before, _, _ = run(tmp_path / "a", photo, **kwargs)
+    after, trace, _ = run(tmp_path / "b", photo, surface=rubber, **kwargs)
+    assert after.params["friction"] == friction_with_surface(trace.material, rubber)
+    assert after.params["friction"] != before.params["friction"]
+    assert any("black rubber mat" in n for n in trace.notes)
+    assert {k: v for k, v in after.params.items() if k != "friction"} == {
+        k: v for k, v in before.params.items() if k != "friction"}
+    # A surface the caller states outright beats a recognised one.
+    stated, _, _ = pipeline.friction_from_materials(["stainless steel"], against="oak")
+    both, _, _ = pipeline.friction_from_materials(["stainless steel"], against="oak",
+                                                  surface=rubber)
+    assert both == stated
+    # No material the table knows: the recognised surface is looked up alone.
+    alone, material, note = pipeline.friction_from_materials(["unobtainium"], surface=rubber)
+    assert material is None and alone == friction_with_surface(None, rubber)
+    assert "support surface alone" in note
 
 
 def test_resolve_material_reads_through_extra_words():
@@ -1123,9 +1150,11 @@ def test_net_weight_gets_a_packaging_allowance_and_can_be_exact_without_dimensio
     assert t.verdict.level == "exact" and "lists no dimensions" in t.verdict.reasons[-1]
     mass = est.params["mass"]
     net = 12 * LB / 16
-    assert mass.mean == pytest.approx(net * (1 + to_estimate.PACKAGING_ALLOWANCE))
-    assert mass.std == pytest.approx(mass.mean * math.hypot(
-        to_estimate.EXACT_REL_STD, to_estimate.PACKAGING_REL_STD))
+    # The describer saw a "blue can": B26's food-can line supplies the shell & its scatter.
+    shell, shell_std, _ = allowance.shell_mass("food_can", net)
+    assert mass.mean == pytest.approx(net + shell)
+    assert mass.std == pytest.approx(math.hypot(shell_std, to_estimate.EXACT_REL_STD * mass.mean))
+    assert "food_can" in mass.note and "'blue can'" in mass.note
     assert mass.source == "exact_match" and "net weight of the contents" in mass.note
     assert "net weight of the contents" in trace.chosen_why
 

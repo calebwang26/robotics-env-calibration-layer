@@ -19,7 +19,7 @@ from payoff.experiment import (CONDITIONS, DEFAULT_MASS_MEDIAN, TRUE_PRIOR, Cond
                                run_experiment, sample_episode)
 from payoff.planner import (G, Belief, PlannerConfig, commands_from, cost_of, evaluate, execute,
                             plan, run_closed_loop, run_open_loop, wrap_angle)
-from payoff.run import comparison_table, main, results_table
+from payoff.run import comparison_table, results_table
 
 TINY = PlannerConfig(population=24, iterations=3, n_elite=5)
 BOX = {"friction": 0.4, "mass": 0.5, "com_x": 0.0, "com_y": 0.0}
