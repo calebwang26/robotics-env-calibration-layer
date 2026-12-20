@@ -60,7 +60,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
 | C1 | Shared estimate format. Now version 2: optional note per value & a `similar_material` source; version 1 files still load | done | coding agents | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3), [#10](https://github.com/calebwang26/robotics-env-calibration-layer/pull/10) |
-| C2 | Scene builder: object estimates to a MuJoCo scene, with sampling from each estimate's uncertainty | in progress | coding agent 6 | |
+| C2 | Scene builder: object estimates to a MuJoCo scene (boxes on a table), built from means, from draws of each estimate's uncertainty, or from injected values; in-place re-parameterising | done (first version) | coding agent 6 | [#19](https://github.com/calebwang26/robotics-env-calibration-layer/pull/19), [#20](https://github.com/calebwang26/robotics-env-calibration-layer/pull/20) |
 | C3 | Payoff experiment | todo | unassigned | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
@@ -117,6 +117,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Friction table vs measured truth (B9 part 1): mean abs error 0.191 vs 0.173 for the default on IDPP; truth inside 1 std only 23% of the time. Causes: cardboard has only static rows against rubber (8 of 26 cases); grade A answers were worse than grade C; nothing reached an exact-pair lookup; 7 measured surfaces have no table entry (carpet, brick, concrete, grass, sand, painted metal). Needs a fix pass (B16).
 
 - Estimator outside ABO (B15): photo-only predictions are about 12x too heavy on Physics 101 & 5x on VisPhysQuant; with size, 2.6x too heavy. Likely causes, untested: ABO objects weigh kilograms & these weigh grams; the object is a small part of an uncropped scene. The saved heads are trained on the standard set, so never re-score them on ABO-500 as clean. 780 placeholder-photo listings are still in the training data. The search chain does not yet call `physest.estimator.predict.predict` as its fallback.
+
+- Scene builder: boxes only; no overlap check when placing objects; no floor under the table; a missing com_x/com_y raises instead of defaulting; with both center-of-mass offsets the small turn after a push sometimes has the opposite sign (unexplained); tipping thresholds not verified; pushes are a force at the box center, so C3 needs its own pusher or robot.
 
 ## Waiting on the owner
 
