@@ -87,7 +87,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
 | 2026-12-19 | Tracker lives in `TRACKER.md` | |
-| 2026-12-19 | Budget of $300 for paid API & compute, spent at the master agent's discretion ("don't spend unwisely"). Read as a one-time total, not monthly | paid API calls & rented compute; coding agents still ask the master agent first |
+| 2026-12-19 | Budget of $300 for the Anthropic API, spent at the master agent's discretion ("don't spend unwisely"). Read as a one-time total, not monthly | Anthropic API calls only (not AWS or other services); coding agents still ask the master agent first |
 | 2026-12-19 | Automate as much as possible: the master agent merges reviewed work without waiting for human sign-off; teammates are told after, not asked before | all PRs; not spending, deletions, secrets or public releases |
 | 2026-12-19 | No hand-weighed or physically measured objects; use online datasets only | Part B data & evaluation |
 | 2026-12-19 | Caleb takes Part B, Titanicspike takes Part A | owners of all A & B items |
@@ -96,7 +96,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budget: $300 total. Spent so far: $0.
+Budget: $300 total, Anthropic API only. Spent so far: $0.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
