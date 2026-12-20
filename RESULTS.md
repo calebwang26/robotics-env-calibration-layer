@@ -214,6 +214,113 @@ All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES 
 2. Lengthen the recording for slippery objects, so the box comes to rest.
 3. Mixing in close pairs, more data & observation noise, as suggested for the wide mass range, still apply.
 
+## Calibrating from Part B's real guesses (2026-12-19)
+
+**Training on Part B's measured errors makes the editor safe to use with its real guesses.** Retrained on Part B's newest errors (end of this section), it gets mass to a median of 5 to 6% & keeps the worst tenth under 22%. With guesses as poor as Part B's for everyday objects, the editor trained on a mix of catalog & everyday errors keeps the worst tenth of mass errors under 20%, against 49% for the editor trained on kind guesses, & its uncertainty becomes honest again. It loses nothing on catalog guesses. Friction stays the weak parameter, at about 12%, because Part B's friction guesses carry almost no information.
+
+### Where the guess errors come from
+
+So far the nominal guess has been "usually within a factor of 1.6" for mass & friction, & random for the center of mass. Part B has since measured how wrong it really is (`PART_B` in `envs/setup.py`):
+
+| | kind guesses (before) | catalog products (B15 part 1) | everyday objects (B15 part 2) |
+|---|---|---|---|
+| mass: ln(guess / true) | 0 ± 0.50 | 0 ± 0.63 (ALDE 0.44 to 0.55 on unfamiliar ABO products) | **+0.95** ± 1.18 (ALDE 1.23 on Physics 101; 2.6x too heavy on average) |
+| friction | within a factor of 1.6 | ln(guess) = −0.75 + 0.22 ln(true) ± 0.53 | same |
+| center of mass | random | always the geometric center | same |
+
+The friction line is fitted to the 28 scored kinetic pairs of B9 part 1 (IDPP & NeRF2Physics). Its slope of 0.22 means the table gives roughly the same answer whatever the true friction is. The mass stds are worked out from ALDE assuming a bell curve; the real errors have heavier tails. Guesses are clipped to the editor's range (0.05 to 10 kg, friction 0.1 to 1.2).
+
+A guess matters twice: the editor starts from it, & push force is sized to it. An everyday object guessed 2.6 times too heavy is also pushed about 2.6 times too hard.
+
+### Setup
+
+Three editors, 100k pairs & 30 epochs each, one seed: trained on the kind guesses (the `wide_friction` editor, reused), on catalog errors, & on a 50/50 mix of catalog & everyday errors (`--setup part_b`). Each is tested on the same 3,000 objects under all three kinds of guess. Mass error is the median, plus the 90th percentile (the worst tenth of objects are above it), as % of the object's own mass. CMA-ES starts from the middle of the range, so it ignores the guess, but its pushes are still sized to it.
+
+```
+uv run python -m eval.run_part_b_guesses   # ~20 min on the RTX 5060 Ti; resumes from saved editors
+```
+
+### Results
+
+| tested with | method | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog guesses | the guess itself | 38 | 114 | 52 | 25 | 11.7 | |
+| | editor, kind guesses | 5.0 | 17 | 9.8 | 6.7 | 2.2 | 58% / 59% |
+| | editor, catalog | 4.7 | 16 | 8.5 | 6.2 | 2.1 | 61% / 63% |
+| | **editor, mixed** | 5.1 | 17 | 9.9 | 6.0 | 2.2 | 62% / 62% |
+| | CMA-ES, 60 objects | 4.1 | 30 | 5.3 | 6.0 | 2.0 | |
+| everyday guesses | the guess itself | 110 | 736 | 52 | 25 | 13.7 | |
+| | editor, kind guesses | 8.2 | 49 | 14.3 | 8.6 | 3.6 | 44% / 54% |
+| | editor, catalog | 7.0 | 33 | 12.0 | 7.9 | 3.0 | 55% / 63% |
+| | **editor, mixed** | 5.9 | **20** | 12.4 | 6.6 | 2.6 | 61% / 63% |
+| | CMA-ES, 60 objects | 5.7 | 31 | 5.7 | 7.0 | 1.8 | |
+| kind guesses | editor, kind guesses | 4.7 | 15 | 8.7 | 7.1 | 2.1 | 61% / 65% |
+| | editor, catalog | 14.2 | 46 | 29.2 | 14.7 | 5.0 | 29% / 26% |
+| | editor, mixed | 13.4 | 43 | 34.4 | 15.6 | 5.9 | 33% / 26% |
+| | CMA-ES, 60 objects | 5.0 | 29 | 5.9 | 4.6 | 1.7 | |
+
+- **The mixed editor is the one to use with today's Part B.** On everyday guesses it halves the worst-tenth mass error of the catalog editor & is honest about its uncertainty. On catalog guesses all three editors are within about a point of each other.
+- **An editor only works with the kind of guess it was trained on.** Given the kind guesses, the catalog & mixed editors do badly (13 to 14% mass, 29 to 34% friction, overconfident). They have learned that a friction guess means almost nothing & that the center of mass always starts at 0. So **if Part B's estimates improve, the editor must be retrained on the new error profile.** `PART_B` is where those numbers live.
+- **Friction is limited by the guess.** With guesses that follow the truth, the editor gets 9%; with Part B's, 12%. CMA-ES, which doesn't use the guess, gets about 6%, so the information is in the pushes & the editor isn't extracting it all.
+- **CMA-ES has a worse worst tenth than the mixed editor on mass** (30 to 31% against 17 to 20%), though the CMA-ES rows cover only 60 objects.
+
+### Part B changed while this ran
+
+Two Part B results landed during the run (B16, B17 part 2), so the error profiles above are already a little out of date:
+
+- **Friction (B16):** putting the same 28 B9 questions to the revised table gives ln(guess) = −0.71 + 0.36 ln(true) ± 0.49. It follows the truth a little more (correlation 0.34, was 0.20).
+- **Mass for everyday objects (B17 part 2):** the estimator now falls back to a wide prior for unfamiliar photos. On Physics 101 with a size that gives ALDE 1.37 & 1.6 times too light on average: ln(guess / true) = −0.49 ± 1.64 by the same bell-curve working.
+
+The saved editors, scored with these profiles (no retraining; `--no-train --tests catalog_b16 everyday_b17`):
+
+| tested with | method | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | the guess itself | 38 | 114 | 44 | 25 | 11.5 | |
+| | editor, kind guesses | 4.6 | 17 | 9.1 | 6.6 | 2.1 | 59% / 61% |
+| | editor, catalog | 4.6 | 16 | 8.3 | 6.0 | 2.1 | 61% / 63% |
+| | editor, mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | CMA-ES, 60 objects | 4.1 | 30 | 5.3 | 6.0 | 2.0 | |
+| everyday, after B17 | the guess itself | 70 | 298 | 44 | 25 | 22.1 | |
+| | editor, kind guesses | 7.6 | 40 | 12.8 | 9.2 | 3.3 | 49% / 55% |
+| | editor, catalog | 7.0 | 32 | 11.2 | 8.3 | 2.9 | 55% / 57% |
+| | **editor, mixed** | 6.8 | **27** | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | CMA-ES, 60 objects | 7.2 | 56 | 8.2 | 8.4 | 2.1 | |
+
+The mixed editor is still the best of the three on everyday objects, but by less, & no editor is honest about its uncertainty there. None was trained on guesses that are too light, which also make pushes too weak (CMA-ES suffers from that too: its worst tenth is above 56%).
+
+### Retrained on the newest errors
+
+A fourth editor, trained the same way on a 50/50 mix of the two newest profiles (`mixed_b17`, now what `--setup part_b` means). One seed, 649 s to generate & train.
+
+| tested with | editor | mass median | mass, worst tenth above | friction median | com % of range | new push cm | within 1 std, mass / friction |
+|---|---|---|---|---|---|---|---|
+| catalog, after B16 | mixed | 5.0 | 17 | 9.8 | 5.9 | 2.1 | 62% / 62% |
+| | **mixed, newest errors** | 4.7 | 15 | 8.2 | 6.0 | 2.0 | 61% / 65% |
+| everyday, after B17 | mixed | 6.8 | 27 | 12.0 | 7.9 | 2.9 | 57% / 60% |
+| | **mixed, newest errors** | **6.2** | **22** | **10.5** | 7.4 | 2.4 | 61% / 62% |
+| catalog (B15) | mixed | 5.1 | 17 | 9.9 | 6.0 | 2.2 | 62% / 62% |
+| | mixed, newest errors | 4.8 | 15 | 8.4 | 6.1 | 2.0 | 60% / 65% |
+| everyday (B15) | mixed | 5.9 | 20 | 12.4 | 6.6 | 2.6 | 61% / 63% |
+| | mixed, newest errors | 6.6 | 21 | 11.8 | 7.3 | 2.8 | 60% / 64% |
+
+- **Best of the four on Part B's current guesses**, in every column but one (com, 0.1 behind on catalog guesses), & honest about its uncertainty (61% to 65%).
+- **It gives up little on the older profiles**: on B15's everyday guesses it is 0.7 points behind the editor trained for them.
+- **Friction improved most** (12.0% to 10.5% on everyday objects), probably because the revised table's guesses carry a little more information & the editor now knows how much.
+- CMA-ES still has the better friction (5 to 8%) & a much worse worst tenth on mass (30 to 56%).
+
+### Limits
+
+- One seed per editor. The everyday mass error comes from 101 small objects (Physics 101) & the friction line from 28 measurements, so the error profiles are rough.
+- Bell-curve errors; Part B's real ones have heavier tails.
+- Pushes sized to a mass guess that is far too heavy can fling a light box very far: in the mixed training set, 402 of 100,000 pairs moved the box more than 5 m, & one 422 m. On a real table those objects would fall off. A push force cap, or a first gentle push to check the guess, would handle this.
+- Everything from earlier sections still applies: sim to sim, noise-free, one box shape & size.
+
+### What this suggests next
+
+1. Use `--setup part_b` (the editor trained on the newest errors) for anything fed by Part B.
+2. Cap push force, or start each object with a gentle probing push & size later pushes to what it shows (A8).
+3. Rerun this whenever Part B's measured errors change.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
@@ -1465,6 +1572,167 @@ HILO has 253 scanned household objects (toys, kitchen tools, containers) with a 
 3. Containers need their fill level: the worst misses were bottles & cups with something inside. B26 (containers) owns that.
 4. A non-Gaussian std (two components: "nearly uniform" & "not") would fit the errors better than any single number, if the estimate format ever allows it.
 
+
+### B25: bounciness (coefficient of restitution): a sourced table, a simulator mapping & a held-out check (2026-12-20)
+
+**Plain summary.** Restitution is how much of its speed an object keeps when it bounces (0 = lands dead, 1 = bounces back to where it fell from). Three things were built & checked. (1) A table of published values, like the friction table. (2) A way to make MuJoCo, which has no restitution setting, produce a chosen bounce. (3) A test of the table against measured bounces it never saw. **The simulator mapping works. The table does not: on the held-out bounces it is about twice as wrong as ignoring the material & always answering "0.74, give or take 0.26".** The recommendation is not to carry a looked-up restitution per object.
+
+#### Why a lookup was unlikely to work
+
+Restitution belongs to two bodies, not one material, & also changes with impact speed, size, shape, wall thickness & temperature. The table shows this by itself. Two rows from **one** lab about the same pair differ by 0.05; two rows from **different** sources about the same pair differ by 0.31, on a scale that runs from 0 to 1:
+
+| Two published rows that share | typical gap in e | row pairs |
+|---|---|---|
+| the exact pair, within one source | 0.046 | 28 |
+| the exact pair, two different sources | 0.311 | 15 |
+| a material, different surfaces of one kind | 0.188 | 175 |
+| a material, anything | 0.195 | 232 |
+| nothing at all (any two rows) | 0.295 | 1,596 |
+
+Steel on steel is published as 1.00 (3 mm bearing balls), 0.95 (a 16 mm ball on a hardened plate), 0.64 to 0.72 (the same ball on mild steel), 0.60 to 0.70 (a vendor page) & "below 0.55" (a 30 mm sphere on a structural steel wall at speed). All are right for their own test. Knowing the pair narrows the answer about as much as knowing nothing does.
+
+#### 1. The table (`physest/materials/restitution*.csv`, `restitution.py`, `RESTITUTION.md`)
+
+59 published values for pairs of bodies (57 used) from 8 sources that were opened & read, each with the source's wording, the geometry & whatever conditions the source states. 52 of the 59 are small spheres; 41 state neither a speed nor a drop height. `restitution_estimate(material, against=None)` answers in the shared estimate format from five tiers (exact pair, same surface kind, material only, family-derived, wide default), with a std never below the table's own measured disagreement at that level.
+
+Of the 55 materials: 20 answer from their own rows, 11 from a family, **24 get the default** (paper, cardboard, fabric, leather, cork, ceramic, wood panels, carpet & others; no source was found that reports a rebound for them). A typical answer is ± 0.15 to 0.19; the default is 0.74 ± 0.255.
+
+#### 2. Making MuJoCo bounce (`scenes/restitution.py`, documented in `scenes/README.md`)
+
+A MuJoCo contact is a spring & a damper acting while two shapes overlap. With a constant impedance & the direct `solref = (-stiffness, -damping)` format, the bounce depends only on the damping ratio, by the formula for a spring-damper that can push but not pull. `bounce_contact(e, timestep)` returns the settings; `drop_test` measures the result.
+
+Dropping a 4 cm ball 30 cm with a well-resolved contact (2 ms long, 0.02 ms step):
+
+| Target e | 0.1 | 0.2 | 0.3 | 0.5 | 0.7 | 0.9 |
+|---|---|---|---|---|---|---|
+| achieved | 0.085 | 0.190 | 0.291 | 0.494 | 0.696 | 0.899 |
+
+At time steps a scene would use (10 steps per contact, corrected for the impact speed; mean / worst error over 11 nearby drop heights; dent = how far the ball sinks into the floor during the impact):
+
+| Step | Drop | target 0.2 | target 0.5 | target 0.8 | dent |
+|---|---|---|---|---|---|
+| 0.5 ms | 2 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 1 mm |
+| 0.5 ms | 30 cm | −0.01 / −0.05 | −0.00 / −0.04 | +0.00 / +0.02 | 3 mm |
+| 2 ms | 30 cm | −0.02 / −0.05 | −0.01 / −0.04 | +0.00 / +0.02 | 10 to 15 mm |
+| 5 ms (the scene builder's) | 2 cm | −0.05 / −0.12 | −0.02 / −0.05 | −0.01 / +0.06 | 7 to 9 mm |
+| 5 ms (the scene builder's) | 30 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 27 to 36 mm |
+
+What was found:
+
+- The mapping hits the target to within about 0.02 when the contact is well resolved, & within about 0.06 at 10 steps per contact. It does not depend on mass (1 g, 100 g & 10 kg agree to three digits).
+- The usual textbook formula is wrong for this kind of contact: settings built with it for a target of 0.10 bounce at 0.25.
+- **It breaks on the time step.** A contact needs about 10 steps (0.44 for a 0.5 target at 5 steps, 0.29 at 2). At the scene builder's 5 ms step that is a 50 ms contact, during which a ball arriving at 2.4 m/s sinks about 3 cm into the table. The bounce height comes out right & the motion in between does not. A dent near 1 mm needs a step near 0.2 to 0.5 ms, i.e. 10 to 25 times more simulation steps.
+- It breaks on slow impacts with long contacts: uncorrected, a 0.2 target at 5 ms does not bounce at all from 30 cm, because the dent is deeper than the rebound. The correction is exact at one impact speed only.
+- It describes a square-on hit only. A box landing flat matches the ball (0.48 for a 0.5 target); the same box tilted 20° rebounds to 0.26, because the edge hit turns falling speed into spin.
+- MuJoCo's default contact gives no visible bounce on a drop. The scene builder is unchanged & still uses that default.
+
+Not checked: resting contact & stacks under these settings, friction during the impact, spinning objects, object-on-object impacts.
+
+#### 3. The held-out check (`eval/answer_keys/restitution*.{py,csv,md}`)
+
+**How honest this test is.** The rules, the cases, the mapping & the script were committed (`565faaa`) before the script was run on the real table, & it was run once; the tables below are that run, unedited, & nothing was changed afterwards. But the held-out numbers had been read while searching for data, before the rules were written, so this is weaker than a sealed test. No dataset of measured restitution for identified everyday objects was found: IDPP's "elasticity" clips are unidentified balls in online videos, & its `gt_restitution` key holds friction. What was found is 21 drop tests of balls from 3 sources (a school lab report, a conference paper, an unreviewed preprint) & one value fitted to a tossed cube. 17 of the 21 are hollow, inflated or layered balls. This is the wrong kind of object for a tabletop robot & it is all there is.
+
+**Headline: every directly measured case**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 21 | 0.197 | -0.018 | 12/21 (37% to 76%) | 20/21 (77% to 99%) |
+| table's wide default (0.74 ± 0.255) | 21 | 0.102 | +0.051 | 19/21 (71% to 97%) | 21/21 (85% to 100%) |
+| flat guess (0.5 ± 0.289) | 21 | 0.214 | -0.189 | 16/21 (55% to 89%) | 21/21 (85% to 100%) |
+| table without the vendor page | 21 | 0.237 | -0.110 | 10/21 (28% to 68%) | 19/21 (71% to 97%) |
+| table, primary measurements only | 21 | 0.237 | -0.110 | 9/21 (24% to 63%) | 19/21 (71% to 97%) |
+
+**Object kind: solid**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 4 | 0.167 | -0.073 | 3/4 (30% to 95%) | 4/4 (51% to 100%) |
+| table's wide default (0.74 ± 0.255) | 4 | 0.107 | +0.074 | 4/4 (51% to 100%) | 4/4 (51% to 100%) |
+| flat guess (0.5 ± 0.289) | 4 | 0.166 | -0.166 | 3/4 (30% to 95%) | 4/4 (51% to 100%) |
+
+**Object kind: structured**
+
+| Estimator | n | mean abs error | bias | inside 1 std (95% range) | inside 2 std (95% range) |
+|---|---|---|---|---|---|
+| table | 17 | 0.204 | -0.005 | 9/17 (31% to 74%) | 16/17 (73% to 99%) |
+| table's wide default (0.74 ± 0.255) | 17 | 0.101 | +0.046 | 15/17 (66% to 97%) | 17/17 (82% to 100%) |
+| flat guess (0.5 ± 0.289) | 17 | 0.225 | -0.194 | 13/17 (53% to 90%) | 17/17 (82% to 100%) |
+
+**By lookup tier (table only, direct cases)**
+
+| Tier | n | mean abs error | mean rel error | bias | inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| 1 | 8 | 0.132 | 19% | +0.089 | 7/8 (88%) | 8/8 (100%) |
+| 2 | 4 | 0.339 | 44% | -0.339 | 0/4 (0%) | 3/4 (75%) |
+| 3 | 7 | 0.171 | 28% | -0.035 | 4/7 (57%) | 7/7 (100%) |
+| 5 | 2 | 0.260 | 66% | +0.260 | 1/2 (50%) | 2/2 (100%) |
+
+Rank correlation between the table's guess & the truth: **+0.06** (1 would mean the table puts the cases in the right order; 0 means it does not order them at all).
+
+By the rule fixed beforehand, the table is **worse** than its own default (error 0.197 against 0.102). Its uncertainty is not shown to be overconfident (20 of 21 truths inside 2 std), which only says the error bars are wide enough to cover a wrong answer.
+
+What went wrong, case by case:
+
+- **The same material pair gives opposite answers depending on which body is the ball.** "Rubber against a hard surface" in the table is a glass ball landing on a rubber block (0.37 to 0.46, one lab). A golf ball or tennis ball landing on steel, tile or wood measured 0.68 to 0.89. Those four cases (all of tier 2) are far too low, by 0.26 to 0.48, & none is inside 1 std. A material name does not say which body is small & which is the slab.
+- **Lab spheres bounce more than real objects.** A glass marble on concrete measured 0.66; the table says 0.85 from millimetre-sized spheres.
+- **The exact-pair tier was the table's best (error 0.132, 8 cases) & still lost to the default on those same 8 cases (0.081; this comparison was computed after the run, to explain it).** All 8 exact-pair answers (rubber, steel & wood on concrete, rubber on rubber) rest on the one uncited vendor page & no other source. Taking that page out makes the table worse (0.237), not better, because the cases then fall to wider tiers.
+- **The one box on a table is the largest miss.** For a 10 cm acrylic cube tossed on a wooden table the fitted restitution is 0.125; the table's exact-pair answer (angular wood particles on an acrylic plate) is 0.62 ± 0.19, which is 2.6 std away. That paper also reports that simulators reproduce such near-inelastic impacts well & that MuJoCo "exhibited more elastic behavior, though this was accompanied by softer impacts and larger penetration depths", which matches the dent problem measured in part 2.
+
+**Every case**
+
+| Case | kind | asked as | tier | truth | table | error | stds off |
+|---|---|---|---|---|---|---|---|
+| range golf ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.858 | 0.900 ± 0.188 | +0.042 | 0.2 |
+| tennis ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.712 | 0.900 ± 0.188 | +0.188 | 1.0 |
+| billiard ball on concrete (bennett2005) | solid | - / concrete | 3 | 0.804 | 0.500 ± 0.169 | -0.304 | 1.8 |
+| hand ball on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.752 | 0.900 ± 0.188 | +0.148 | 0.8 |
+| wooden ball on concrete (bennett2005) | solid | wood / concrete | 1 | 0.603 | 0.475 ± 0.188 | -0.128 | 0.7 |
+| steel ball bearing on concrete (bennett2005) | solid | steel / concrete | 1 | 0.597 | 0.550 ± 0.188 | -0.047 | 0.2 |
+| glass marble on concrete (bennett2005) | solid | glass / concrete | 3 | 0.658 | 0.846 ± 0.225 | +0.188 | 0.8 |
+| ball of rubber bands on concrete (bennett2005) | structured | rubber / concrete | 1 | 0.828 | 0.900 ± 0.188 | +0.072 | 0.4 |
+| hollow, hard plastic ball on concrete (bennett2005) | structured | - / concrete | 3 | 0.688 | 0.500 ± 0.169 | -0.188 | 1.1 |
+| golf ball on steel plate (haron2012) | structured | rubber / steel | 2 | 0.894 | 0.415 ± 0.188 | -0.479 | 2.5 |
+| table tennis ball on steel plate (haron2012) | structured | - / steel | 3 | 0.792 | 0.700 ± 0.153 | -0.092 | 0.6 |
+| hockey ball on steel plate (haron2012) | structured | - / steel | 3 | 0.647 | 0.700 ± 0.153 | +0.053 | 0.3 |
+| cricket ball on steel plate (haron2012) | structured | cork / steel | 5 | 0.609 | 0.740 ± 0.255 | +0.131 | 0.5 |
+| table tennis ball on wood plate (haron2012) | structured | - / wood | 3 | 0.758 | 0.620 ± 0.159 | -0.138 | 0.9 |
+| golf ball on wood plate (haron2012) | structured | rubber / wood | 2 | 0.675 | 0.415 ± 0.188 | -0.260 | 1.4 |
+| hockey ball on wood plate (haron2012) | structured | - / wood | 3 | 0.386 | 0.620 ± 0.159 | +0.234 | 1.5 |
+| cricket ball on wood plate (haron2012) | structured | cork / wood | 5 | 0.350 | 0.740 ± 0.255 | +0.390 | 1.5 |
+| tennis ball on concrete (chanda2026) | structured | rubber / concrete | 1 | 0.763 | 0.900 ± 0.188 | +0.137 | 0.7 |
+| tennis ball on ceramic tile (chanda2026) | structured | rubber / ceramic | 2 | 0.744 | 0.415 ± 0.188 | -0.329 | 1.7 |
+| tennis ball on wooden board (chanda2026) | structured | rubber / wood | 2 | 0.705 | 0.415 ± 0.188 | -0.290 | 1.5 |
+| tennis ball on rubber mat (chanda2026) | structured | rubber / rubber | 1 | 0.642 | 0.940 ± 0.188 | +0.298 | 1.6 |
+| 10 cm acrylic cube on wooden table (acosta2021) (fitted) | solid | acrylic / wood | 1 | 0.125 | 0.620 ± 0.188 | +0.495 | 2.6 |
+
+#### Verdict
+
+1. **Do not carry a looked-up restitution per object.** The table is worse than a constant on the only measured bounces that could be found, it cannot order them, & it has no entry at all for 24 of the 55 materials, which include most of what sits on a table. The friction table earned its place by beating its default on held-out data; this one did not.
+2. **For slow pushing, restitution does not matter.** The pusher & the object stay in contact; nothing separates & nothing rebounds. Parts A & C of this project are in that regime, so leaving MuJoCo's default no-bounce contact in place costs nothing there.
+3. **It matters when something arrives fast & can leave again:** an object dropped or released from a height, a toss, a strike, something knocked off the table onto the floor, & how long a placed object takes to settle. Even there the outcome for a box-like object depends at least as much on which corner lands first as on the coefficient (0.5 became 0.26 for a tilted box in simulation).
+4. **If a task needs bounce, measure it from the motion, don't look it up.** One number per object & surface, started from a wide prior & fitted from an observed drop or toss, is the kind of thing Part A's calibration is for. The lookup can supply the prior's width (about ± 0.26) & nothing more.
+5. **Simulating it has a price.** A believable bounce in MuJoCo needs a time step about 10 to 25 times smaller than the scene builder's 5 ms.
+
+What is uncertain, plainly:
+
+- What prior to start from. Balls measured 0.35 to 0.89 (the default 0.74 ± 0.26 covers them). The single box-shaped tabletop object measured 0.125, & that is a fitted simulator parameter, not a rebound height. One point suggests household objects on tables bounce far less than balls; it does not establish it.
+- Whether a table restricted to "object on a table" rows would do better. No such rows were found to build it from.
+- The held-out set is 21 cases from 3 sources with repeated objects (a tennis ball 5 times); every share above moves in steps of 5%, & the 95% ranges in the tables are wide.
+
+#### Limits
+
+- The held-out answers were seen before the rules were written (stated above).
+- The mapping of sports balls to a material ("a golf ball is rubber") is a judgement; each row has its reason in `restitution_mapping.csv`. 6 cases with an unknown plastic or resin were asked by surface alone, the rule used for friction in B9.
+- The table's sources are almost all small-sphere experiments; nothing was hand-measured, per the project rule.
+- The simulator check is a ball & a box on a plane in MuJoCo 4.2.0 on one machine.
+
+#### Reproduce
+
+```
+uv run --locked python -m physest.materials.restitution     # the table's own numbers
+uv run --locked python -m scenes.restitution                # every simulator table
+uv run --locked python -m eval.answer_keys.restitution      # the held-out report
+```
 
 ## Part C
 
