@@ -77,6 +77,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
 | C6 | Whole pipeline linked & tested on 18 weighed YCB objects x 30 draws: Part B's real estimate -> scene -> calibration by pushing (CMA-ES) -> the pushing task. Mean miss, open-loop: truth 1.1 cm, defaults 43.7, Part B alone 18.8, defaults + 5 pushes 6.3, Part B + 5 pushes 5.4 (not pushing: 25.3). Part B helps a lot without calibration; with it the extra gain is small (0.9 cm [0.1, 1.7], touching 0 without the two markers). Only mass & size are measured; no simulator mismatch; Part B's search was tuned on these objects | done (first version) | coding agent 12 | [#52](https://github.com/calebwang26/robotics-env-calibration-layer/pull/52) |
+| C7 | Calibration that respects the estimate's confidence (maximum a posteriori: camera-noise likelihood plus the estimate as a prior, no free weighting constant), compared with the plain fit on fresh draws of C6's design | in progress | coding agent 13 | |
 
 ## Setup & tooling
 
