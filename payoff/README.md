@@ -45,6 +45,16 @@ It prints Markdown tables & saves the raw per-episode numbers to `data/payoff/re
 - **Planning under uncertainty** scores each candidate plan by its average cost over 4 worlds drawn from the estimate's mean ± std with the scene builder's `mode="sample"`.
 - **Estimate errors.** "Mass x1.5" means the estimate's log error is a bell curve whose mean absolute value is ln 1.5, the same definition as the "within a factor of F" numbers in RESULTS.md Part B. The mass is then written the way Part B writes it: the mean & std of that lognormal, so for wide spreads the stored mean is well above the median. "Friction ±0.2" is a bell curve error with that standard deviation. The center of mass is always the default (centered), as in Part B, except in the rows that test one parameter at a time.
 
+## Rerun with real center-of-mass offsets (tracker item B23)
+
+`payoff/shape_com.py` reruns the center-of-mass rows with offsets taken from real objects (XDen-1K, X-ray-derived) instead of the made-up range above, & compares three beliefs about the center of mass: the truth, the box center (the default) & the scan-mesh centroid (B23). It needs the two files `python -m physest.geometry.xden_check` writes under `data/b23/`.
+
+```
+uv run python -m payoff.shape_com        # 300 episodes, about 5 minutes on 7 cores
+```
+
+Result (RESULTS.md, section B23): the shape-based center of mass made no measurable difference to where pushes land.
+
 ## Not in this slice
 
 No trained policy, no robot arm, one box shape & size, one task, no real-world data, no camera noise (the closed-loop planner sees the box's exact pose), & no position-controlled pusher for comparison.
