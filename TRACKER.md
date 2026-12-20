@@ -55,7 +55,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B17 | Estimator transfer. Diagnosis done: the failure outside ABO is mainly that the model does not tell density apart & a photo alone carries no size; weight range is not the main cause. Fixes (decline rule, density) running | in progress | coding agent 1 | [#21](https://github.com/calebwang26/robotics-env-calibration-layer/pull/21) |
 | B18 | Source open training datasets for mass that span grams to tens of kilograms (research only; reports before any large download or training) | in progress | research agent | |
 | B19 | Search chain: fix what the held-out run exposed (size-scaling sanity, second-reading guard, variant weights, data sanity check) & fall back to the learned estimator when search finds no mass | in progress | coding agent 4 | |
-| B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; judged with a leave-one-dataset-out view so it isn't tuned to the answers | in progress | coding agent 2 | |
+| B16 | Friction table fix pass. Uncertainty now honest (truth inside 1 std 68%, 2 std 97% over 37 measured values, up from 23% & 65% on IDPP). Best guess beats the default only when the counter-surface is known (0.107 vs 0.159); with it unknown the table is no better than the default | done | coding agent 2 | [#25](https://github.com/calebwang26/robotics-env-calibration-layer/pull/25) |
 
 ## Part C: joining the two & showing the payoff
 
@@ -125,6 +125,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Search chain (held-out): near-match scaling trusted a nonsense listed size (Leatherman Skeletool 12 g vs 142 g with a narrow std); the second reading miscorrected two sizes; only 5 of 13 masses came from the maker's site; 8 of 13 are "near" with 30 to 100% std. Unbranded objects need a search that starts from the image (reverse image search): re-ranking would have had nothing right to re-rank.
 - `tests/test_abo.py::test_read_listings_and_csv_round_trip` fails on Windows (splits paths on "/"). `ruff` reports one F811 in `tests/test_estimator_external.py`.
 - Part A wide range (A13): the stand-in nominal guesses are within a factor of 1.6 & equally reliable everywhere, better than Part B's real estimates; rerun with realistic guess errors. Editor checkpoints from before PR #22 no longer load.
+
+- Friction table after B16: registered but NOT applied rule, to be judged on fresh measured pairs only: "counter-surface unknown -> return the wide default". The 42 measured friction values have now been looked at twice & are no longer a clean test. Friction stds roughly doubled; nothing downstream (search chain, payoff experiment) has been re-run with them. `eval/answer_keys/README.md` & `docs/answer_keys.md` still list carpet, brick & concrete as unmapped. Grade A still worse than grade C.
 
 ## Waiting on the owner
 
