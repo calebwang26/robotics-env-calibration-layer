@@ -52,6 +52,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B14 | Harden the search chain. Part 1 done: photo check before "exact", second reading, maker's page first, variant fields. Part 2 (20 new held-out products, 6 unbranded) running | in progress | coding agent 4 | [#15](https://github.com/calebwang26/robotics-env-calibration-layer/pull/15) |
 | B15 | Estimator, second version: family split, calibrated uncertainty (68% band now holds 73 to 74% on unfamiliar ABO products), saved head & `predict()` for one object. Honest ABO error unchanged (ALDE about 0.44). Outside ABO it fails: worse than a constant guess on Physics 101 & VisPhysQuant. Material-from-photo head: 63.5% top-1, not wired in | done | coding agent 1 | [#17](https://github.com/calebwang26/robotics-env-calibration-layer/pull/17), [#18](https://github.com/calebwang26/robotics-env-calibration-layer/pull/18) |
 | B17 | Estimator transfer: diagnose & fix the failure on small everyday objects outside ABO (scale mismatch, uncropped scenes), judged by cross-validation on the measured sets | in progress | coding agent 1 | |
+| B18 | Source open training datasets for mass that span grams to tens of kilograms (research only; reports before any large download or training) | in progress | research agent | |
 | B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; judged with a leave-one-dataset-out view so it isn't tuned to the answers | in progress | coding agent 2 | |
 
 ## Part C: joining the two & showing the payoff
@@ -127,6 +128,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 | Date | Decision | Covers |
 |---|---|---|
+| 2026-12-19 | Find & train on more open datasets covering a wider range of size & weight, high quality & accurate ("go find and source more open source datasets that you can train on") | B17, B18 |
 | 2026-12-19 | Repo is public; private planning notes (`HANDOFF.md`, `CLAUDE.md`) stay out of it | first push of `main` & the Phase 1 scaffold PR |
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
