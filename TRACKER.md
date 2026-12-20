@@ -49,6 +49,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
 | B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
 | B13 | Search layer joined end to end (photo to estimate, with friction from the material table). On 12 branded products: a mass for 12 of 12, published weight within 1 std for 9 & within 2 std for 12. Not a held-out score | done | coding agent 4 | [#12](https://github.com/calebwang26/robotics-env-calibration-layer/pull/12) |
+| B14 | Harden the search chain (verify the match against the photo, prefer the maker's page, variant fields) & score it on about 20 new held-out products, 6 with no visible brand | in progress | coding agent 4 | |
 
 ## Part C: joining the two & showing the payoff
 
@@ -130,7 +131,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.08 on the API, $0 on AWS. No paid work in progress.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.08 on the API, $0 on AWS. Allowed for work in progress: up to $4 for coding agent 4 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
