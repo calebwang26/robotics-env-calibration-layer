@@ -2,7 +2,7 @@
 
 Run with: uv run --locked python -m pytest -q tests/test_materials.py
 
-No network: the table is three CSV files in physest/materials/. Most tests
+No network: the table is five CSV files in physest/materials/. Most tests
 read the shipped files. The "broken file" tests copy them to a temporary
 folder, damage one cell & check that loading refuses the result.
 """
@@ -14,15 +14,21 @@ import shutil
 import pytest
 
 from estimates import KNOWN_UNITS, ObjectEstimate, ParamEstimate, from_dict, to_dict
+from physest.materials import selfcheck
 from physest.materials import (CONDITIONS, DENSITY_MIN_REL_STD, DENSITY_UNITS,
                                FRICTION_MIN_REL_STD, GRADE_STD_FACTOR, PAIR_STATES,
                                RANGE_Z, SOURCE_TYPES, STATES, MaterialTableError,
                                default_density, default_friction, default_table,
                                density_estimate, friction_estimate, friction_lookup,
-                               load_table, lookup, normalise, summarise)
+                               load_table, lookup, normalise, summarise,
+                               FALLBACK_D, FALLBACK_KINETIC_OVER_STATIC, SPREAD_KINDS,
+                               SPREAD_MIN_PAIRS, SURFACE_CLASSES, LookupRules,
+                               measure_spread)
 from physest.materials.table import DATA_DIR
+from dataclasses import replace
 
-FILES = ("sources.csv", "friction_pairs.csv", "materials.csv", "families.csv")
+FILES = ("sources.csv", "friction_pairs.csv", "materials.csv", "families.csv",
+         "surface_classes.csv")
 
 
 @pytest.fixture(scope="module")
@@ -286,9 +292,13 @@ def test_exact_pair_uses_rows_kept_out_of_the_general_ranges():
 def test_exact_pair_missing_falls_to_tier_2_and_says_so():
     r = friction_lookup("cast iron", against="glass")
     assert r.tier == 2 and r.against == "glass"
-    assert "no dry kinetic row for cast_iron against glass" in r.note
+    assert "no dry row for cast_iron against glass" in r.note
     assert r.note in r.estimate.note
-    assert r.estimate.mean == friction_estimate("cast iron").mean
+    # Glass is a hard surface, so cast iron's rows against other hard
+    # surfaces are used; rows against leather (fibrous) are left out.
+    assert r.match == "same_class" and "against other hard surfaces" in r.estimate.note
+    assert all(table_class(p, "cast iron") == "hard" for p in r.pairs)
+    assert len(r.pairs) < len(friction_lookup("cast iron").pairs)
 
 
 def test_unknown_counter_surface_is_reported_not_guessed():
@@ -300,13 +310,13 @@ def test_unknown_counter_surface_is_reported_not_guessed():
 def test_tier_3_when_the_state_has_no_rows():
     # PET has only rows that don't say static or kinetic.
     r = friction_lookup("PET")
-    assert r.tier == 3 and r.state_asked == "kinetic" and r.state_used == "combined"
-    assert "no kinetic row for pet" in r.estimate.note
+    assert r.tier == 3 and r.state_asked == "kinetic" and r.state_used == "unspecified"
+    assert r.converted and "CONVERTED: no kinetic row" in r.estimate.note
     assert r.estimate.note.startswith("tier 3 of 5")
-    # Acrylic has static rows only: a kinetic lookup gets the combined range
-    # at tier 3, labelled as such, never static numbers under a kinetic label.
+    # Acrylic has static rows only: a kinetic lookup converts them at tier 3
+    # & says so; it never hands back static numbers under a kinetic label.
     a = friction_lookup("acrylic")
-    assert a.tier == 3 and a.state_used == "combined"
+    assert a.tier == 3 and a.state_used == "static" and a.converted
     assert friction_lookup("acrylic", state="static").tier == 2
 
 
@@ -323,6 +333,7 @@ def test_tier_4_family_derived_is_labelled_and_graded_d(table):
     assert set(r.members) == {"plywood", "mdf", "particleboard"}
     assert r.low == min(lookup(n).friction_kinetic_low for n in r.members)
     assert r.high == max(lookup(n).friction_kinetic_high for n in r.members)
+    assert r.match == "any" and not r.converted
     # The shared format's own source value for a derived number.
     assert r.estimate.source == "similar_material"
     ref = r.estimate.note
@@ -331,10 +342,13 @@ def test_tier_4_family_derived_is_labelled_and_graded_d(table):
     # The reference lists the MEMBERS' sources (URLs only).
     assert r.estimate.reference == "; ".join(s.url for s in r.evidence.sources)
     assert friction_estimate("plywood").source == "material_table"
-    # Wider than any member it was derived from.
-    assert all(r.estimate.std > friction_estimate(n).std for n in r.members)
+    # Its floor adds the disagreement between family members to the usual one.
+    sp = table.spread
+    n = len({table.counter_of(p, r.members[0]) or ("?", p.source.key) for p in r.pairs})
+    usual = sp.value("kinetic", "any")[0] / math.sqrt(2) * math.sqrt(1 + 1 / n)
+    assert r.floor_rel == pytest.approx(math.hypot(usual, sp.family("kinetic") / math.sqrt(2)))
     assert r.estimate.std == pytest.approx(
-        GRADE_STD_FACTOR["D"] * max((r.high - r.low) / (2 * RANGE_Z), FRICTION_MIN_REL_STD * r.estimate.mean))
+        max((r.high - r.low) / (2 * RANGE_Z), r.floor_rel * r.estimate.mean))
     # Several members: the envelope of all of them, each listed.
     s = friction_lookup("silicone")
     assert s.tier == 4 and set(s.members) == {"rubber", "polyurethane"}
@@ -466,23 +480,248 @@ def test_spread_between_independent_sources_is_reported():
     assert r.high == max(g[2] for g in r.evidence.by_group)
 
 
-def test_std_widens_as_the_grade_drops():
-    assert GRADE_STD_FACTOR["A"] < GRADE_STD_FACTOR["B"] < GRADE_STD_FACTOR["C"] < GRADE_STD_FACTOR["D"]
-    for name, state in (("wood", "kinetic"), ("brass", "kinetic"), ("cast iron", "static"), ("hardboard", "kinetic")):
-        r = friction_lookup(name, state=state)
-        base = max((r.high - r.low) / (2 * RANGE_Z), FRICTION_MIN_REL_STD * r.estimate.mean)
-        assert r.estimate.std == pytest.approx(GRADE_STD_FACTOR[r.grade] * base), name
+# ---- how wide an answer is: floors measured on the table itself -------------
 
 
-def test_std_floor_when_the_source_gives_one_value():
-    # Paper has a single friction value & ABS a single density value. A std of
-    # 0 would claim "known exactly", so the floor must apply instead.
-    paper = friction_lookup("paper", state="static")
-    assert paper.low == paper.high and paper.grade == "C"
-    assert paper.estimate.std == pytest.approx(GRADE_STD_FACTOR["C"] * FRICTION_MIN_REL_STD * paper.estimate.mean)
+def table_class(pair, material):
+    """Surface class of a pair row's counter-surface, seen from `material`."""
+    t = default_table()
+    return t.class_of(t.counter_of(pair, material))
+
+
+def test_surface_classes_file(table):
+    assert {m.surface_class for m in table.materials.values()} <= set(SURFACE_CLASSES)
+    assert all(m.surface_class for m in table.materials.values())
+    assert lookup("steel").surface_class == "hard" and lookup("cotton").surface_class == "fibrous"
+    assert lookup("rubber").surface_class == "rubbery" and lookup("cardboard").surface_class == "fibrous"
+
+
+def test_counter_of_finds_the_other_side(table):
+    by_says = {p.source_says: p for p in table.pairs}
+    iron_on_oak = next(p for p in table.pairs if {p.material_a, p.material_b} == {"cast_iron", "oak"}
+                       and p.state == "kinetic" and p.condition == "dry")
+    assert table.counter_of(iron_on_oak, "cast iron") == "oak"
+    assert table.counter_of(iron_on_oak, "oak") == "cast_iron"
+    # The row also applies to generic "wood" (oak is in its family), & from
+    # wood's side the counter-surface is still the cast iron.
+    assert table.counter_of(iron_on_oak, "wood") == "cast_iron"
+    assert table.counter_of(iron_on_oak, "pine") == "cast_iron"
+    # A paper that does not say what slid on its samples: counter unknown.
+    zhang = next(p for p in table.pairs_for("cotton", "kinetic"))
+    assert table.counter_of(zhang, "cotton") == "" and by_says
+
+
+def test_spread_is_measured_from_the_tables_own_rows(table):
+    sp = table.spread
+    # Kinetic friction is lower than static; the table's own pairs say by how much.
+    assert sp.n_ratio >= SPREAD_MIN_PAIRS and 0.6 < sp.kinetic_over_static < 0.9
+    assert 0.05 < sp.ratio_log_sd < 0.5
+    for state in ("kinetic", "static"):
+        for kind in SPREAD_KINDS:
+            d, where = sp.value(state, kind)
+            assert 0.1 < d < 1.5 and "row pairs" in where, (state, kind)
+        # Two rows for the same pair agree better than rows against different surfaces.
+        assert sp.value(state, "pair")[0] < sp.value(state, "any")[0]
+        # Rows against another class are never taken to agree better than "any".
+        assert sp.value(state, "cross_class")[0] >= sp.value(state, "any")[0]
+    # Re-measuring gives the same numbers: nothing is typed in by hand.
+    again = measure_spread(table.materials, table.pairs, table.families)
+    assert again == sp
+
+
+def test_spread_ignores_design_values_and_wet_rows(table):
+    kept = tuple(p for p in table.pairs if p.source.type != "design_standard"
+                 and p.condition in ("dry", "clean", "not_stated"))
+    assert len(kept) < len(table.pairs)
+    assert measure_spread(table.materials, kept, table.families) == table.spread
+
+
+def test_spread_falls_back_on_a_table_too_small_to_measure(table):
+    tiny = measure_spread(table.materials, table.pairs[:3], {})
+    assert tiny.kinetic_over_static == FALLBACK_KINETIC_OVER_STATIC
+    assert tiny.value("kinetic", "any") == (FALLBACK_D, "fallback constant (table too small to measure)")
+    assert tiny.family("kinetic") == FALLBACK_D
+
+
+def test_std_floor_formula(table):
+    """std >= (d / sqrt 2) * sqrt(1 + 1/n) * mean, d from the table's own rows."""
+    sp = table.spread
+    # One row, counter-surface unknown: n = 1.
+    r = friction_lookup("abs")
+    assert len(r.pairs) == 1 and r.match == "any"
+    want = sp.value("kinetic", "any")[0] / math.sqrt(2) * math.sqrt(2)
+    assert r.floor_rel == pytest.approx(want)
+    assert r.estimate.std == pytest.approx(want * r.estimate.mean)
+    assert r.estimate.std > 0.5 * r.estimate.mean     # nowhere near the old 20%
+    assert "std is at least" in r.estimate.note and "table's own" in r.estimate.note
+    # More counter-surfaces: a smaller floor, but never below d / sqrt 2.
+    w = friction_lookup("wood")
+    assert sp.value("kinetic", "any")[0] / math.sqrt(2) < w.floor_rel < r.floor_rel
+    for name in ("wood", "brass", "paper", "rubber", "steel"):
+        x = friction_lookup(name)
+        assert x.estimate.std == pytest.approx(
+            max((x.high - x.low) / (2 * RANGE_Z), x.floor_rel * x.estimate.mean)), name
+
+
+def test_exact_pair_gets_the_smallest_floor(table):
+    pair = friction_lookup("cast iron", against="oak")
+    loose = friction_lookup("cast iron")
+    assert pair.match == "pair" and pair.floor_rel < loose.floor_rel
+    assert pair.floor_rel == pytest.approx(
+        table.spread.value("kinetic", "pair")[0] / math.sqrt(2) * math.sqrt(1 + 1 / len(pair.pairs)))
+
+
+def test_counter_surface_of_another_class_widens_the_answer():
+    """ABS has one row, against stainless steel. Asked about ABS on a hard
+    surface that row is reasonable evidence; asked about ABS on a fabric it
+    is not, & the std must say so."""
+    hard = friction_lookup("abs", against="glass")
+    soft = friction_lookup("abs", against="cotton")
+    unknown = friction_lookup("abs")
+    assert (hard.match, soft.match, unknown.match) == ("same_class", "cross_class", "any")
+    assert hard.estimate.mean == soft.estimate.mean == unknown.estimate.mean
+    assert soft.estimate.std > unknown.estimate.std >= hard.estimate.std * 0.99
+    assert soft.estimate.std > 1.5 * hard.estimate.std
+    assert "no row against a fibrous surface" in soft.estimate.note
+    assert "std is widened" in soft.estimate.note
+
+
+def test_a_kinetic_question_is_never_answered_with_raw_static_rows(table):
+    """Rule R1. Cardboard's rows are all static."""
+    k = table.spread.kinetic_over_static
+    static = friction_lookup("cardboard", state="static")
+    kinetic = friction_lookup("cardboard")
+    assert all(p.state == "static" for p in kinetic.pairs)
+    assert kinetic.tier == 3 and kinetic.converted and not static.converted
+    assert kinetic.low == pytest.approx(static.low * k) and kinetic.high == pytest.approx(static.high * k)
+    assert kinetic.estimate.mean == pytest.approx(static.estimate.mean * k)
+    # The published numbers are still shown, next to the fact of conversion.
+    note = kinetic.estimate.note
+    assert "CONVERTED" in note and f"{static.low:g} to {static.high:g}" in note and f"{k:.2f}" in note
+    # & the conversion's own scatter widens the std.
+    n = len({table.counter_of(p, "cardboard") or ("?", p.source.key) for p in kinetic.pairs})
+    plain = table.spread.value("kinetic", "any")[0] / math.sqrt(2) * math.sqrt(1 + 1 / n)
+    assert kinetic.floor_rel == pytest.approx(math.hypot(plain, table.spread.ratio_log_sd))
+    assert kinetic.estimate.std / kinetic.estimate.mean > static.estimate.std / static.estimate.mean
+
+
+def test_conversion_the_other_way_and_for_unspecified_rows(table):
+    k = table.spread.kinetic_over_static
+    # A material with kinetic rows only, asked for static: divided by k.
+    name = next(m.name for m in table.materials.values()
+                if m.has_kinetic_friction and not m.has_static_friction
+                and all(p.state == "kinetic" for p in table.pairs_for(m.name)))
+    kin, sta = friction_lookup(name), friction_lookup(name, state="static")
+    assert sta.converted and sta.tier == 3
+    assert (sta.low, sta.high) == pytest.approx((kin.low / k, kin.high / k))
+    # PET's rows do not say which state they are. For a kinetic question each
+    # could be kinetic already (keep the top) or static (scale the bottom).
+    pet = lookup("pet")
+    r = friction_lookup("pet")
+    assert (r.low, r.high) == pytest.approx((pet.friction_low * k, pet.friction_high))
+    r = friction_lookup("pet", state="static")
+    assert (r.low, r.high) == pytest.approx((pet.friction_low, pet.friction_high / k))
+    # state="combined" asks for the published rows as they are.
+    r = friction_lookup("pet", state="combined")
+    assert (r.low, r.high) == (pet.friction_low, pet.friction_high) and not r.converted
+
+
+def test_a_converted_exact_pair_can_beat_rows_against_other_surfaces(table):
+    """The candidate whose rows are nearest the question wins: smallest floor."""
+    # Aluminum on aluminum has static rows only; aluminum has kinetic rows
+    # against other surfaces. The exact pair, converted, is the nearer evidence.
+    r = friction_lookup("aluminum", against="aluminum")
+    assert r.tier == 1 and r.match == "pair" and r.converted
+    assert r.low == pytest.approx(1.05 * table.spread.kinetic_over_static)
+    other = friction_lookup("aluminum", against="glass")
+    assert other.tier == 2 and r.floor_rel < other.floor_rel
+
+
+def test_the_grade_no_longer_multiplies_the_friction_std(table):
+    assert table.rules == LookupRules() and not table.rules.grade_factor
+    for name in ("wood", "brass", "abs"):
+        r = friction_lookup(name)
+        old = friction_lookup(name, table=replace(table, rules=replace(table.rules, grade_factor=True)))
+        assert old.estimate.std == pytest.approx(GRADE_STD_FACTOR[r.grade] * r.estimate.std)
+    # The grade itself is still reported.
+    assert friction_lookup("wood").grade == "A" and "grade A" in friction_estimate("wood").note
+
+
+def test_old_rules_can_be_switched_back_on_for_audits(table):
+    """LookupRules exists so each rule's effect can be measured."""
+    old = replace(table, rules=LookupRules(convert_state=False, spread_floor=False,
+                                           surface_classes=False, grade_factor=True))
+    r = friction_lookup("cardboard", table=old)
+    m = lookup("cardboard")
+    assert (r.low, r.high) == (m.friction_low, m.friction_high) and r.tier == 3
+    assert r.floor_rel == FRICTION_MIN_REL_STD
+    a = friction_lookup("abs", against="cotton", table=old)
+    assert a.estimate.std == pytest.approx(GRADE_STD_FACTOR["C"] * FRICTION_MIN_REL_STD * a.estimate.mean)
+
+
+def test_leave_one_source_out_inside_the_table(table):
+    """The evidence for the floor & for dropping the grade multiplier: hide
+    one source group, answer from the rest, & see how often the hidden rows
+    fall inside the stated std."""
+    new = selfcheck.leave_one_group_out(table)
+    old = selfcheck.leave_one_group_out(table, LookupRules(False, False, False, True))
+    n, in1, in2 = selfcheck.coverage(new)
+    _, old1, old2 = selfcheck.coverage(old)
+    assert n >= 50
+    assert in1 >= 0.68 and in2 >= 0.85        # honest on the table's own rows
+    assert old1 < 0.6 and old2 < 0.85         # the old std was not
+    # Without any grade multiplier, single-source answers are covered at
+    # least as well as a calibrated std would be.
+    _, c1, _ = selfcheck.coverage([r for r in new if r[3] == "C"])
+    assert c1 >= 0.68
+    assert "Leave one source group out" in selfcheck.report(table)
+
+
+def test_density_std_still_uses_the_floor_and_grade():
+    # ABS has a single density value. A std of 0 would claim "known exactly".
     abs_, d = lookup("abs"), density_estimate("abs")
     assert abs_.density_low == abs_.density_high
     assert d.std == pytest.approx(GRADE_STD_FACTOR["C"] * DENSITY_MIN_REL_STD * d.mean) and d.std > 0
+
+
+# ---- everyday surfaces added in B16 ------------------------------------------
+
+
+def test_everyday_surfaces_have_sourced_entries(table):
+    for name, alias, kind in (("carpet", "rug", "fibrous"), ("terry_cloth", "terry towel", "fibrous"),
+                              ("concrete", "mortar", "rough_mineral"), ("brick", "clay brick", "rough_mineral"),
+                              ("painted_metal", "painted steel", "hard")):
+        m = lookup(alias)
+        assert m is not None and m.name == name and m.surface_class == kind
+        assert m.has_friction and table.pairs_for(name)
+        assert friction_lookup(name).tier in (2, 3)
+    # Surfaces with no honest source stay out, & get the labelled default.
+    for name in ("sand", "grass", "felt"):
+        assert lookup(name) is None and friction_estimate(name).source == "default"
+    # A plain "towel" is not assumed to be terry cloth (a tea towel is flat cloth).
+    assert lookup("towel") is None
+
+
+def test_rows_promoted_to_new_entries_leave_the_old_ranges_alone(table):
+    # Wood on concrete feeds concrete, not wood's any-surface range ...
+    row = next(p for p in table.pairs if {p.material_a, p.material_b} == {"wood", "concrete"})
+    assert row.applies_to == ("concrete",)
+    # ... but it is the exact-pair answer when concrete is named.
+    r = friction_lookup("wood", against="concrete", state="static")
+    assert r.tier == 1 and (r.low, r.high) == (0.62, 0.62)
+    # The painted steel row is about paint: it never feeds the steel entry.
+    painted = table.pairs_for("painted_metal")
+    assert len(painted) == 1 and "steel" not in painted[0].applies_to
+    # Wet carpet rows are recorded & unused.
+    wet = [p for p in table.pairs if p.source.key == "hirai2000_carpet" and p.condition == "wet"]
+    assert len(wet) == 3 and not any(p.applies_to for p in wet)
+
+
+def test_terry_cloth_rows_do_not_claim_a_state(table):
+    rows = table.pairs_for("terry_cloth")
+    assert rows and all(p.state == "unspecified" for p in rows)
+    r = friction_lookup("terry cloth")
+    assert r.tier == 3 and r.converted and r.high == 0.467
 
 
 # ---- rows added from the wider search ---------------------------------------
