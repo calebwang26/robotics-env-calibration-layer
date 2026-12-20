@@ -22,8 +22,10 @@ def pick_device():
     return "cpu"
 
 
-def train(raw, setup=NARROW, epochs=30, batch=256, lr=3e-4, seed=0, verbose=True):
-    """Train an editor on a dict of arrays from datagen.generate. Returns it."""
+def train(raw, setup=NARROW, epochs=30, batch=256, lr=3e-4, seed=0, verbose=True,
+          augment=None):
+    """Train an editor on a dict of arrays from datagen.generate. Returns it.
+    augment: applied to each batch of "real" recordings, e.g. envs.noise.training_noise."""
     device = pick_device()
     ds = {k: torch.as_tensor(v, dtype=torch.float32, device=device) for k, v in raw.items()}
     n = len(ds["theta_nom"])
@@ -41,7 +43,8 @@ def train(raw, setup=NARROW, epochs=30, batch=256, lr=3e-4, seed=0, verbose=True
     target_all = model.normalize_delta(ds["theta_nom"], ds["theta_real"])
 
     def run(idx):
-        mean, logvar = model(ds["obs_nom"][idx], ds["obs_real"][idx],
+        real = ds["obs_real"][idx]
+        mean, logvar = model(ds["obs_nom"][idx], augment(real) if augment else real,
                              ds["actions"][idx], ds["theta_nom"][idx])
         target = target_all[idx]
         return gaussian_nll(mean, logvar, target), (mean - target).abs().mean(0)
