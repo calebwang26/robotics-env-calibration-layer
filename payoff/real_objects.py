@@ -91,7 +91,9 @@ class Row:
     "part_b"), the calibration budget (test pushes, simulated worlds), if any,
     & the calibrator: "fit" (C6's plain fit) or "map" (C7's prior-weighted).
     polish=True switches on C8's fix (start scored, local refinement, same
-    budget; see `CmaCalibrator.polished`)."""
+    budget; see `CmaCalibrator.polished`).
+    editor: a checkpoint of Part A's editor (payoff/editor.py) to calibrate with
+    instead; then `method`, `worlds` & `polish` are not used."""
 
     name: str
     start: str
@@ -99,6 +101,7 @@ class Row:
     worlds: int = 0
     method: str = "fit"
     polish: bool = False
+    editor: str = ""
 
 
 SMALL, LARGE = (2, 100), (5, 300)
@@ -200,10 +203,25 @@ def starting_estimate(start, true, obj):
 
 
 def make_calibrator(sim, row, seed):
-    """The one place that picks the calibration method. To use Part A's trained
-    editor, return another function `(estimate, pushes) -> estimate` here."""
+    """The one place that picks the calibration method: CMA-ES's plain or
+    prior-weighted fit (with C8's fix if the row asks), or Part A's trained
+    editor when the row names one."""
+    if row.editor:
+        from payoff.editor import EditorCalibrator
+        return EditorCalibrator(sim, _load_editor(row.editor))
     return {"fit": CmaCalibrator, "map": MapCalibrator}[row.method](sim, row.worlds, seed,
                                                                     polish=row.polish)
+
+
+_EDITORS = {}
+
+
+def _load_editor(path):
+    """Once per process."""
+    if path not in _EDITORS:
+        from editor.model import load_editor
+        _EDITORS[path] = load_editor(path)
+    return _EDITORS[path]
 
 
 def planner_config(size, base=PlannerConfig()):

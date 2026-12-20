@@ -515,6 +515,70 @@ How well the simulator then predicts new pushes (median cm, everyday guesses). "
 2. Collide each object with its scanned shape in `scenes/builder.py` instead of its outline box. No editor can recover what the outline box loses in prediction.
 3. Try telling the editor the nominal shape, & test taller objects & other L orientations.
 
+## Part A's editor in C6's pushing world (2026-12-20)
+
+**Retrained in C6's own pushing world, the editor beats CMA-ES with 2 test pushes & matches it with 5, while simulating 6 worlds instead of 104 or 304.** Starting from C6's defaults, open-loop: 2 pushes 7.8 cm against 10.8 cm (paired difference 3.1 cm [1.9, 4.1]); 5 pushes 6.3 cm against 6.7 cm (0.4 cm [-0.6, 1.2], no difference shown). More pushes still matter: CMA-ES with 5 pushes beats the editor with 2 by 1.1 cm [0.2, 2.0].
+
+### Why retrain
+
+The editor trained in `envs/push_box.py` fails in C6's world (`payoff/env.py`): on the same objects & pushes its first mass estimate is 62% off, against 4% in its own scene. Most of the difference is the pusher: C6's weighs 0.1 kg with damping 1, the editor's 0.5 kg with damping 5, so the editor's pushes (which start 11 cm away) hit much harder. The rest is the friction cone (elliptic in C6). C6's objects are also outside its training: up to 27 cm long, 0.8 to 10 cm high, 8 g to 1.1 kg.
+
+### Setup
+
+`payoff/editor.py`, using C6's simulator, test pushes (`plan_pushes`, sized to the first guess) & camera (2 mm & 1 degree, & the box is unseen once it leaves 1 m):
+
+- **Training objects:** 5 to 28 cm long, sides as thin as 8 mm, density 50 to 4,000 kg/m^3 (3 g to 10 kg), friction 0.1 to 1.2, center of mass within 30% of each side. The size is an input; the center of mass is learned as a share of each side.
+- **First guess:** C6's defaults for a fifth of the objects, otherwise Part B's measured kind of error; a third of the pairs instead get a close guess, for self-correction.
+- **Editor:** 300k pairs of 5 pushes, 30 epochs, training noise; each example keeps its first 1 to 5 pushes, so one editor serves both C6 budgets. One seed.
+- **Calibrating:** 5 rounds of self-correction, keeping the round whose simulation best fits the recording (C6's own `path_loss`). That is 6 simulated worlds.
+
+```
+uv run python -m eval.run_c6_editor   # ~45 min: generating 7 min & training 27 min on the RTX 5060 Ti, then scoring
+```
+
+### Simulated objects
+
+1,000 held-out objects from the training distribution, CMA-ES (C6's `CmaCalibrator`) on the first 200. Mass median / mass, worst tenth above / friction median, in %:
+
+| method | 2 test pushes | 5 test pushes |
+|---|---|---|
+| first guess | 40.3 / 902 / 27.7 | same |
+| CMA-ES, 100 worlds | 28.4 / 138 / 16.9 | 31.7 / 140 / 17.8 |
+| CMA-ES, 300 worlds | 17.9 / 79 / 9.5 | 14.3 / 73 / 8.5 |
+| **editor, 6 worlds** (same 200 objects) | **7.2 / 36 / 6.4** | **5.9 / 30 / 3.7** |
+
+### C6
+
+C6's 18 weighed YCB objects, 30 draws each, its seeds, planner & scores, starting from its defaults. Part B's rows are left out: its estimate files are not in the repo.
+
+| planned with | open-loop mean, cm | median | within 2 cm | closed-loop mean, cm | within 2 cm | mass error, median | worst tenth above | worlds |
+|---|---|---|---|---|---|---|---|---|
+| truth | 1.1 [0.9, 1.2] | 0.9 | 89% | 0.5 [0.4, 0.6] | 97% | 0% | 0% | 0 |
+| defaults | 43.8 [32.0, 57.0] | 29.1 | 1% | 44.4 [29.8, 61.0] | 7% | 100% | 4014% | 0 |
+| defaults + 2 pushes, CMA-ES | 10.8 [9.7, 12.2] | 9.3 | 11% | 4.2 [3.3, 5.4] | 47% | 31% | 150% | 104 |
+| defaults + 2 pushes, **editor** | **7.8 [6.4, 9.8]** | **4.5** | **28%** | **2.5 [1.5, 4.0]** | **73%** | **4%** | **26%** | 6 |
+| defaults + 5 pushes, CMA-ES | 6.7 [5.3, 8.4] | 3.1 | 34% | 2.1 [1.3, 3.2] | 79% | 9% | 64% | 304 |
+| defaults + 5 pushes, **editor** | **6.3 [4.7, 8.6]** | **2.7** | **37%** | 2.1 [1.0, 3.7] | **84%** | **2%** | **22%** | 6 |
+
+Paired differences, 95% intervals over the 18 objects: 2 pushes, CMA-ES minus editor 3.1 cm [1.9, 4.1] open-loop & 1.7 [0.7, 2.7] closed-loop; 5 pushes 0.4 [-0.6, 1.2] & 0.1 [-0.7, 0.6]. Per object & every row: `data/c6_editor.txt` (not committed; rerun to get it).
+
+- **The editor is far more accurate on the numbers,** & needs 17 to 50 times fewer simulations.
+- **With 5 pushes that accuracy no longer shows in the task.** Mass 2% against 9% off, yet the same landing error. What is left (5.2 cm open-loop above the truth) is not the mass: the open-loop planner is sensitive to friction & the center of mass, & to its own randomness.
+- **Not every object gains.** The bleach cleanser (1.1 kg, 25 cm) lands worse with the editor: 22.3 cm against 16.8 with 5 pushes.
+- **The CMA-ES rows repeat C6 within noise:** 2 pushes 10.8 cm (published 10.8), 5 pushes 6.7 cm (published 6.3 [5.2, 7.6]), defaults 43.8 (43.7). C6 ran on an M1 Pro, this on Windows.
+
+### Limits
+
+- Still sim to sim, & easy: the simulator that plays reality is the one calibrated, so nothing is wrong but the four numbers & the camera. Only mass & size are real measurements.
+- One seed. The editor's training objects cover C6's objects, but were not drawn from them.
+- No Part B rows: they need C6's Part B estimate files.
+
+### What this suggests next
+
+1. Rerun with Part B's rows once its estimate files are available (`payoff/real_objects.py --replay` with the search cache).
+2. Make reality differ from the simulator (pusher, contact model), where a learned editor & a fit can behave differently.
+3. Use the editor's speed: with 6 worlds per calibration it can re-calibrate after every push.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
