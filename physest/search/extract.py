@@ -40,7 +40,7 @@ Several item weights on one page. A page may list more than one weight for
 without its battery. The model is asked for ALL of them, each with the page's
 own words for which variant it is, & `choose_item_weight` below then picks
 one by a fixed rule (never the model's preference), keeps every option in
-`ProductSpecs.other`, & records how far apart they are when it cannot tell
+`ProductSpecs.item_weight_options`, & records how far apart they are when it cannot tell
 which applies, so the estimate builder can widen its uncertainty to match.
 
 The model call is one injected function, `complete(prompt, schema) -> dict`.
@@ -49,6 +49,7 @@ layer's single API path (llm.py), so every call is saved in the on-disk cache
 (cache.py) & costed in the usage ledger (ledger.py).
 """
 
+import dataclasses
 import json
 import re
 import warnings
@@ -108,10 +109,6 @@ VARIANT_SAME_TOL = 0.02
 # (sizes of one product, with & without a battery) that "somewhere in this
 # range" is a useful statement. 2x is a first guess.
 VARIANT_MAX_RATIO = 2.0
-# Keys under which the options & their spread are kept in ProductSpecs.other.
-# The estimate builder (to_estimate.py) reads SPREAD_KEY.
-OPTION_KEY = "item_weight_option_{}"   # 1, 2, ...: every distinct item weight found
-SPREAD_KEY = "item_weight_spread"      # half the range of the options, in kg
 # Words in a variant label that carry no identity.
 _STOPWORDS = {"a", "an", "and", "the", "of", "for", "with", "without", "in", "to",
               "approx", "approximately", "weight", "model", "version", "size"}
@@ -363,6 +360,17 @@ def _tokens(text):
     return [t for t in re.findall(r"[a-z0-9]+", (text or "").lower()) if t not in _STOPWORDS]
 
 
+def _distinct_weights(options):
+    """The options with repeats removed: weights within VARIANT_SAME_TOL of an
+    earlier one are the same weight printed twice."""
+    distinct = []
+    for opt in options:
+        if not any(abs(opt.value - d.value) <= VARIANT_SAME_TOL * max(opt.value, d.value)
+                   for d in distinct):
+            distinct.append(opt)
+    return distinct
+
+
 def choose_item_weight(options, hints=()):
     """Pick ONE item weight from the verified ones a page lists.
 
@@ -395,11 +403,7 @@ def choose_item_weight(options, hints=()):
          their range as the spread (so every option is within one spread of
          the value). If they are further apart, use none.
     """
-    distinct = []
-    for opt in options:
-        if not any(abs(opt.value - d.value) <= VARIANT_SAME_TOL * max(opt.value, d.value)
-                   for d in distinct):
-            distinct.append(opt)
+    distinct = _distinct_weights(options)
     if not distinct:
         return None, 0.0, ""
     if len(distinct) == 1:
@@ -497,24 +501,15 @@ def specs_from_answer(answer, candidate, hints=()):
 
     other = {}
     item, spread, rule = choose_item_weight(options, tuple(hints) + (candidate.title,))
+    kept_options = ()
     if rule:
         # More than one distinct weight: keep them all, visibly.
-        distinct = []
-        for opt in options:
-            if not any(abs(opt.value - d.value) <= VARIANT_SAME_TOL * max(opt.value, d.value)
-                       for d in distinct):
-                distinct.append(opt)
-        for n, opt in enumerate(distinct, 1):
-            other[OPTION_KEY.format(n)] = SpecValue(
-                opt.value, "kg", opt.quote, f"variant: {opt.note or '(no label)'}")
+        kept_options = tuple(_distinct_weights(options))
         if item is None:
             dropped.append(f"item_weights: {rule}")
     if item is not None:
         notes = [n for n in (_weight_note(item.quote), rule) if n]
         item = SpecValue(item.value, "kg", item.quote, "; ".join(notes))
-        if spread > 0:
-            other[SPREAD_KEY] = SpecValue(spread, "kg", item.quote,
-                                          "half the range of the item weights the page lists")
 
     # Dimensions: all three sides must pass, or there is no usable size.
     dims = None
@@ -552,7 +547,8 @@ def specs_from_answer(answer, candidate, hints=()):
         url=candidate.url, item_weight=item, shipping_weight=shipping, dimensions_m=dims,
         materials=tuple(materials),
         capacity=SpecValue(cap_m3, "m^3", cap_quote) if cap_m3 else None,
-        other=other,
+        other=other, item_weight_options=kept_options,
+        item_weight_spread=spread if (item is not None and spread > 0) else None,
     )
     return specs, dropped
 
@@ -689,9 +685,7 @@ def cross_check(specs, regex_specs):
         note = "regex cross-check agrees"
     else:
         note = f"regex cross-check DISAGREES: it read {b.value:.4g} kg from '{b.quote}'"
-    return ProductSpecs(url=specs.url, item_weight=_with_note(a, note),
-                        shipping_weight=specs.shipping_weight, dimensions_m=specs.dimensions_m,
-                        materials=specs.materials, capacity=specs.capacity, other=specs.other)
+    return dataclasses.replace(specs, item_weight=_with_note(a, note))
 
 
 def extract_specs(candidate: Candidate, complete=None, hints=(), cache=None,

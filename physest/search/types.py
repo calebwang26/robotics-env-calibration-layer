@@ -85,3 +85,12 @@ class ProductSpecs:
     materials: tuple[str, ...] = ()
     capacity: SpecValue | None = None  # e.g. volume of a bottle
     other: dict[str, SpecValue] = field(default_factory=dict)
+    # A page may list several weights for "the product" (sizes, or with &
+    # without a battery). Every distinct one is kept here, in kg, with its
+    # quote; each one's `note` is the page's own label for that variant.
+    # Empty when the page lists one weight or none. `item_weight` above is the
+    # one chosen from them (see extract.choose_item_weight).
+    item_weight_options: tuple[SpecValue, ...] = ()
+    # When the options could not be told apart, `item_weight` is their
+    # midpoint & this is half their range in kg; otherwise None.
+    item_weight_spread: float | None = None

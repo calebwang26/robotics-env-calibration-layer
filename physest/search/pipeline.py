@@ -9,7 +9,12 @@ This file joins the steps that were built separately (tracker item B13):
            get its text  search's copy, or our own HTTP fetch (fetch.py)
            extract       weight, size, materials, quoted  (extract.py,  B5)
            check_match   exact / near / none              (match.py,    B4)
-      -> pick the best candidate
+      -> photo check   look at the photo again next to the best pages; an
+                       "exact" must survive it                (verify.py)
+      -> second reading (only if nothing is exact): re-read the photo in the
+                       light of the pages found, & search once more if that
+                       corrected the name or no page gave a weight (verify.py)
+      -> pick the best candidate, the maker's own page first
       -> to_estimate   mass +- std                        (to_estimate.py, B6)
       -> fill in what search can't give: friction from the material table,
          a placeholder for center of mass
@@ -50,15 +55,17 @@ from physest import materials
 from physest.search import ledger
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
-from physest.search.extract import (OPTION_KEY, SPREAD_KEY, UNLABELLED_NOTE,
-                                    ExtractError, extract_specs_detailed)
+from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
 from physest.search.fetch import FetchError, fetch_page
-from physest.search.match import brand_found, category_found, check_match, model_text_found
+from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
+                                  model_text_found)
 from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES,
                                    DEFAULT_MAX_QUERIES, is_blocked, search)
 from physest.search.to_estimate import mass_from_match
 from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
                                   ObjectQuery, ProductSpecs)
+from physest.search.verify import (PhotoCheck, Revision, VerifyError, check_photo,
+                                   revise_description)
 
 # ---- settings -------------------------------------------------------------------
 # How many candidate pages are read (fetched if needed, then one extraction
@@ -67,6 +74,23 @@ from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
 # irrelevant. Candidates are ordered most-promising first (see
 # `reading_order`), so the cut drops the least likely ones.
 DEFAULT_MAX_CANDIDATES = 6
+# A page that cannot be read at all (the site refuses our request & search
+# did not fetch it) costs nothing, so it does not use up one of those slots:
+# the next candidate is tried instead. This caps the tries, as a multiple of
+# the number of pages wanted, so a run of dead links ends.
+MAX_TRIES_PER_SLOT = 3
+
+# How many candidates get a photo check (one small model call each, with the
+# photo). They are checked best first: if a check lowers the best page's
+# verdict the next best is checked, until the best page has been checked or
+# this many calls are used. A second reading gets the same number again.
+DEFAULT_PHOTO_CHECKS = 3
+# After a second reading, how many NEW pages from its one extra search are read.
+REVISED_MAX_CANDIDATES = 3
+# When the pages read name the product but none of them lists a weight, one
+# more search is run with these words added to the product's name: spec
+# sheets & comparison pages answer to them, shop listings often don't.
+WEIGHT_QUERY_SUFFIX = "weight specifications"
 
 # Search's page text is capped at about 5,000 tokens (search.MAX_CONTENT_TOKENS),
 # which is roughly 15,000 to 20,000 characters. Text at least this long has
@@ -88,8 +112,11 @@ DENSITY_OVER_FACTOR = 1.2
 # objects such as mugs & bottles sit at roughly 5 to 30%.
 MIN_FILL_FRACTION = 0.01
 
-# Two "exact" pages whose masses differ by more than this fraction are
-# flagged: one of them is wrong, or they are different variants.
+# Two "exact" pages whose masses differ by more than this fraction disagree:
+# one of them is wrong, or they are different variants. The chosen page's
+# value is kept (the maker's own page is preferred when choosing), the
+# disagreement goes into the mass's note & a flag, & the std is widened so
+# the other value lies within one std.
 EXACT_DISAGREE_TOL = 0.10
 
 # ---- center of mass: PLACEHOLDER ----------------------------------------------------
@@ -123,6 +150,9 @@ class CandidateTrace:
     dropped: tuple = ()        # values the model gave that failed a check
     verdict: MatchVerdict | None = None
     mass: ParamEstimate | None = None  # the mass this page alone would give
+    maker: bool = False        # the page is on the brand's own website
+    photo_check: PhotoCheck | None = None  # None: this page was not checked
+    round: int = 1             # 1: first search; 2: found after the second reading
 
 
 @dataclass
@@ -133,6 +163,12 @@ class PipelineTrace:
     blocked_domains: tuple = ()
     description: ObjectDescription | None = None
     candidates_found: int = 0          # how many search returned
+    # (url, title) of EVERY result search returned, read or not: to see later
+    # whether the right page was found at all.
+    candidates_all: list = field(default_factory=list)
+    revision: Revision | None = None   # the second reading, if one was made
+    revised_description: ObjectDescription | None = None  # set if it changed anything
+    extra_query: str = ""              # the one extra search that was run, if any
     candidates: list = field(default_factory=list)  # CandidateTrace, in reading order
     chosen: int | None = None          # index into `candidates`
     chosen_why: str = ""
@@ -185,7 +221,8 @@ def page_text_for(candidate, fetch, blocked_domains=()):
 def reading_order(candidates, description):
     """Candidates sorted most-promising first, so a cap drops the weakest.
 
-    First the pages search itself chose to open (the model picked them as the
+    First pages on the brand's own website (the authority on its product),
+    then the pages search itself chose to open (the model picked them as the
     likeliest product pages), then by how many of the object's model number,
     brand & category appear in the title, snippet & URL. The snippet is used
     here, & only here: as a hint about which pages are worth reading.
@@ -197,7 +234,8 @@ def reading_order(candidates, description):
             brand_found(description.brand, text),
             category_found(description.category, text)))
     indexed = list(enumerate(candidates))
-    indexed.sort(key=lambda ic: (not ic[1].page_text, -hits(ic[1]), ic[0]))
+    indexed.sort(key=lambda ic: (not is_maker_page(description.brand, ic[1].url),
+                                 not ic[1].page_text, -hits(ic[1]), ic[0]))
     return [c for _, c in indexed]
 
 
@@ -209,20 +247,22 @@ def choose_candidate(traces):
       1. a page that yields a mass at all beats one that doesn't;
       2. better match level (exact > near > none);
       3. an item weight beats a shipping weight;
-      4. a single item weight beats a midpoint of several;
-      5. a weight the page labels as the item's ("Item Weight", "Net Weight")
+      4. the brand's own website beats a reseller: when they disagree the
+         maker is the authority on its own product;
+      5. a single item weight beats a midpoint of several;
+      6. a weight the page labels as the item's ("Item Weight", "Net Weight")
          beats a bare "Weight", which may include packaging;
-      6. higher match score, then smaller dimension error, then search order.
+      7. higher match score, then smaller dimension error, then search order.
     """
     def key(i):
         t = traces[i]
         specs, verdict = t.specs, t.verdict
         weight_rank = 2 if specs.item_weight else 1 if specs.shipping_weight else 0
-        unambiguous = SPREAD_KEY not in specs.other
+        unambiguous = specs.item_weight_spread is None
         labelled = bool(specs.item_weight) and UNLABELLED_NOTE not in specs.item_weight.note
         dim_err = verdict.dimension_error if verdict.dimension_error is not None else 1e9
-        return (t.mass is not None, _LEVEL_RANK[verdict.level], weight_rank, unambiguous,
-                labelled, verdict.score, -dim_err, -i)
+        return (t.mass is not None, _LEVEL_RANK[verdict.level], weight_rank, t.maker,
+                unambiguous, labelled, verdict.score, -dim_err, -i)
 
     read = [i for i, t in enumerate(traces) if t.verdict is not None]
     if not read:
@@ -236,6 +276,8 @@ def choose_candidate(traces):
         return best, (f"best match is '{t.verdict.level}' but no matching page lists a "
                       "weight, so search gives no mass")
     kind = "an item weight" if t.specs.item_weight else "only a shipping weight"
+    if t.maker:
+        kind += ", on the maker's own site"
     others = sum(1 for i in read if i != best and traces[i].mass is not None)
     return best, (f"best verdict '{t.verdict.level}' (score {t.verdict.score:.2f}) among "
                   f"{len(read)} pages read, with {kind}; {others} other page(s) also gave a mass")
@@ -337,7 +379,8 @@ def _hints(description):
 
 
 def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None,
-                 fetch=None, complete=None, against=None, model=DEFAULT_MODEL,
+                 fetch=None, complete=None, check=None, revise=None, against=None,
+                 photo_checks=DEFAULT_PHOTO_CHECKS, second_reading=True, model=DEFAULT_MODEL,
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
                  max_candidates=DEFAULT_MAX_CANDIDATES):
     """Run one object through the whole search layer.
@@ -350,9 +393,20 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      default is fetch.fetch_page through the cache
     complete         a fake extraction call for tests; None means the cached
                      Claude call
+    check            a fake photo check for tests, `check(query, description,
+                     title, url, specs) -> PhotoCheck`; None means the cached
+                     Claude call (verify.check_photo)
+    revise           a fake second reading for tests, `revise(query,
+                     description, pages) -> Revision`; None means the cached
+                     Claude call (verify.revise_description)
+    photo_checks     how many candidates get a photo check per round; 0 turns
+                     the check off
+    second_reading   whether to re-read the photo & search once more when no
+                     page is an exact match
     against          the surface the object rests on, if known ("oak"), for
                      the friction lookup; None means unknown
-    max_candidates   how many candidate pages are read
+    max_candidates   how many candidate pages are read (pages that cannot be
+                     fetched at all are skipped & do not count)
 
     Returns (estimate, trace). The estimate always validates against the
     shared format. It has "mass" only if search found a matching page with a
@@ -386,7 +440,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         params.update(placeholder_center_of_mass(query.dimensions_m))
         trace.notes.append("center of mass is a placeholder default (no estimator yet)")
         trace.cost = ledger.total(cache.root, since=spent_before)
-        label = _label(trace.description) if trace.description else ""
+        described = trace.revised_description or trace.description
+        label = _label(described) if described else ""
         return ObjectEstimate(id=query.id, label=label, dimensions_m=query.dimensions_m,
                               params=params), trace
 
@@ -399,59 +454,163 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         return finish()
     trace.description = description
 
+    if check is None:
+        def check(q, d, title, url, specs):
+            return check_photo(q, d, title, url, specs, model=model, cache=cache, client=client)
+    if revise is None:
+        def revise(q, d, pages):
+            return revise_description(q, d, pages, model=model, cache=cache, client=client)
+
+    pages = {}  # id(CandidateTrace) -> the page (title & text) it was built from
+
+    def read(candidates, described, round_no, wanted):
+        """Fetch, extract & match candidates, best first, until `wanted` pages
+        have been read (unreadable ones don't count); append their traces."""
+        hints = _hints(described)
+        done = 0
+        for candidate in candidates[:wanted * MAX_TRIES_PER_SLOT]:
+            if done >= wanted:
+                break
+            t = CandidateTrace(url=candidate.url, title=candidate.title, query=candidate.query,
+                               round=round_no, maker=is_maker_page(described.brand, candidate.url))
+            trace.candidates.append(t)
+            title, text, t.text_source, t.text_note = page_text_for(candidate, fetch,
+                                                                    blocked_domains)
+            t.text_chars = len(text)
+            if not text.strip():
+                t.skipped = f"no page text ({t.text_note})"
+                continue
+            # The page as the later steps see it: real title & text, NO snippet.
+            page = Candidate(url=candidate.url, title=title, snippet="", page_text=text,
+                             query=candidate.query, retrieved_at=candidate.retrieved_at)
+            try:
+                t.specs, dropped = extract_specs_detailed(
+                    page, complete=complete, hints=hints, cache=cache, client=client, model=model)
+            except ExtractError as e:
+                t.skipped = f"extraction failed: {e}"
+                continue
+            t.dropped = tuple(dropped)
+            pages[id(t)] = page
+            judge(t, described)
+            done += 1
+
+    def judge(t, described):
+        """(Re)compute one page's verdict & mass from everything known about it."""
+        relation = t.photo_check.relation if t.photo_check else None
+        t.verdict = check_match(query, described, pages[id(t)], t.specs, photo_check=relation)
+        t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m)
+        t.maker = is_maker_page(described.brand, t.url)
+
+    def photo_check_best(described, budget):
+        """Check the best page against the photo; if that lowers it, check the
+        new best; stop when the best page has been checked or the budget is
+        used. Only a page that would give a mass is worth a call."""
+        while budget > 0:
+            best, _ = choose_candidate(trace.candidates)
+            if best is None:
+                return
+            t = trace.candidates[best]
+            if t.photo_check is not None or t.mass is None:
+                return
+            budget -= 1
+            try:
+                t.photo_check = check(query, described, pages[id(t)].title, t.url, t.specs)
+            except VerifyError as e:
+                # No answer is treated as "unclear": an unverified page must
+                # not stay "exact".
+                trace.errors.append(f"photo check failed for {t.url}: {e}")
+                t.photo_check = PhotoCheck("unclear", f"check failed: {e}")
+            judge(t, described)
+
     # 2. Search.
     candidates = search(description, blocked_domains=blocked_domains, max_queries=max_queries,
                         fetch_pages=fetch_pages, model=model, cache=cache, client=client,
                         errors=trace.errors)
     trace.candidates_found = len(candidates)
+    trace.candidates_all = [(c.url, c.title) for c in candidates]
 
-    # 3. Read, extract & match each candidate.
-    hints = _hints(description)
-    for candidate in reading_order(candidates, description)[:max_candidates]:
-        t = CandidateTrace(url=candidate.url, title=candidate.title, query=candidate.query)
-        trace.candidates.append(t)
-        title, text, t.text_source, t.text_note = page_text_for(candidate, fetch, blocked_domains)
-        t.text_chars = len(text)
-        if not text.strip():
-            t.skipped = f"no page text ({t.text_note})"
-            continue
-        # The page as the later steps see it: real title & text, NO snippet.
-        page = Candidate(url=candidate.url, title=title, snippet="", page_text=text,
-                         query=candidate.query, retrieved_at=candidate.retrieved_at)
+    # 3. Read, extract & match the most promising candidates, then look at
+    # the photo again next to the best of them.
+    read(reading_order(candidates, description), description, 1, max_candidates)
+    photo_check_best(description, photo_checks)
+
+    # 4. Second reading: nothing is an exact match, so the first reading of
+    # the photo may have been wrong. Show the model the pages & ask again.
+    best, _ = choose_candidate(trace.candidates)
+    best_level = trace.candidates[best].verdict.level if best is not None else "none"
+    if second_reading and best_level != "exact":
+        read_so_far = [(pages[id(t)].title, t.url, t.specs,
+                        t.photo_check.relation if t.photo_check else None)
+                       for t in trace.candidates if id(t) in pages]
         try:
-            t.specs, dropped = extract_specs_detailed(page, complete=complete, hints=hints,
-                                                      cache=cache, client=client, model=model)
-        except ExtractError as e:
-            t.skipped = f"extraction failed: {e}"
-            continue
-        t.dropped = tuple(dropped)
-        t.verdict = check_match(query, description, page, t.specs)
-        t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m)
+            trace.revision = revise(query, description, read_so_far)
+        except VerifyError as e:
+            trace.errors.append(f"second reading failed: {e}")
+        # One more search, at most: for the corrected name if the second
+        # reading changed it; otherwise, if no page read so far gives a mass,
+        # for the product's spec sheet.
+        extra_query = ""
+        no_mass = not any(t.mass is not None for t in trace.candidates)
+        if trace.revision is not None and trace.revision.changed:
+            description = dataclasses.replace(
+                description, brand=trace.revision.brand, model_text=trace.revision.model_text)
+            trace.revised_description = description
+            extra_query = trace.revision.query
+            if no_mass:
+                extra_query += " " + WEIGHT_QUERY_SUFFIX
+        elif no_mass and best_level != "none":
+            extra_query = f"{_label(description)} {WEIGHT_QUERY_SUFFIX}"
+        if extra_query:
+            trace.extra_query = extra_query
+            seen = {url for url, _ in trace.candidates_all}
+            again = dataclasses.replace(description, search_queries=(extra_query,))
+            more = [c for c in search(again, blocked_domains=blocked_domains,
+                                      max_queries=1, fetch_pages=fetch_pages, model=model,
+                                      cache=cache, client=client, errors=trace.errors)
+                    if c.url not in seen]
+            trace.candidates_found += len(more)
+            trace.candidates_all += [(c.url, c.title) for c in more]
+            # Pages already read are judged again under the corrected name.
+            for t in trace.candidates:
+                if id(t) in pages:
+                    judge(t, description)
+            read(reading_order(more, description), description, 2, REVISED_MAX_CANDIDATES)
+            photo_check_best(description, photo_checks)
 
-    # 4. Choose.
+    # 5. Choose.
     trace.chosen, trace.chosen_why = choose_candidate(trace.candidates)
     if trace.chosen is None:
         return finish(material_names=description.materials)
     chosen = trace.candidates[trace.chosen]
+    mass = chosen.mass
 
-    # Two "exact" pages that disagree on mass: say so.
-    if chosen.mass is not None and chosen.verdict.level == "exact":
-        for t in trace.candidates:
-            if (t is not chosen and t.mass is not None and t.verdict.level == "exact"
-                    and abs(t.mass.mean - chosen.mass.mean)
-                    > EXACT_DISAGREE_TOL * chosen.mass.mean):
-                trace.flags.append(
-                    f"another exact match disagrees: {t.url} gives {t.mass.mean:.3g} kg, "
-                    f"the chosen page {chosen.mass.mean:.3g} kg")
+    # Other "exact" pages that disagree on mass: keep the chosen value, say
+    # so, & widen the std until the furthest of them is within one std.
+    if mass is not None and chosen.verdict.level == "exact":
+        rivals = [t for t in trace.candidates
+                  if t is not chosen and t.mass is not None and t.verdict.level == "exact"
+                  and abs(t.mass.mean - mass.mean) > EXACT_DISAGREE_TOL * mass.mean]
+        if rivals:
+            who = "the maker's page" if chosen.maker else "the chosen page"
+            listed = "; ".join(f"{t.url} gives {t.mass.mean:.3g} kg" for t in rivals)
+            text = (f"another exact match disagrees with {who} ({mass.mean:.3g} kg): {listed}; "
+                    "std widened to cover it")
+            trace.flags.append(text)
+            gap = max(abs(t.mass.mean - mass.mean) for t in rivals)
+            mass = dataclasses.replace(mass, std=max(mass.std, gap),
+                                       note="; ".join(n for n in (mass.note, text) if n))
 
-    # 5. Materials. An exact page describes this very product, so its materials
-    # come first; for a near match the photo's own materials are the better guide.
+    # 6. Materials. The first name is the describer's contact material: the
+    # surface that touches the table, which is what friction is about. After
+    # it, an exact page describes this very product, so its materials come
+    # before the photo's other materials; for a near match the other way round.
+    contact, others = description.materials[:1], description.materials[1:]
     page_materials = chosen.specs.materials if chosen.verdict.level != "none" else ()
     if chosen.verdict.level == "exact":
-        names = (*page_materials, *description.materials)
+        names = (*contact, *page_materials, *others)
     else:
-        names = (*description.materials, *page_materials)
-    return finish(mass=chosen.mass, material_names=names)
+        names = (*contact, *others, *page_materials)
+    return finish(mass=mass, material_names=names)
 
 
 # ---- printing & saving -------------------------------------------------------------------------
@@ -483,7 +642,8 @@ def format_trace(estimate, trace):
                f"read {len(trace.candidates)} ==")
     for i, t in enumerate(trace.candidates):
         mark = "  <== CHOSEN" if i == trace.chosen else ""
-        out.append(f"\n[{i + 1}] {t.title or '(no title)'}{mark}\n    {t.url}")
+        tags = (" (maker's site)" if t.maker else "") + (" (round 2)" if t.round == 2 else "")
+        out.append(f"\n[{i + 1}] {t.title or '(no title)'}{tags}{mark}\n    {t.url}")
         out.append(f"    text: {t.text_source}, {t.text_chars:,} characters"
                    + (f" ({t.text_note})" if t.text_note else ""))
         if t.skipped:
@@ -495,11 +655,9 @@ def format_trace(estimate, trace):
                 out.append(f"    {label}: {value.value:.4g} kg  from {value.quote!r}")
                 if value.note:
                     out.append(f"                 note: {value.note}")
-        n = 1
-        while OPTION_KEY.format(n) in s.other:
-            opt = s.other[OPTION_KEY.format(n)]
-            out.append(f"      option {n}: {opt.value:.4g} kg ({opt.note}) from {opt.quote!r}")
-            n += 1
+        for n, opt in enumerate(s.item_weight_options, 1):
+            out.append(f"      option {n}: {opt.value:.4g} kg (variant: {opt.note or 'no label'}) "
+                       f"from {opt.quote!r}")
         if s.item_weight is None and s.shipping_weight is None:
             out.append("    no weight found on this page")
         if s.dimensions_m:
@@ -509,12 +667,25 @@ def format_trace(estimate, trace):
             out.append("    materials:   " + ", ".join(s.materials))
         for dropped in t.dropped:
             out.append(f"    dropped: {dropped}")
+        if t.photo_check is not None:
+            out.append(f"    photo check: {t.photo_check.relation}: {t.photo_check.evidence}")
         out.append(f"    verdict: {t.verdict.level} (score {t.verdict.score:.2f})")
         for reason in t.verdict.reasons:
             out.append(f"      - {reason}")
         if t.mass is not None:
             out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg")
 
+    if trace.revision is not None:
+        r = trace.revision
+        out.append("\n== Second reading of the photo ==")
+        if r.changed:
+            out.append(f"corrected to: {r.brand or ''} {r.model_text or ''}".rstrip())
+            out.append(f"new query:    {r.query}")
+        else:
+            out.append("nothing better than the first reading")
+        out.append(f"reason:       {r.reason}")
+    if trace.extra_query:
+        out.append(f"extra search: {trace.extra_query}")
     out.append("\n== 3. Choice ==")
     out.append(trace.chosen_why)
     out.append("\n== 4. Estimate ==")
@@ -567,6 +738,10 @@ def main(argv=None):
                     help="pages search itself opens per query")
     ap.add_argument("--max-candidates", type=int, default=DEFAULT_MAX_CANDIDATES,
                     help="candidate pages to read; each is one extraction call")
+    ap.add_argument("--photo-checks", type=int, default=DEFAULT_PHOTO_CHECKS,
+                    help="candidates compared with the photo per round (0 = off)")
+    ap.add_argument("--no-second-reading", action="store_true",
+                    help="don't re-read the photo & search again when nothing is exact")
     ap.add_argument("--cache-dir", default=DEFAULT_CACHE_DIR)
     ap.add_argument("--no-cache", action="store_true",
                     help="ignore saved results & call the API again (costs money)")
@@ -585,6 +760,7 @@ def main(argv=None):
         estimate, trace = run_pipeline(
             query, blocked_domains=blocked, cache=cache, against=a.against, model=a.model,
             max_queries=a.max_queries, fetch_pages=a.fetch_pages,
+            photo_checks=a.photo_checks, second_reading=not a.no_second_reading,
             max_candidates=a.max_candidates)
     except CacheMiss as e:
         raise SystemExit(str(e))

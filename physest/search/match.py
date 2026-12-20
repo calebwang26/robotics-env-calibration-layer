@@ -23,6 +23,7 @@ are first guesses, to be tuned once there is a labelled set of matches.
 """
 
 import re
+from urllib.parse import urlparse
 
 from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
                                   ObjectQuery, ProductSpecs)
@@ -56,6 +57,21 @@ DIM_ABS_SLACK_M = 0.003
 # contains a digit ("KSM150", "TG-6"). Shorter or all-letter text ("PRO",
 # "MAX") is on thousands of unrelated pages, so finding it proves nothing.
 MODEL_TEXT_MIN_CHARS = 4
+# A product NAME without a digit ("Huntsman", "Butterfly XT") is weaker than a
+# model number: such words turn up in body text of unrelated pages. It counts
+# only when the whole name appears, word for word, in the page TITLE, & only
+# if what is left after removing the brand has at least this many letters
+# (so a bare brand, or "Pro", is not a name).
+PRODUCT_NAME_MIN_LETTERS = 4
+
+# The photo check (verify.py): a model looks at our photo(s) next to one
+# candidate's title, variant & stated size, & answers with one of these.
+#   same       visible evidence says it is this model & variant
+#   sibling    same product line, but another size, revision or variant
+#   different  not the same product at all
+#   unclear    the photo cannot tell this model from its siblings
+# The model only answers; `check_match` below decides what the answer does.
+PHOTO_CHECKS = ("same", "sibling", "different", "unclear")
 
 # Image-similarity hook (0 to 1, higher = more alike). PLACEHOLDER values: no
 # image model has been chosen, & these numbers mean nothing until one is, at
@@ -119,6 +135,39 @@ def model_text_found(model_text, text):
     return model in _squash(text)
 
 
+def product_name_found(model_text, brand, title):
+    """True if the object's product name is, word for word, in the page title.
+
+    For names with no digit, which `model_text_found` refuses. The brand's
+    own words are removed first ("Victorinox Huntsman" -> "huntsman"), & the
+    rest must have at least PRODUCT_NAME_MIN_LETTERS letters. Returns None,
+    never False, when it does not apply or is not found: a missing name is
+    not evidence against a page (shops retitle products freely).
+    """
+    brand_words = set(_words(brand))
+    name = [w for w in _words(model_text) if w not in brand_words]
+    if not name or any(c.isdigit() for w in name for c in w):
+        return None
+    if sum(len(w) for w in name) < PRODUCT_NAME_MIN_LETTERS:
+        return None
+    return True if f" {' '.join(name)} " in f" {' '.join(_words(title))} " else None
+
+
+def is_maker_page(brand, url):
+    """True if the page is on the brand's own website.
+
+    The test is simple on purpose: the brand, without spaces or punctuation,
+    appears in the site's host name ("Klean Kanteen" in www.kleankanteen.com,
+    "Stanley" in eu.stanley1913.com). A reseller whose address happens to
+    contain the brand would pass too; none has been seen so far.
+    """
+    wanted = _squash(brand)
+    if len(wanted) < 3:
+        return False
+    host = (urlparse(url).hostname or "").lower()
+    return wanted in _squash(host.rsplit(".", 1)[0])
+
+
 def brand_found(brand, text):
     """True / False if the brand is / isn't named on the page; None if the
     describer saw no brand. All of the brand's words must appear, in order."""
@@ -153,7 +202,8 @@ def category_found(category, text):
 
 # ---- the verdict ------------------------------------------------------------------
 def check_match(query: ObjectQuery, description: ObjectDescription, candidate: Candidate,
-                specs: ProductSpecs, image_similarity: float | None = None) -> MatchVerdict:
+                specs: ProductSpecs, image_similarity: float | None = None,
+                photo_check: str | None = None) -> MatchVerdict:
     """Decide whether a candidate page is our object: exact, near or none.
 
     query             our object: its measured dimensions, if known
@@ -184,6 +234,10 @@ def check_match(query: ObjectQuery, description: ObjectDescription, candidate: C
     at a comparable size. "none" means there is no evidence it is related, or
     the size contradicts it with nothing to explain why.
 
+    `photo_check` is the answer of the photo check (verify.check_photo), one
+    of PHOTO_CHECKS, or None if it was not run. It can only lower the verdict:
+    "sibling" or "unclear" caps an "exact" at "near", "different" gives "none".
+
     Every verdict carries `reasons`: one short line per piece of evidence, then
     the rule that decided the level.
     """
@@ -210,6 +264,9 @@ def check_match(query: ObjectQuery, description: ObjectDescription, candidate: C
     if model is not None:
         reasons.append(f"model text '{description.model_text}' "
                        f"{'found' if model else 'NOT found'} on the page")
+    elif product_name_found(description.model_text, description.brand, candidate.title):
+        model = True
+        reasons.append(f"product name '{description.model_text}' is in the page title")
     if brand is not None:
         reasons.append(f"brand '{description.brand}' "
                        f"{'found' if brand else 'NOT found'} on the page")
@@ -255,6 +312,22 @@ def check_match(query: ObjectQuery, description: ObjectDescription, candidate: C
             level, why = "near", "text matches, but with no size check it cannot be called exact"
         else:
             level, why = "none", "too little evidence: no size check & no model or brand-plus-category match"
+
+    # 5. The photo check can only lower a verdict, never raise it. "exact"
+    # needs it not to contradict: a sibling or an undecided answer leaves a
+    # usable reference for a similar product ("near", with its wider
+    # uncertainty), & "different" leaves nothing.
+    if photo_check is not None:
+        if photo_check not in PHOTO_CHECKS:
+            raise ValueError(f"unknown photo_check {photo_check!r}; allowed: {PHOTO_CHECKS}")
+        reasons.append(f"photo check: {photo_check}")
+        if photo_check == "different" and level != "none":
+            level, why = "none", "the photo check says this is a different product"
+        elif photo_check in ("sibling", "unclear") and level == "exact":
+            level = "near"
+            why = ("size & text agree, but the photo check says this is a sibling variant"
+                   if photo_check == "sibling" else
+                   "size & text agree, but the photo cannot tell this model from its siblings")
     reasons.append(f"verdict {level}: {why}")
 
     score = _SCORE[level]

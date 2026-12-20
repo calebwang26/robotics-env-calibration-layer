@@ -28,7 +28,7 @@ observed. Until then, treat them as "the right order of magnitude".
 import math
 
 from estimates.format import ObjectEstimate, ParamEstimate
-from physest.search.extract import SPREAD_KEY, UNLABELLED_NOTE
+from physest.search.extract import UNLABELLED_NOTE
 from physest.search.types import MatchVerdict, ProductSpecs
 
 # All stds are RELATIVE: a fraction of the estimated mass. An error in a listed
@@ -132,9 +132,9 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
     # recorded half their range. Add that as one more independent error, so
     # every listed weight ends up within one std of the mean. It is scaled
     # like the mean was (a near match's volume ratio applies to it too).
-    spread = specs.other.get(SPREAD_KEY)
-    if specs.item_weight is not None and spread is not None and spread.value > 0:
-        scaled_spread = spread.value * (mean / weight.value)
+    spread = specs.item_weight_spread
+    if specs.item_weight is not None and spread:
+        scaled_spread = spread * (mean / weight.value)
         std = math.hypot(std, scaled_spread)
         notes.append(f"page lists several item weights; midpoint used & std widened by "
                      f"{scaled_spread:.3g} kg to cover them")
