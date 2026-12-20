@@ -44,13 +44,14 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned mass estimator (frozen SigLIP 2 image encoder + small head, trained on 28k ABO listings). ABO-500 test: ALDE 0.297 on the standard split, 0.428 with training look-alikes removed. Also writes friction & center-of-mass fields | done (first version) | coding agent 1 | [#14](https://github.com/calebwang26/robotics-env-calibration-layer/pull/14) |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
-| B9 | Evaluation against answer keys. First part: score the material table's friction on IDPP, NeRF2Physics & SMDRA, & run the search chain on YCB's weighed branded objects | in progress | coding agent 5 | |
+| B9 | Evaluation against answer keys. Part 1 done: the material table does NOT beat its own wide default on 32 measured friction values, & its uncertainty is too narrow. Part 2 (search chain on weighed YCB products) running | in progress | coding agent 5 | [#16](https://github.com/calebwang26/robotics-env-calibration-layer/pull/16) |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
 | B12 | Answer-key datasets verified & loaders built: friction (IDPP 28 pairs, NeRF2Physics 6, SMDRA 8 materials), mass (Physics 101, VisPhysQuant, YCB), center of mass (XDen-1K, derived not measured). See `docs/answer_keys.md` | done | coding agent 5 | [#13](https://github.com/calebwang26/robotics-env-calibration-layer/pull/13) |
 | B13 | Search layer joined end to end (photo to estimate, with friction from the material table). On 12 branded products: a mass for 12 of 12, published weight within 1 std for 9 & within 2 std for 12. Not a held-out score | done | coding agent 4 | [#12](https://github.com/calebwang26/robotics-env-calibration-layer/pull/12) |
-| B14 | Harden the search chain (verify the match against the photo, prefer the maker's page, variant fields) & score it on about 20 new held-out products, 6 with no visible brand | in progress | coding agent 4 | |
+| B14 | Harden the search chain. Part 1 done: photo check before "exact", second reading, maker's page first, variant fields. Part 2 (20 new held-out products, 6 unbranded) running | in progress | coding agent 4 | [#15](https://github.com/calebwang26/robotics-env-calibration-layer/pull/15) |
 | B15 | Estimator, second version: split by product family, recalibrate the uncertainty, save the trained head & add predict-one-object, score on Physics 101 & VisPhysQuant labels where images allow | in progress | coding agent 1 | |
+| B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; must beat the default on held-out measured values | todo | unassigned | |
 
 ## Part C: joining the two & showing the payoff
 
@@ -111,6 +112,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Estimator: the standard ABO-500 split leaks (50 of 100 test objects have a near-duplicate photo in training). Quote 0.428 ALDE, not 0.297, for unfamiliar objects. Its 68% band holds only 52% of truths once look-alikes are removed, so the std is overconfident. Comparison with NeRF2Physics & PUGS is not like-for-like (they are zero-shot; ours trains on ABO & reads seller dimensions). No object outside ABO tried yet.
 
+- Friction table vs measured truth (B9 part 1): mean abs error 0.191 vs 0.173 for the default on IDPP; truth inside 1 std only 23% of the time. Causes: cardboard has only static rows against rubber (8 of 26 cases); grade A answers were worse than grade C; nothing reached an exact-pair lookup; 7 measured surfaces have no table entry (carpet, brick, concrete, grass, sand, painted metal). Needs a fix pass (B16).
+
 ## Waiting on the owner
 
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
@@ -138,7 +141,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.08 on the API, $0 on AWS. Allowed for work in progress: up to $4 for coding agent 4 & up to $3 for coding agent 5 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.77 on the API, $0 on AWS. Allowed for work in progress: up to $4 for coding agent 4 & up to $3 for coding agent 5 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -146,3 +149,4 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-19 | B4 & B5 development & a 12-page extraction check (two runs) | up to $3 | about $0.033 |
 | 2026-12-19 | B11 joints: development & an 11-product run (45 requests, 23 web searches, 10 PDF manuals) | up to $4 | about $0.43 |
 | 2026-12-19 | B13 search chain: development & a 12-product end-to-end run, twice (108 requests, 24 web searches) | up to $3 | about $0.44 |
+| 2026-12-19 | B14 part 1: search hardening development & dev-set runs (223 requests, 36 web searches) | up to $4 (shared with part 2) | about $0.69 |
