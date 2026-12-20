@@ -1553,6 +1553,42 @@ HILO has 253 scanned household objects (toys, kitchen tools, containers) with a 
 - A uniform box overstates inertia on 93% of axes, by more than 25% on 69% of them, & by more than double on 11%. The typical household object fills only 40% of its bounding box, & the missing material is at the corners, where it would have counted most. Worst cases: hand rake (4.9 times), pizza cutter (4.5), dish brush (3.9).
 - The shape centroid is more than 5% of the longest side from the box center for 53% of objects. Both sides of these two comparisons assume uniform density; they show what the shape changes, not whether uniform density is right. HILO has no center of mass or inertia labels.
 
+#### Does it help pushing? The C3 rows, rerun with real offsets
+
+The scene builder now uses `com_z` & the three inertia values when an estimate has them (`scenes.shape.object_from_mesh` fills them from a mesh; collision stays the bounding box). To see what the shape-based center of mass buys in the C3 pushing task, the "center of mass assumed centered" rows were rerun with real offsets (`uv run python -m payoff.shape_com`).
+
+The first C3 slice drew the true center of mass uniformly within a quarter of the box's size. That was a guess, & real objects are much closer to centered. Here each episode takes one of the 150 report-half XDen-1K objects with a scored mesh & gives the 12 x 8 x 6 cm pushing box that object's center of mass as a fraction of its size (longest side to the 12 cm side, middle side to the 8 cm side). Truth is the X-ray-derived center of mass (not measured); "shape" is the scan-mesh centroid; "center" is the box center. Everything else is the first slice's setup. Rules fixed before the run (commit `ef9acbe`): 300 episodes, every object twice, six conditions, one planning world from the means. It took 4.7 minutes.
+
+| center-of-mass offset, as a share of the side | median | mean | root mean square |
+|---|---|---|---|
+| real objects, from the box center (X-ray-derived) | 1.8% | 4.2% | 6.8% |
+| real objects, left over after the shape prediction | 1.1% | 3.3% | 6.1% |
+| first C3 slice (uniform within a quarter of the side) | 12.5% | 12.5% | 14.4% |
+
+Final distance from the target, 300 episodes, brackets are 95% bootstrap intervals:
+
+| planning world built from | open-loop: mean error, cm | within 2 cm | closed-loop: mean error, cm | within 2 cm |
+|---|---|---|---|---|
+| true parameters (upper bound) | 1.2 [1.1, 1.3] | 85% | 0.6 [0.5, 0.7] | 96% |
+| center of mass: box center (default); mass & friction true | 7.0 [6.2, 7.9] | 33% | 1.8 [1.5, 2.2] | 75% |
+| center of mass: from shape (B23); mass & friction true | 6.9 [6.1, 7.7] | 28% | 1.7 [1.5, 2.0] | 73% |
+| center of mass: true; mass x1.5, friction +-0.2 | 24.6 [22.2, 27.3] | 2% | 20.5 [17.6, 23.6] | 11% |
+| center of mass: box center (default); mass x1.5, friction +-0.2 | 22.9 [20.6, 25.3] | 1% | 18.3 [15.7, 21.1] | 11% |
+| center of mass: from shape (B23); mass x1.5, friction +-0.2 | 24.1 [21.7, 26.7] | 2% | 19.4 [16.7, 22.4] | 9% |
+| (not pushing at all) | 25.2 | 0% | 25.2 | 0% |
+
+Paired difference, box center minus shape (positive = shape is better): mass & friction true, 0.1 cm [-0.9, 1.2] open-loop & 0.1 cm [-0.3, 0.5] closed-loop. With mass x1.5 & friction +-0.2: -1.2 cm [-3.2, 0.8] & -1.1 cm [-3.2, 0.9].
+
+**Reading it: in this task the shape-based center of mass buys nothing measurable.** Three reasons, the last two worked out after the run as description:
+
+1. With real offsets, a centered guess costs 5.8 cm open-loop (7.0 against 1.2), not the 10 cm of the first slice, & 1.2 cm closed-loop.
+2. The shape prediction halves the typical belief error on this box (median 5.7 mm from the box center, 2.7 mm from the shape), but it helps some objects & hurts others. Where the shape was closer than the box center (158 episodes) the push error fell by 2.5 cm; where it was further (82 episodes) it rose by 3.6 cm. Net: nothing.
+3. The task is extremely sensitive: even episodes whose believed center of mass was within 1 mm of the truth ended 3.1 to 3.4 cm off, against 1.2 cm with the exact value. An open-loop two-push plan amplifies tiny errors, so this benchmark cannot resolve a center of mass that is "better but not exact".
+
+Once mass & friction are wrong at the learned estimator's level, the center of mass does not matter at all: even the true one gives 24.6 cm, no better than the default's 22.9.
+
+Not tested here: inertia (the "real" box in this experiment is still a uniform box, so shape-based inertia had nothing to win), `com_z` (a flat pushing task does not feel it; tipping would), & objects whose collision shape is not a box.
+
 #### Limits
 
 - **No measured truth.** Center of mass & inertia are checked against an X-ray reconstruction only. If that reconstruction smooths real density differences, every error & spread here is too small. The dataset's own notes say its metal densities are unreliable.
@@ -1567,7 +1603,7 @@ HILO has 253 scanned household objects (toys, kitchen tools, containers) with a 
 
 #### What this suggests next
 
-1. Wire it into the scene builder & rerun the C3 pushing rows with real center-of-mass offsets (next PR).
+1. For pushing, shape-based center of mass is not where the gain is: mass & friction errors dominate, then re-planning (closed loop) removes most of what a centered guess costs. Shape-based inertia & `com_z` need a task that feels them (spinning an object in place, tipping, lifting) before any claim about their value.
 2. The remaining error is material, not shape. A per-part material guess (metal blade, plastic handle) is the lever for hammers, scissors & screwdrivers; the describe step already names materials.
 3. Containers need their fill level: the worst misses were bottles & cups with something inside. B26 (containers) owns that.
 4. A non-Gaussian std (two components: "nearly uniform" & "not") would fit the errors better than any single number, if the estimate format ever allows it.
