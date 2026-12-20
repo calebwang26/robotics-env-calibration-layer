@@ -2897,3 +2897,93 @@ Open-loop mean error in cm, 30 draws each:
 - Every condition used one planner setting & one kind of task, & the force-driven pusher makes it sensitive to physics on purpose (see C3).
 
 Reproduce (needs B27's caches & photos in `data/ycb/`, & the estimator's heads): the commands are in `payoff/README.md`.
+
+### C7: calibration with Part B's estimate as a prior (MAP) against plain fitting (2026-12-20)
+
+**No. With 2 test pushes, calibrating by maximum a posteriori does not beat C6's plain fit, from Part B or from defaults, & it does not keep good Part B masses from getting worse (median error 7% before, 19% after plain fit, 20% after MAP).** Part B + MAP against Part B + plain fit: 0.2 cm [-0.9, 1.3] open-loop. Part B + MAP against defaults + MAP: 0.8 cm [-1.1, 2.5]. Neither interval excludes 0. The one clear gain is small & goes to defaults: 1.1 cm [0.3, 1.9] with 2 pushes. A check after the run shows why: in 32 of 32 episodes looked at, the 2-push answer scores worse on its own objective than the true numbers do, so the bottleneck is the search (104 simulated worlds), not what it scores.
+
+**Read this before the numbers.** As in C6: only mass & size are measured; friction & center of mass are drawn; reality is the same simulator calibration uses (an easy case); Part B's search was tuned on these YCB objects. New here: a prior is only as good as Part B's stds, & Part B's stds are wide (about half the mean for 13 of 18 objects, larger than the mean for 3 more).
+
+#### Setup
+
+Rules in the docstring of `payoff/prior_vs_fit.py`, committed before the run (`9b6e9a7`). Seen before fixing them: the unit tests, Part B's mass coverage (no episodes) & a 1-draw-per-object timing run on seeds never used again, whose median mass-error lines I saw by mistake while filtering for its timing line. Nothing was changed after it. One run, 21.7 minutes on an M1 Pro, 7 processes, nothing tuned afterwards.
+
+- **Design:** C6's, on **new seeds** (1000 x YCB number + 500 + draw; C6 used + 0 to 29): 18 objects x 30 draws = 540 episodes. Same Part B estimates (replayed, $0), defaults, draw distributions, planner, task & scores.
+- **Rows:** {defaults, Part B} x {2 pushes & 104 worlds, 5 pushes & 304 worlds} x {plain fit (C6's `CmaCalibrator`), MAP (`MapCalibrator`)}. Fit & MAP from the same start see exactly the same recording; only what the search scores differs.
+- **MAP objective:** the camera's own Gaussian noise (2 mm, 1 degree) summed over every seen frame, plus the starting estimate as a prior (log-normal for mass & friction, normal in meters for the center of mass). No weighting constant. Unseen frames add nothing & a frame more than 0.5 m off or blown up counts as 0.5 m off, as in C6's loss. The angle weighs by the noise stds (0.115 m per rad), not C6's 0.05. Stds are floored at 0.1% of the search range (none in this run is that small). Details: `payoff/README.md`.
+
+#### Part B's mass coverage
+
+The scale's mass is inside 1 std of Part B's for 17 of 18 objects as Part B states it (16 of 18 on the prior's log scale) & inside 2 std for 17 of 18 either way. The one miss is the master chef can (350 ± 28 g against 414 g: 2.1 log-std). Part B's stds are honest, but mostly wide, so for most objects the prior says little.
+
+#### Final distance from the target
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| defaults + small fit | 10.9 [9.8, 11.9] | 9.3 [7.9, 10.2] | 9% | 0% | 4.4 [3.4, 5.5] | 2.4 [2.0, 2.8] | 44% | 1% |
+| defaults + small MAP | 9.8 [8.9, 10.7] | 7.9 [6.7, 8.9] | 12% | 0% | 3.8 [3.2, 4.4] | 2.2 [1.9, 2.6] | 46% | 0% |
+| Part B + small fit | 9.2 [7.9, 10.8] | 6.3 [5.1, 8.2] | 19% | 0% | 3.2 [2.1, 4.4] | 1.5 [1.1, 1.7] | 65% | 0% |
+| Part B + small MAP | 9.0 [7.5, 10.9] | 6.0 [5.1, 7.2] | 22% | 0% | 2.8 [2.1, 3.6] | 1.5 [1.2, 1.8] | 61% | 0% |
+| defaults + large fit | 6.1 [5.3, 6.8] | 3.4 [2.7, 3.8] | 35% | 0% | 1.7 [1.2, 2.4] | 0.9 [0.7, 1.1] | 80% | 0% |
+| defaults + large MAP | 6.6 [5.8, 7.4] | 3.7 [2.9, 4.5] | 32% | 0% | 1.6 [1.3, 2.0] | 0.9 [0.7, 1.1] | 77% | 0% |
+| Part B + large fit | 5.2 [4.5, 6.2] | 2.6 [2.0, 3.0] | 44% | 0% | 1.3 [0.9, 1.8] | 0.7 [0.6, 0.8] | 84% | 0% |
+| Part B + large MAP | 5.2 [4.5, 6.0] | 2.6 [2.1, 3.1] | 41% | 0% | 1.2 [0.9, 1.5] | 0.8 [0.6, 0.9] | 87% | 0% |
+| (not pushing at all) | 25.2 | 25.5 | 0% | 0% | 25.2 | 25.5 | 0% | 0% |
+
+The plain-fit rows land within 0.3 cm of C6's on the new draws (C6: 10.8, 9.0, 6.3, 5.4 cm open-loop).
+
+Paired by episode, intervals over the 18 objects (positive = the second is better):
+
+| first | second | open-loop: first minus second, cm | closed-loop |
+|---|---|---|---|
+| Part B + small fit | Part B + small MAP | 0.2 [-0.9, 1.3] | 0.4 [-0.3, 1.3] |
+| defaults + small MAP | Part B + small MAP | 0.8 [-1.1, 2.5] | 1.1 [0.2, 1.9] |
+| defaults + small fit | defaults + small MAP | 1.1 [0.3, 1.9] | 0.6 [-0.1, 1.4] |
+| Part B + large fit | Part B + large MAP | 0.1 [-0.5, 0.6] | 0.1 [-0.1, 0.3] |
+| defaults + large MAP | Part B + large MAP | 1.4 [0.8, 2.0] | 0.4 [0.1, 0.8] |
+| defaults + large fit | defaults + large MAP | -0.5 [-1.1, 0.1] | 0.1 [-0.3, 0.6] |
+
+#### Mass error, before & after
+
+Median over episodes (before = the starting estimate):
+
+| numbers | all 18 | Part B's mass good (11) | Part B's mass bad (7) |
+|---|---|---|---|
+| defaults, before | 100% | 76% | 248% |
+| Part B, before | 14% | 7% | 66% |
+| defaults + small fit | 33% | 29% | 38% |
+| defaults + small MAP | 29% | 29% | 30% |
+| Part B + small fit | 21% | 19% | 28% |
+| Part B + small MAP | 22% | 20% | 26% |
+| defaults + large fit | 9% | 8% | 11% |
+| defaults + large MAP | 11% | 9% | 16% |
+| Part B + large fit | 8% | 7% | 9% |
+| Part B + large MAP | 11% | 10% | 12% |
+
+Worst tenth of mass error after Part B + small calibration: 71% fit, 85% MAP. Friction error after Part B + large: 8% fit, 12% MAP.
+
+#### Does the prior hurt when Part B's mass was bad?
+
+No harm shown. For the 7 objects whose Part B mass is beyond a factor of 1.3 (C6's split), Part B + fit minus Part B + MAP is -0.1 cm [-2.4, 1.5] with 2 pushes & -0.4 cm [-1.0, 0.2] with 5, & MAP's mass error is no worse with 2 pushes (26% against 28%). The planned split by coverage (scale mass outside 2 log-std of Part B's) holds only the master chef can, so it says nothing: there the 2-push MAP mass error was 13% against 21% for plain fit, on one object.
+
+#### Why it did not help: the search, not the objective (checked after the run)
+
+For 32 episodes (8 each of the sugar box, master chef can, tuna fish can & bleach cleanser, Part B + small MAP) I rebuilt the pushes & recording & scored the MAP objective at the answer & at the true numbers. In all 32 the answer scored worse than the truth: median 251 nats worse, quartiles 88 to 735. The true numbers are a lower bound on what the optimum scores, so the search stopped far from the posterior's best point. With 2 mm & 1 degree noise over every frame, the likelihood is so sharp that the prior's pull (a few nats) is small next to what 104 worlds of CMA-ES leave on the table. Changing what is scored cannot fix a search that does not reach the best score. This check was not in the rules & changed nothing in the run.
+
+#### What it says
+
+- **With 2 pushes, MAP is not worth it from Part B.** 0.2 cm [-0.9, 1.3] against plain fit, & the good masses still drift (7% to 20%).
+- **Part B + MAP does not beat defaults + MAP with 2 pushes** open-loop (0.8 cm [-1.1, 2.5]); closed-loop it does (1.1 cm [0.2, 1.9]). With 5 pushes Part B helps both ways (1.4 cm [0.8, 2.0] open-loop).
+- **MAP helps defaults a little with 2 pushes** (1.1 cm [0.3, 1.9] open-loop; mass 33% to 29%), & not at all with 5 (-0.5 cm [-1.1, 0.1]).
+- **With 5 pushes MAP's numbers are slightly worse** (mass 8% to 11%, friction 8% to 12% from Part B) without landing any differently (0.1 cm [-0.5, 0.6]). One possible reason, not tested: MAP weighs an angle error at 0.115 m per rad against C6's 0.05, which changes which combination of numbers fits best.
+- **What to try next, if anything:** a longer search, or a local refinement (e.g. Gauss-Newton on the same objective) after CMA-ES, before any further change to the objective. This run cannot say whether MAP helps once the search converges.
+
+#### Limits
+
+- Reality is the same simulator calibration uses, so there is no model mismatch. On a real robot the noise model would be wrong too, & the prior might matter more.
+- Part B was tuned on these YCB objects. The prior is only as good as Part B's stds; here they are honest but wide, so this run tests a weak prior.
+- 18 objects: the 11-to-7 split is rough, & the coverage split has 1 object.
+- The answer's std is still the search's final spread, not a posterior std; nothing scored it.
+- Only the means go to the planner, as in C6.
+
+Reproduce: `uv run python -m payoff.prior_vs_fit` (needs C6's Part B estimates in `data/payoff/part_b_ycb/`; see `payoff/README.md`).

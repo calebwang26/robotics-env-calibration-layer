@@ -32,8 +32,9 @@ It prints Markdown tables & saves the raw per-episode numbers to `data/payoff/re
 | `planner.py` | The planner (cross-entropy method: try many push sequences in simulation, keep the best, repeat) & the open-loop & closed-loop ways of executing a plan. |
 | `experiment.py` | The prior over true boxes, the conditions (what the planner is told), & the episode loop. |
 | `metrics.py` | Mean, median, success rate & paired differences, each with a bootstrap confidence interval. |
-| `calibrate.py` | Calibration by pushing: test pushes, a noisy camera & CMA-ES (C6). |
+| `calibrate.py` | Calibration by pushing: test pushes, a noisy camera & CMA-ES, by plain fit (C6) or by maximum a posteriori (C7). |
 | `real_objects.py` | Part B's real estimates + calibration on 18 real objects' mass & size (C6). |
+| `prior_vs_fit.py` | C6's design rerun on new draws: MAP calibration against plain fitting (C7). |
 | `run.py` | The command-line entry point; prints the tables. |
 
 ## Choices that shape the result
@@ -69,9 +70,23 @@ uv run python -m payoff.real_objects --only 004_sugar_box --draws 5             
 
 `--replay` needs Part B's cached answers & the YCB photos in `data/ycb/` (ignored by git). It makes no paid calls: a cache miss stops the run.
 
-`payoff/calibrate.py` holds the calibration. A calibrator is any function `(estimate, pushes) -> estimate`; today that is CMA-ES. To plug in Part A's trained editor, return it from `make_calibrator` in `real_objects.py`. Note that Part A's editor was trained on its own scene (one box size, a heavier pusher, 3 pushes of 30 frames that include the pusher's position), so it needs an adapter or retraining on this one.
+`payoff/calibrate.py` holds the calibration. A calibrator is any function `(estimate, pushes) -> estimate`; today that is CMA-ES, by plain fit or by MAP (each `Row` picks one with `method`, see below). To plug in Part A's trained editor, return it from `make_calibrator` in `real_objects.py`. Note that Part A's editor was trained on its own scene (one box size, a heavier pusher, 3 pushes of 30 frames that include the pusher's position), so it needs an adapter or retraining on this one.
 
 The pushing world now takes the box's size (`Simulator(size=...)`); the default is C3's box, & C3's numbers do not change.
+
+## Calibration with the estimate as a prior (tracker item C7)
+
+C6's calibrator scores only how well the simulated motion matches the recorded pushes, so with 2 pushes it happily drifts away from a confident, correct Part B mass. `MapCalibrator` in `calibrate.py` minimizes the negative log posterior instead, with the same CMA-ES search, start & budget:
+
+- **Data:** the camera's own Gaussian noise (2 mm in x & y, 1 degree in angle), summed over every seen frame, so the data weigh more with every frame & push. An angle error weighs against a position error by the noise stds (0.115 m per rad); C6's `YAW_WEIGHT` (0.05) is not used. Frames the camera did not see add nothing, & a frame off by more than 0.5 m or blown up counts as 0.5 m off, both as in C6's loss.
+- **Prior:** the starting estimate: log-normal for mass & friction (the same conversion the search start uses), normal in meters for the center of mass. There is no weighting constant: the noise stds & the estimate's stds decide. Every std is floored at 0.1% of the search range, so a std of 0 ("known exactly") pins the parameter without dividing by 0; a missing parameter gets no prior & starts mid-range.
+- **The answer's std** is still the search's final spread, as the note on it says: not a posterior std & not tested.
+
+Pick it per row with `Row(..., method="map")`; `"fit"` (the default) is C6's. `payoff/prior_vs_fit.py` reruns C6's design with both calibrators on new draws; its rules are in its docstring & the result in `RESULTS.md`, section C7.
+
+```
+uv run python -m payoff.prior_vs_fit      # 540 episodes x 8 rows, 22 minutes on 7 cores
+```
 
 ## Not in this slice
 
