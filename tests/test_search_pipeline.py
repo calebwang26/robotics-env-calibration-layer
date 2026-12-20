@@ -11,7 +11,9 @@ Each test builds a tiny "web" for one object & checks the estimate AND the
 trace, since the trace is how a person checks the estimate.
 """
 
+import dataclasses
 import json
+import math
 
 import pytest
 
@@ -152,6 +154,9 @@ def run(tmp_path, photo, results, answers, fetched=(), pages=None, snippets=(),
     a test passes its own `check` or `revise`."""
     kwargs.setdefault("check", fake_check())
     kwargs.setdefault("revise", no_revision)
+    # The learned-estimator fallback is off unless a test asks for it: with it
+    # on, "no mass" would depend on whether trained heads are on this machine.
+    kwargs.setdefault("estimator", False)
     # The third response is for the one extra search the pipeline may run
     # (a corrected name, or no page gave a weight): it finds nothing.
     client = FakeClient([text_response(description),
@@ -211,13 +216,15 @@ def test_near_match_path(tmp_path, photo):
               "dimensions": [{"value": v, "unit": "cm", "quote": "Size: 27.7 x 24.1 x 20.4 cm"}
                              for v in (27.7, 24.1, 20.4)]}
     est, trace, _ = run(tmp_path, photo, results=[(url, "Borealis Whistling Kettle")],
-                        fetched=[(url, page)], answers={url: answer})
+                        fetched=[(url, page)], answers={url: answer},
+                        check=fake_check({url: "sibling"}))
     mass = est.params["mass"]
     assert trace.candidates[0].verdict.level == "near"
     assert mass.source == "near_match"
     ratio = (OURS[0] * OURS[1] * OURS[2]) / (0.277 * 0.241 * 0.204)
     assert mass.mean == pytest.approx(1.4 * ratio)            # scaled to our size
-    assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_REL_STD)
+    assert mass.std == pytest.approx(mass.mean * math.hypot(
+        to_estimate.NEAR_REL_STD, to_estimate.SCALE_STD_SHARE * (1 - ratio)))
     # A near match's page is about a different product, so the material seen
     # in OUR photo is used for friction.
     assert trace.material == "stainless_steel"
@@ -496,16 +503,37 @@ def test_resolve_material_reads_through_extra_words():
     assert pipeline.resolve_material("unobtainium") is None
 
 
-def test_mass_too_heavy_for_the_material_is_flagged_not_changed(tmp_path, photo):
-    # 250 lb in a kettle-sized box is denser than solid stainless steel.
+def test_mass_denser_than_steel_is_blocked(tmp_path, photo):
+    # 250 lb in a kettle-sized box is denser than solid steel: not this object.
     page = MAKER_PAGE.replace("1.9 lb", "250 lb")
     answer = {**MAKER_ANSWER,
               "item_weights": [{"value": 250, "unit": "lb", "variant": "",
                                 "quote": "Item Weight\n250 lb"}]}
     est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
                         fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer})
-    assert est.params["mass"].mean == pytest.approx(250 * LB)   # reported as found ...
+    assert "mass" not in est.params
+    assert any("BLOCKED" in f and "above solid" in f for f in trace.flags)
+    assert trace.candidates[0].mass is None
+
+
+def test_mass_too_heavy_for_the_material_is_flagged_and_downgraded(tmp_path, photo):
+    # 33 lb in a kettle-sized box (9 litres) is 1.8 times solid polypropylene:
+    # too heavy for an all-plastic kettle, but a size or a material may be the
+    # wrong number, so the mass is kept with a wide std & a flag.
+    page = MAKER_PAGE.replace("1.9 lb", "33 lb")
+    answer = {**MAKER_ANSWER, "materials": [],
+              "item_weights": [{"value": 33, "unit": "lb", "variant": "",
+                                "quote": "Item Weight\n33 lb"}]}
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
+                        fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer},
+                        description={**DESCRIPTION, "materials": ["polypropylene"]})
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(33 * LB)                  # reported as found ...
     assert any("density check FAILED" in f and "above solid" in f for f in trace.flags)
+    # ... but no longer as an exact match, & with a wide std.
+    assert trace.candidates[trace.chosen].verdict.level == "exact"
+    assert mass.source == "near_match" and "sanity check failed" in mass.note
+    assert mass.std == pytest.approx(pipeline.SANITY_FAIL_REL_STD * mass.mean)
 
 
 def test_density_check_bounds():
@@ -513,7 +541,8 @@ def test_density_check_bounds():
     note, flag = pipeline.density_check(1.0, box, ["stainless steel"])
     assert "passed" in note and flag == ""                   # 1,000 kg/m^3: hollow steel
     note, flag = pipeline.density_check(12.0, box, ["stainless steel"])
-    assert note == "" and "above solid stainless_steel" in flag   # 12,000 > 8,000 x 1.2
+    assert note == "" and "above solid steel" in flag and "BLOCKED" in flag   # 12,000 > 8,050 x 1.2
+    assert "BLOCKED" in pipeline.density_check(12.0, box, ["unobtainium"])[1]  # any material
     note, flag = pipeline.density_check(0.05, box, ["stainless steel"])
     assert "under 1%" in flag                                # 50 kg/m^3: thinner than foil
     # A dense part is allowed if ANY named material is dense enough.
@@ -603,7 +632,8 @@ def test_rerun_is_served_entirely_from_the_cache(tmp_path, photo):
                          text_response(MAKER_ANSWER), text_response(SAME_REPLY)])
     cache = Cache(cache_dir)
     first, trace1 = pipeline.run_pipeline(
-        query, cache=cache, client=client, fetch=lambda u: fetch.fetch_page(u, cache, get=get))
+        query, estimator=False, cache=cache, client=client,
+        fetch=lambda u: fetch.fetch_page(u, cache, get=get))
     assert client.responses == [] and trace1.cost["requests"] == 4   # + the photo check
     assert trace1.cost["cost_usd"] > 0
     assert first.params["mass"].mean == pytest.approx(1.9 * LB)
@@ -617,7 +647,7 @@ def test_rerun_is_served_entirely_from_the_cache(tmp_path, photo):
         raise AssertionError("the page should have come from the cache")
     offline = Cache(cache_dir, offline=True)
     second, trace2 = pipeline.run_pipeline(
-        query, cache=offline, client=FakeClient([]),
+        query, estimator=False, cache=offline, client=FakeClient([]),
         fetch=lambda u: fetch.fetch_page(u, offline, get=must_not_fetch))
     assert second == first
     assert trace2.cost["requests"] == 0 and trace2.cost["cost_usd"] == 0
@@ -626,7 +656,7 @@ def test_rerun_is_served_entirely_from_the_cache(tmp_path, photo):
 def test_offline_with_an_empty_cache_raises(tmp_path, photo):
     query = ObjectQuery(id="k", image_paths=(photo,))
     with pytest.raises(CacheMiss):
-        pipeline.run_pipeline(query, cache=Cache(tmp_path / "c", offline=True),
+        pipeline.run_pipeline(query, estimator=False, cache=Cache(tmp_path / "c", offline=True),
                               client=FakeClient([]))
 
 
@@ -655,6 +685,19 @@ def test_html_to_text_keeps_table_cells_on_their_own_lines():
         Candidate(url="u", page_text=text)).item_weight.value == pytest.approx(1.9 * LB)
 
 
+def test_http_get_survives_a_malformed_address(monkeypatch):
+    # A raw space & an accented letter in the address: encoded, not a crash.
+    seen = []
+
+    def urlopen(request, timeout):
+        seen.append(request.full_url)
+        raise fetch.http.client.InvalidURL("still refused")
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", urlopen)
+    with pytest.raises(fetch.FetchError, match="InvalidURL"):
+        fetch.http_get("https://shop.example/search?q=Alesto Am\u00eandoas&x=%20y")
+    assert seen == ["https://shop.example/search?q=Alesto%20Am%C3%AAndoas&x=%20y"]
+
+
 def test_http_get_rejects_non_http_urls():
     with pytest.raises(fetch.FetchError, match="not an http"):
         fetch.http_get("file:///etc/hosts")
@@ -665,7 +708,7 @@ def test_unusable_description_still_returns_a_valid_estimate(tmp_path, photo):
     bad = {"stop_reason": "max_tokens", "content": [{"type": "text", "text": "{"}],
            "usage": {"input_tokens": 10, "output_tokens": 10}}
     query = ObjectQuery(id="k", image_paths=(photo,), dimensions_m=OURS)
-    est, trace = pipeline.run_pipeline(query, cache=Cache(tmp_path / "c"),
+    est, trace = pipeline.run_pipeline(query, estimator=False, cache=Cache(tmp_path / "c"),
                                        client=FakeClient([bad]))
     assert "mass" not in est.params and est.params["friction"].source == "default"
     assert any("describe failed" in e for e in trace.errors)
@@ -695,8 +738,8 @@ def test_cli_offline_prints_the_trace_and_writes_the_estimate(tmp_path, photo, c
     dims = [f"{d:.6f}" for d in OURS]
     query = ObjectQuery(id="kettle", image_paths=(photo,),
                         dimensions_m=tuple(float(d) for d in dims))
-    pipeline.run_pipeline(query, blocked_domains=("amazon.com",), cache=Cache(cache_dir),
-                          client=client)
+    pipeline.run_pipeline(query, estimator=False, blocked_domains=("amazon.com",),
+                          cache=Cache(cache_dir), client=client)
     out, trace_out = tmp_path / "out" / "kettle.json", tmp_path / "out" / "trace.json"
     pipeline.main(["--image", photo, "--dims", *dims, "--block", "amazon.com",
                    "--cache-dir", str(cache_dir), "--offline",
@@ -790,14 +833,16 @@ def test_second_reading_corrects_the_description_and_searches_again(tmp_path, ph
                         query="Acme KT-200 kettle", reason="measured size fits the KT-200")
 
     client = FakeClient([
-        text_response({**DESCRIPTION, "model_text": "KT-100"}),
+        # Nothing is printed on the object: "KT-100" is only the describer's guess.
+        text_response({**DESCRIPTION, "model_text": "", "search_queries": ["Acme KT-100 kettle"]}),
         search_response([(small_url, "Acme Kettle KT-100")], fetched=[(small_url, small_page)]),
         search_response([(small_url, "Acme Kettle KT-100"), (MAKER_URL, "Acme Kettle KT-200")],
                         fetched=[(MAKER_URL, MAKER_PAGE)]),
     ])
     query = ObjectQuery(id="kettle_01", image_paths=(photo,), dimensions_m=OURS)
     est, trace = pipeline.run_pipeline(
-        query, cache=Cache(tmp_path / "cache"), client=client, fetch=fake_fetch({}),
+        query, estimator=False, cache=Cache(tmp_path / "cache"), client=client,
+        fetch=fake_fetch({}),
         complete=fake_complete({small_url: small_answer, MAKER_URL: MAKER_ANSWER}),
         check=fake_check(), revise=revise)
 
@@ -917,7 +962,8 @@ def test_no_weight_anywhere_triggers_one_search_for_the_spec_sheet(tmp_path, pho
     ])
     query = ObjectQuery(id="kettle_01", image_paths=(photo,), dimensions_m=OURS)
     est, trace = pipeline.run_pipeline(
-        query, cache=Cache(tmp_path / "cache"), client=client, fetch=fake_fetch({}),
+        query, estimator=False, cache=Cache(tmp_path / "cache"), client=client,
+        fetch=fake_fetch({}),
         complete=fake_complete({shop: EMPTY_ANSWER, MAKER_URL: MAKER_ANSWER}),
         check=fake_check(), revise=no_revision)
     assert trace.extra_query == "Acme KT-200 kettle weight specifications"
@@ -933,3 +979,331 @@ def test_reading_order_puts_the_makers_site_first():
                        page_text="text"),
              Candidate(url="https://www.acme.example/kt-200", title="KT-200")]
     assert pipeline.reading_order(cands, d)[0].url == "https://www.acme.example/kt-200"
+
+
+# ---------- limits on the second reading ----------
+def described(**changes):
+    from physest.search.describe import parse_description
+    return parse_description({**DESCRIPTION, **changes})
+
+
+def page_row(dims=None):
+    from physest.search.types import ProductSpecs
+    return ("title", "https://shop.example/p", ProductSpecs(url="https://shop.example/p",
+                                                            dimensions_m=dims), None)
+
+
+def test_quantities_are_read_the_same_however_they_are_written():
+    assert pipeline.quantities("Quencher 40 oz, 1.18 L (40OZ)") == {"40 oz", "1.18 l"}
+    assert pipeline.quantities('18oz bottle, 1.0 Litre, 7" wide') == {"18 oz", "1 l", "7 in"}
+    assert pipeline.quantities("HERO12 Black KT-200") == set()       # model numbers are not sizes
+
+
+def test_second_reading_may_not_drop_text_printed_on_the_object():
+    d = described(model_text="KT-200 40 oz")
+    r = Revision(changed=True, brand="Acme", model_text="KT-200 30 oz", query="Acme KT-200 30 oz")
+    assert "'40 oz'" in pipeline.revision_problem(d, r, [page_row(OURS)], OURS)
+    keeps = Revision(changed=True, brand="Acme", model_text="Acme KT-200 kettle, 40 oz",
+                     query="Acme KT-200 40 oz kettle")
+    assert pipeline.revision_problem(d, keeps, [], OURS) == ""
+
+
+def test_second_reading_needs_a_matching_page_to_name_a_new_size():
+    d = described(model_text="", search_queries=["Acme kettle 18 oz"])
+    r = Revision(changed=True, brand="Acme", model_text="Acme kettle 20 oz",
+                 query="Acme kettle 20 oz")
+    off = tuple(1.4 * x for x in OURS)
+    assert "without a page" in pipeline.revision_problem(d, r, [page_row(OURS)], OURS)
+    cites = dataclasses.replace(r, support_page=1)
+    assert "off the measured size" in pipeline.revision_problem(d, cites, [page_row(off)], OURS)
+    assert "states no size" in pipeline.revision_problem(d, cites, [page_row()], OURS)
+    assert "no measured size" in pipeline.revision_problem(d, cites, [page_row(OURS)], None)
+    assert pipeline.revision_problem(d, cites, [page_row(OURS)], OURS) == ""
+    # Naming the product without a new size needs no support.
+    named = Revision(changed=True, brand="Acme", model_text="Acme Voyager", query="Acme Voyager")
+    assert pipeline.revision_problem(d, named, [], OURS) == ""
+
+
+def test_a_refused_correction_is_recorded_and_not_used(tmp_path, photo):
+    url = "https://shop.example/acme-kettle"
+    page = MAKER_PAGE.replace('Product Dimensions\n9.5" x 8.25" x 7"\n', "")
+
+    def revise(query, description, pages):
+        return Revision(changed=True, brand="Acme", model_text="KT-200 2 qt",
+                        query="Acme KT-200 2 qt kettle", reason="looks bigger")
+
+    est, trace, _ = run(tmp_path, photo, results=[(url, "Acme Kettle KT-200")],
+                        fetched=[(url, page)], answers={url: {**MAKER_ANSWER, "dimensions": []}},
+                        revise=revise)
+    assert not trace.revision.changed and "2 qt" in trace.revision.rejected
+    assert trace.revised_description is None and trace.extra_query == ""
+    assert "REFUSED" in pipeline.format_trace(est, trace)
+
+
+# ---------- editions of one model on the same site ----------
+def test_editions_on_one_site_give_the_midpoint_with_their_spread(tmp_path, photo):
+    other = "https://acme.example/kt-200-anniversary"
+    other_answer = {**MAKER_ANSWER, "item_weights": [
+        {"value": 2.1, "unit": "lb", "variant": "", "quote": "Item Weight\n2.1 lb"}]}
+    check = fake_check()
+    est, trace, _ = run(
+        tmp_path, photo,
+        results=[(MAKER_URL, "Acme Kettle KT-200"), (other, "Acme Kettle KT-200 Anniversary")],
+        fetched=[(MAKER_URL, MAKER_PAGE), (other, MAKER_PAGE.replace("1.9 lb", "2.1 lb"))],
+        answers={MAKER_URL: MAKER_ANSWER, other: other_answer}, check=check)
+    assert check.calls == [MAKER_URL]                      # the photo is not asked to pick one
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(2.0 * LB)
+    assert mass.std >= 0.1 * LB and "colours or editions" in mass.note
+    assert any("colours or editions" in f for f in trace.flags)
+
+
+# ---------- the data sanity check ----------
+def test_page_density_flag_catches_a_page_that_contradicts_itself():
+    from physest.search.types import ProductSpecs, SpecValue
+    heavy = ProductSpecs(url="u", item_weight=SpecValue(50.0, "kg", "50 kg"),
+                         dimensions_m=(0.1, 0.1, 0.1))            # 50,000 kg/m^3
+    assert "page data check FAILED" in pipeline.page_density_flag(heavy, ("stainless steel",))
+    fine = dataclasses.replace(heavy, item_weight=SpecValue(1.0, "kg", "1 kg"))
+    assert pipeline.page_density_flag(fine, ("stainless steel",)) == ""
+    assert pipeline.page_density_flag(heavy, ("unobtainium",)) == ""      # unknown material
+
+
+def test_a_page_with_an_impossible_weight_loses_to_a_sane_one(tmp_path, photo):
+    # The first page says 0.28 g for a kettle; the second, same match level, 1.9 lb.
+    bad, good = "https://shop.example/a", "https://other.example/b"
+    page = MAKER_PAGE.replace('Product Dimensions\n9.5" x 8.25" x 7"\n', "")
+    answer = {**MAKER_ANSWER, "dimensions": []}
+    bad_answer = {**answer, "item_weights": [
+        {"value": 0.28, "unit": "g", "variant": "", "quote": "Item Weight\n0.28 g"}]}
+    est, trace, _ = run(
+        tmp_path, photo, results=[(bad, "Acme Kettle KT-200"), (good, "Acme Kettle KT-200")],
+        fetched=[(bad, page.replace("1.9 lb", "0.28 g")), (good, page)],
+        answers={bad: bad_answer, good: answer})
+    assert "density check FAILED" in trace.candidates[0].insane
+    assert trace.candidates[trace.chosen].url == good
+    assert est.params["mass"].mean == pytest.approx(1.9 * LB) and trace.flags == []
+    assert "SANITY" in pipeline.format_trace(est, trace)
+
+
+def test_without_a_brand_a_near_match_is_a_lookalike_with_a_wide_std(tmp_path, photo):
+    url = "https://shop.example/some-kettle"
+    est, trace, _ = run(tmp_path, photo, results=[(url, "Stovetop kettle")],
+                        fetched=[(url, MAKER_PAGE.replace("Acme ", "").replace("KT-200", ""))],
+                        answers={url: MAKER_ANSWER},
+                        description={**DESCRIPTION, "brand": "", "model_text": "",
+                                     "search_queries": ["steel stovetop kettle"]})
+    mass = est.params["mass"]
+    assert trace.candidates[0].photo_check.relation == "same"      # the fake says "same" ...
+    assert mass.source == "near_match" and "look-alike" in mass.note
+    assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_NO_DIMS_REL_STD)
+
+
+# ---------- packaged consumables: net weight, packs, no dimensions ----------
+GROCERY = {"category": "canned meat", "brand": "Brandt", "model_text": "Classic Luncheon NET WT 12 OZ (340g)",
+           "materials": ["steel"], "features": ["blue can"],
+           "search_queries": ["Brandt Classic Luncheon meat 12 oz can"], "confidence": 0.9}
+CAN = (0.10, 0.06, 0.08)
+NET_ANSWER = {**EMPTY_ANSWER, "net_content_weight": {
+    "value": 12, "unit": "OZ", "quote": "NET WT 12 OZ (340g)"}}
+
+
+def grocery_run(tmp_path, photo, title, page, answer, **kwargs):
+    url = "https://grocer.example/brandt-luncheon"
+    est, trace, _ = run(tmp_path, photo, results=[(url, title)], fetched=[(url, page)],
+                        answers={url: answer}, description=GROCERY, dims=CAN, **kwargs)
+    return est, trace
+
+
+def test_net_weight_gets_a_packaging_allowance_and_can_be_exact_without_dimensions(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat, NET WT 12 OZ (340g)"
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nCanned meat.", NET_ANSWER)
+    t = trace.candidates[0]
+    assert t.specs.net_weight.value == pytest.approx(12 * LB / 16) and t.specs.item_weight is None
+    assert t.verdict.level == "exact" and "lists no dimensions" in t.verdict.reasons[-1]
+    mass = est.params["mass"]
+    net = 12 * LB / 16
+    assert mass.mean == pytest.approx(net * (1 + to_estimate.PACKAGING_ALLOWANCE))
+    assert mass.std == pytest.approx(mass.mean * math.hypot(
+        to_estimate.EXACT_REL_STD, to_estimate.PACKAGING_REL_STD))
+    assert mass.source == "exact_match" and "net weight of the contents" in mass.note
+    assert "net weight of the contents" in trace.chosen_why
+
+
+def test_exact_without_dimensions_needs_the_photo_check_and_the_stated_size(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat, NET WT 12 OZ (340g)"
+    # The photo check does not say "same": near.
+    url = "https://grocer.example/brandt-luncheon"
+    est, trace = grocery_run(tmp_path, photo, title, title, NET_ANSWER,
+                             check=fake_check({url: "unclear"}))
+    assert trace.candidates[0].verdict.level == "near"
+    # Another size of the same product: near, whatever the photo check says.
+    big = "Brandt Classic Luncheon Meat, NET WT 25 OZ (708g)"
+    big_answer = {**EMPTY_ANSWER, "net_content_weight": {
+        "value": 25, "unit": "OZ", "quote": "NET WT 25 OZ (708g)"}}
+    est, trace = grocery_run(tmp_path / "b", photo, big, big, big_answer)
+    assert trace.candidates[0].verdict.level == "near"
+
+
+def test_a_pack_listing_is_divided_by_its_stated_count(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat 12 oz (Pack of 12)"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 9.6, "unit": "lb", "variant": "", "quote": "Item Weight: 9.6 lb"}]}
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nItem Weight: 9.6 lb", answer)
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(9.6 * LB / 12)
+    assert "divided by 12" in mass.note and "divided by 12" in trace.candidates[0].pack
+    assert mass.std / mass.mean > to_estimate.PACK_REL_STD
+
+
+def test_a_pack_listing_without_a_count_gives_no_mass(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat 12 oz, case pack"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 9.6, "unit": "lb", "variant": "", "quote": "Item Weight: 9.6 lb"}]}
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nItem Weight: 9.6 lb", answer)
+    assert "mass" not in est.params
+    assert any("count not stated" in n for n in trace.notes)
+
+
+def test_our_object_being_the_pack_is_not_divided(tmp_path, photo):
+    title = "Brandt Classic Luncheon Meat 12 oz (Pack of 12)"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 9.6, "unit": "lb", "variant": "", "quote": "Item Weight: 9.6 lb"}]}
+    url = "https://grocer.example/brandt-luncheon"
+    est, trace, _ = run(tmp_path, photo, results=[(url, title)],
+                        fetched=[(url, title + "\nItem Weight: 9.6 lb")], answers={url: answer},
+                        description={**GROCERY, "search_queries": ["Brandt Luncheon 12 pack case"]},
+                        dims=(0.4, 0.3, 0.1))
+    assert est.params["mass"].mean == pytest.approx(9.6 * LB)
+    assert trace.candidates[0].pack == ""
+
+
+def test_another_size_of_a_packaged_product_gives_no_mass(tmp_path, photo):
+    big = "Brandt Classic Luncheon Meat, NET WT 25 OZ (708g)"
+    big_answer = {**EMPTY_ANSWER, "net_content_weight": {
+        "value": 25, "unit": "OZ", "quote": "NET WT 25 OZ (708g)"}}
+    est, trace = grocery_run(tmp_path, photo, big, big, big_answer)
+    assert "mass" not in est.params
+    assert "another size" in trace.candidates[0].pack
+
+
+def test_a_box_denser_than_cardboard_is_fine_when_it_is_full_of_food(tmp_path, photo):
+    # 1 lb of sugar in a 0.48 litre box is denser than solid cardboard.
+    note, flag = pipeline.density_check(0.535, CAN, ["cardboard"], packaged=True)
+    assert note and not flag
+    assert "FAILED" in pipeline.density_check(0.535, CAN, ["cardboard"])[1]
+    # ... but nothing is denser than steel, & that holds with no material at all.
+    assert "BLOCKED" in pipeline.density_check(6.0, CAN, [], packaged=True)[1]
+    # A few times the described material is downgraded, not blocked.
+    flag = pipeline.density_check(1.3, CAN, ["rubber"])[1]
+    assert "FAILED" in flag and "BLOCKED" not in flag
+
+
+def test_a_mass_far_denser_than_the_material_is_blocked(tmp_path, photo):
+    # 6 lb "for" a small steel can: 5,700 kg/m^3 would pass, so use 30 lb.
+    title = "Brandt Classic Luncheon Meat 12 oz"
+    answer = {**EMPTY_ANSWER, "item_weights": [
+        {"value": 30, "unit": "lb", "variant": "", "quote": "Item Weight: 30 lb"}]}
+    est, trace = grocery_run(tmp_path, photo, title, title + "\nItem Weight: 30 lb", answer)
+    assert "mass" not in est.params
+    assert any("BLOCKED" in f for f in trace.flags)
+    assert "BLOCKED" in trace.candidates[0].insane
+
+
+# ---------- the fallback: the learned estimator, when search gives no mass ----------
+from estimates import ObjectEstimate as _Estimate, ParamEstimate as _Param  # noqa: E402
+from physest.search import fallback  # noqa: E402
+
+NO_WEIGHT_URL = "https://shop.example/kettle"
+
+
+def fake_predict(source="learned_estimator", std=0.9, calls=None):
+    """Stands in for physest.estimator.predict.predict."""
+    def predict(image_path, dimensions_m, **extras):
+        if calls is not None:
+            calls.append((image_path, dimensions_m, extras))
+        mass = _Param(mean=1.5, std=std, units="kg", source=source, reference=None,
+                      note="the estimator's own note")
+        return _Estimate(id=extras.get("item_id", "x"), label="", dimensions_m=dimensions_m,
+                         params={"mass": mass})
+    return predict
+
+
+def no_weight_run(tmp_path, photo, **kwargs):
+    """A run where the only page matches but lists no weight."""
+    return run(tmp_path, photo, results=[(NO_WEIGHT_URL, "Acme Kettle KT-200")],
+               fetched=[(NO_WEIGHT_URL, "Acme Kettle KT-200. A kettle.")],
+               answers={NO_WEIGHT_URL: EMPTY_ANSWER}, **kwargs)
+
+
+def test_no_mass_from_search_calls_the_learned_estimator(tmp_path, photo):
+    calls = []
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=fake_predict(calls=calls),
+                                  estimator_checkpoints="some/folder")
+    mass = est.params["mass"]
+    # The estimator's answer, exactly as it gave it.
+    assert (mass.mean, mass.std, mass.source, mass.note) == (
+        1.5, 0.9, "learned_estimator", "the estimator's own note")
+    # It was given the photo, the measured size & the checkpoint folder.
+    (image, dims, extras), = calls
+    assert image == photo and dims == OURS and extras["checkpoint_dir"] == "some/folder"
+    # The trace says why search failed.
+    assert "search gave no mass" in trace.fallback and "lists a weight" in trace.fallback
+    assert "FALLBACK" in pipeline.format_trace(est, trace)
+    assert est_format.from_dict(est_format.to_dict(est)) == est
+
+
+def test_the_estimators_decline_signal_passes_through_untouched(tmp_path, photo):
+    # When the estimator declines it answers with a wide prior & source
+    # "default"; the pipeline must not relabel or narrow it.
+    est, trace, _ = no_weight_run(tmp_path, photo,
+                                  estimator=fake_predict(source="default", std=40.0))
+    mass = est.params["mass"]
+    assert mass.source == "default" and mass.std == 40.0
+    assert "source 'default'" in trace.fallback
+
+
+def test_missing_checkpoint_degrades_to_no_mass_with_a_note(tmp_path, photo):
+    # The real predict, pointed at a folder with no trained heads.
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=None,
+                                  estimator_checkpoints=str(tmp_path / "no_heads"))
+    assert "mass" not in est.params
+    assert "learned estimator not available" in trace.fallback
+    assert "run_v2 --save" in trace.fallback and "search gave no mass" in trace.fallback
+    assert est_format.from_dict(est_format.to_dict(est)) == est
+
+
+def test_a_crashing_estimator_never_crashes_the_pipeline(tmp_path, photo):
+    def broken(image_path, dimensions_m, **extras):
+        raise RuntimeError("encoder exploded")
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=broken)
+    assert "mass" not in est.params
+    assert "learned estimator failed (RuntimeError: encoder exploded)" in trace.fallback
+
+
+def test_estimator_is_not_asked_when_search_has_a_mass_or_when_turned_off(tmp_path, photo):
+    calls = []
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
+                        fetched=[(MAKER_URL, MAKER_PAGE)], answers={MAKER_URL: MAKER_ANSWER},
+                        estimator=fake_predict(calls=calls))
+    assert est.params["mass"].source == "exact_match" and not calls and trace.fallback == ""
+    est, trace, _ = no_weight_run(tmp_path / "off", photo, estimator=False)
+    assert "mass" not in est.params and trace.fallback == ""
+
+
+def test_a_blocked_mass_falls_back_and_says_why(tmp_path, photo):
+    page = MAKER_PAGE.replace("1.9 lb", "250 lb")
+    answer = {**MAKER_ANSWER,
+              "item_weights": [{"value": 250, "unit": "lb", "variant": "",
+                                "quote": "Item Weight\n250 lb"}]}
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
+                        fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer},
+                        estimator=fake_predict())
+    assert est.params["mass"].source == "learned_estimator"
+    assert "search gave no mass" in trace.fallback
+
+
+def test_learned_mass_without_a_photo_file():
+    query = ObjectQuery(id="x", image_paths=("/no/such/photo.jpg",), dimensions_m=None)
+    assert fallback.learned_mass(query, predict_fn=fake_predict()) == (
+        None, "learned estimator not used: photo /no/such/photo.jpg does not exist")
