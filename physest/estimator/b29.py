@@ -115,7 +115,9 @@ def embed_texts(texts, batch=256):
         enc = tok([t.lower() for t in texts[i:i + batch]], padding="max_length", max_length=64,
                   truncation=True, return_tensors="pt").to(device)
         with torch.no_grad():
-            out.append(model.get_text_features(**enc).float().cpu().numpy())
+            f = model.get_text_features(**enc)
+            f = getattr(f, "pooler_output", f)      # newer transformers return an output object
+            out.append(f.float().cpu().numpy())
     e = np.concatenate(out)
     return e / np.linalg.norm(e, axis=1, keepdims=True)
 
