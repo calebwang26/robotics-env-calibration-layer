@@ -51,7 +51,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| C1 | Shared estimate format (do first) | in review | coding agent; reviewed by master agent, waiting on Titanicspike's agreement | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3) |
+| C1 | Shared estimate format | done | coding agent | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3) |
 | C2 | Scene builder | todo | unassigned | |
 | C3 | Payoff experiment | todo | unassigned | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
@@ -87,6 +87,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
 | 2026-12-19 | Tracker lives in `TRACKER.md` | |
+| 2026-12-19 | Automate as much as possible: the master agent merges reviewed work without waiting for human sign-off; teammates are told after, not asked before | all PRs; not spending, deletions, secrets or public releases |
 | 2026-12-19 | No hand-weighed or physically measured objects; use online datasets only | Part B data & evaluation |
 | 2026-12-19 | Caleb takes Part B, Titanicspike takes Part A | owners of all A & B items |
 | 2026-12-19 | The full Part A, B & C breakdown goes in the public `README.md` | README only |
