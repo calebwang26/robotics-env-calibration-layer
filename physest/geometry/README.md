@@ -29,8 +29,36 @@ p.method, p.note    # how it was computed & why: pass these on
 
 **Uniform density.** A hollow toy & a solid one have the same surface, & this
 code cannot tell them apart. The arithmetic is exact; the assumption is the
-error. How wrong it typically is gets measured against X-ray-derived data in
-the next step of B23 (see RESULTS.md, section B23, once that lands).
+error. How wrong it typically is was measured on real objects (RESULTS.md,
+section B23) & is built into the std of every estimate below.
+
+## Estimates with an honest std
+
+```python
+from physest.geometry.estimate import estimates_from_mesh
+
+est, props = estimates_from_mesh("mug.obj", mass_mean=0.35, mass_std=0.12, scale=0.001)
+est["com_x"], est["com_y"], est["com_z"]              # m, from the bounding-box center
+est["inertia_xx"], est["inertia_yy"], est["inertia_zz"]   # kg*m^2, about the center of mass
+```
+
+These are `ParamEstimate`s in the shared format (`estimates/format.py`).
+
+- Center of mass: std = 8% of the side along the object's longest side, 5%
+  along the others. It does not depend on the mass.
+- Inertia: mass times a shape factor. Its relative std combines the mass's
+  own relative std with 28% for the uniform-density assumption.
+- The numbers live in `spread.py` with their caveats. They were fitted on
+  scan meshes of 140 real objects against X-RAY-DERIVED (not measured)
+  center of mass & inertia. The errors are heavy-tailed: about 85% fall
+  within 1 std & 94% within 2.
+- Inertia is given along the mesh's own x, y, z. The off-diagonal terms
+  (which matter when the mesh's axes are not its natural spin axes) are in
+  `props.inertia` but have no name in the estimate format yet.
+- **Source label.** None of the existing source values fits "computed from
+  the scanned shape, assuming uniform density". The code uses `geometry` if
+  `estimates/format.py` lists it & falls back to `learned_estimator` until
+  then; every note starts with "geometry:" either way.
 
 ## Files
 
@@ -38,6 +66,25 @@ the next step of B23 (see RESULTS.md, section B23, once that lands).
 |---|---|
 | `mass_properties.py` | `mass_properties` (the front door), the exact integrals, the voxel fill, mesh cleaning & checks |
 | `mesh_io.py` | `read_mesh` & one small reader per format |
+| `estimate.py` | `shape_estimates` & `estimates_from_mesh`: the six `ParamEstimate`s |
+| `spread.py` | the measured spread numbers, & where they came from |
+| `density_grid.py` | the same mass properties for an object given as a grid of cells with densities (XDen-1K) |
+| `xden_check.py` | the check against XDen-1K's X-ray-derived center of mass & inertia |
+| `hilo_check.py` | the check of mesh volume on HILO, & box inertia against real-shape inertia |
+
+## Rerunning the checks
+
+Neither dataset is in the repo. Results are in RESULTS.md, section B23.
+
+```
+# XDen-1K: needs the density point clouds (physest/datasets/xden1k.py fetches
+# them, 0.6 GB); --download-meshes adds 290 scan meshes (about 4.6 GB)
+uv run python -m physest.geometry.xden_check --root data/xden1k --download-meshes
+
+# HILO: --download fetches objects_metadata.csv & the 253 simplified meshes
+# (87 MB) by range request from Zenodo record 15263380
+uv run python -m physest.geometry.hilo_check --root data/hilo --download
+```
 
 ## How it decides what to do
 
@@ -90,4 +137,4 @@ voxel fill gives the same answer.
   corners are split as a fan, which is exact only for convex faces.
 - Units are whatever the file uses. Pass `scale` to get meters.
 
-Tests: `uv run python -m pytest tests/test_geometry.py`
+Tests: `uv run python -m pytest tests/test_geometry.py tests/test_geometry_checks.py`
