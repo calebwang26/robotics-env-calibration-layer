@@ -29,7 +29,10 @@ bouncing-ball split. This loader reads the key but calls the value friction.
 
 Clip id format: <object>_<surface>_<camera>_<take>, e.g. "lego_gray-towel_c1_2".
 Videos are named <clip id>_rgb.mp4 (plain video) & <clip id>_red2.mp4 (same
-video with the object circled in red).
+video with the object circled in red). Not every labelled clip has a released
+video: the two `friction_absolute` real zips hold 52 of the 105, the two
+`friction_relative` real zips add 17 more (under longer file names that end
+in the same <clip id>_rgb.mp4), & 36 labelled ids have no video at all.
 
 Licence: the Hugging Face dataset card says Apache-2.0; the paper says the
 datasets are released under CC BY 4.0. Both allow our use with credit.

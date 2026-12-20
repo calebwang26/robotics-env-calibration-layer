@@ -88,19 +88,19 @@ class AnswerKey:
 # readers who want the overview without opening docs/answer_keys.md.
 # (module, what it can serve as an answer key for, the main catch)
 DATASETS = [
-    ("idpp", "friction (kinetic), 28 object-on-surface pairs with sliding videos",
+    ("idpp", "friction (kinetic), 28 object-on-surface pairs, sliding videos for 23",
      "5 objects on 6 household surfaces; label key in the file is misnamed"),
     ("nerf2physics", "friction (kinetic, against felt), 6 surface points; Shore hardness, 31 points",
      "only 6 friction numbers; friction is against a felt pad, not a table"),
     ("smdra", "friction by material, 8 materials, 194 scenes with depth & infrared images",
      "probe material & static/kinetic unverified (paper is paywalled); no colour images"),
-    ("xden1k", "center of mass & mass for 882 real objects, from X-ray density fields",
+    ("xden1k", "center of mass & mass for 828 real objects, from X-ray density fields",
      "DERIVED from a 2-view X-ray reconstruction, never checked against a scale"),
     ("phys101", "mass & volume (so density) for 101 objects, with videos",
      "how mass & volume were measured is not stated; no licence stated"),
     ("visphysquant", "mass for 221 real objects with RGB-D video",
      "some masses are manufacturer specifications; no licence stated; images are a 13 GB zip"),
-    ("ycb", "mass & rough dimensions for the YCB object set",
+    ("ycb", "mass & rough dimensions for 73 objects of the YCB set",
      "from a table in the paper (PDF); how mass was measured is not stated"),
 ]
 

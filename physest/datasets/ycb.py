@@ -193,9 +193,11 @@ def load(root=DEFAULT_DIR):
         files = {}
         scan = scans.get(r["id"])
         if scan:
-            # Archive names as listed on the website's download table.
-            files = {"photos_url": f"{SCAN_URL}/berkeley/{scan}/{scan}_berkeley_rgb_highres.tgz",
-                     "mesh_url": f"{SCAN_URL}/google/{scan}_google_16k.tgz"}
+            # Archive names follow the website's download table. Not every
+            # object has every archive, so check before relying on one.
+            base = f"{SCAN_URL}/berkeley/{scan}/{scan}_berkeley"
+            files = {"photos_url": base + "_rgb_highres.tgz", "rgbd_url": base + "_rgbd.tgz",
+                     "mesh_url": base + "_meshes.tgz"}
         records.append(AnswerKey(
             dataset="ycb", object_id=scan or f"{r['id']:03d}", label=r["name"],
             values=values, how=how,

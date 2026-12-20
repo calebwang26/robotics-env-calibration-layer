@@ -6,7 +6,8 @@ part is one uniform material, & tuned one attenuation number per part until
 simulated X-rays matched the real ones. Attenuation was then converted to
 density with a single constant (density = attenuation / 0.17). The result is a
 3D grid saying how dense the object is at every point inside: a "density
-field". 882 objects are in the public release (Dec 2026), not 1,000.
+field". 882 objects are in the public release (Dec 2026), not 1,000, & 54 of
+those fail our scale check (see `size_mismatch`), leaving 828.
 
 Why we care: it is the only public source we found for where the weight sits
 inside real objects, which is what the `com_x` / `com_y` parameters describe.
@@ -21,6 +22,9 @@ READ THIS BEFORE TRUSTING THE NUMBERS. Nothing here is a direct measurement:
     here as a rough derived number; `com_*` is less sensitive (it depends on
     density RATIOS between parts, not on the absolute scale) but inherits the
     same assumptions.
+  - We found parts with impossible densities: 142 of the 828 usable objects
+    have a part above 8 g/cm^3 (steel is 7.8) & 3 have one denser than any
+    element. Metal objects are the worst affected.
 So this is the best available answer key for center of mass, but it is a
 derived one, & any write-up must say so. Details: docs/answer_keys.md.
 
@@ -97,14 +101,14 @@ def read_ply_points(path):
     return data.reshape(count, len(names)), names
 
 
-def grid_step(xyz, sample=200):
+def grid_step(xyz, sample=32):
     """Spacing between neighbouring cells of the density grid.
 
     The points are the centers of the filled cells of a regular 3D grid, so
     every point's nearest neighbour is exactly one cell away. For some objects
     the grid is rotated relative to the x, y, z axes (the X-ray machine's axes
     were turned to line up with the 3D model), so we cannot just look at the
-    gaps along one axis. Instead: take a spread-out sample of points, find each
+    gaps along one axis. Instead: take a small spread-out sample of points, find each
     one's nearest neighbour by brute force, & use the median distance (a point
     on a thin sliver may have no direct neighbour, which the median ignores).
     """
@@ -158,17 +162,44 @@ def mass_properties(points, size_cm):
     }
 
 
+def size_mismatch(extent_m, size_cm, voxel_m, tolerance=0.25):
+    """Check the density grid's shape against the size in metadata.json.
+
+    Returns "" when they agree, else a short description of the disagreement.
+
+    Why this exists: real size comes from metadata.json, shape comes from the
+    point cloud, & we join them by assuming the longest side maps to -1..1.
+    For about 4% of the released objects the two do not describe the same box
+    (for example a bottle listed as 5.7 x 19.9 x 5.7 cm whose grid is 20 x 2 x
+    20 cm). For those, lengths in meters cannot be trusted, so mass & center of
+    mass cannot either. An axis passes if grid & listed size differ by under
+    `tolerance` (25%) or by under two grid cells; the second allowance is for
+    thin objects, where a 4 mm blade is only two or three cells thick.
+    """
+    bad = []
+    for axis, extent, size in zip("xyz", extent_m, size_cm):
+        size_m = size * CM_TO_M
+        if abs(extent - size_m) > max(tolerance * size_m, 2 * voxel_m):
+            bad.append(f"{axis}: grid {extent * 100:.1f} cm vs listed {size:.1f} cm")
+    return "; ".join(bad)
+
+
 def load_metadata(root=DEFAULT_DIR):
     """metadata.json -> {object id: {"category": str, "size": [x, y, z] cm}}."""
     with open(os.path.join(root, "metadata.json"), encoding="utf-8") as f:
         return json.load(f)
 
 
-def load(root=DEFAULT_DIR, ids=None):
+def load(root=DEFAULT_DIR, ids=None, include_inconsistent=False):
     """Answer-key records for every object whose point cloud is on disk.
 
     ids limits the objects (default: all in metadata.json). Objects without a
     downloaded dense_pc.ply are skipped, so this works on a partial download.
+
+    Objects whose grid does not match their listed size (see `size_mismatch`)
+    are left out unless include_inconsistent=True; when included, the problem
+    is described in info["size_mismatch"]. Leaving them out is the default
+    because an answer key with a wrong length scale is worse than none.
     """
     meta = load_metadata(root)
     records = []
@@ -182,6 +213,9 @@ def load(root=DEFAULT_DIR, ids=None):
         if names != ["x", "y", "z", "intensity"]:
             raise ValueError(f"{ply}: unexpected columns {names}")
         mp = mass_properties(points, size_cm)
+        mismatch = size_mismatch(mp["extent_m"], size_cm, mp["voxel_m"])
+        if mismatch and not include_inconsistent:
+            continue
         values = {"mass": mp["mass_kg"]}
         how = {"mass": _HOW_MASS}
         for axis, com, cen, size in zip("xyz", mp["com_m"], mp["centroid_m"], size_cm):
@@ -196,6 +230,10 @@ def load(root=DEFAULT_DIR, ids=None):
             values=values, how=how,
             info={"frame": "dataset mesh axes, origin at bounding-box center",
                   "grid_cell_m": f"{mp['voxel_m']:.6f}",
+                  "size_mismatch": mismatch,
+                  # Densities above ~8 g/cm^3 (steel) are a sign that the
+                  # attenuation-to-density constant does not fit this object.
+                  "max_density_kg_m3": f"{float(points[:, 3].max()) * 1000:.0f}",
                   "licence": "CC BY 4.0"},
             files={"image": os.path.join(folder, "ori_image.jpg"),
                    "mesh": os.path.join(folder, "mesh.glb"),
@@ -257,4 +295,8 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.download:
         download_points(a.dir, a.limit)
-    print(format_report(load(a.dir)))
+    everything = load(a.dir, include_inconsistent=True)
+    consistent = [r for r in everything if not r.info["size_mismatch"]]
+    print(f"{len(everything)} objects on disk; {len(everything) - len(consistent)} left out "
+          "because their grid does not match their listed size")
+    print(format_report(consistent))

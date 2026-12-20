@@ -354,8 +354,25 @@ def test_xden_load_skips_objects_not_downloaded(tmp_path):
     assert not r.is_measured("com_y") and not r.is_measured("mass")
     assert r.is_measured("size_y_m")
     assert r.files["image"] == os.path.join("dataset", "0", "ori_image.jpg")
+    assert r.info["size_mismatch"] == "" and r.info["max_density_kg_m3"] == "3000"
     assert "XDen-1K: 1 objects" in xden1k.format_report([r])
     assert "no XDen-1K objects" in xden1k.format_report([])
+
+
+def test_xden_objects_whose_grid_contradicts_their_listed_size_are_left_out(tmp_path):
+    # The bar is 5 cells long & 1 cell wide, but metadata claims a fat box:
+    # 8 cm long (fine) yet 7 cm wide, where the grid is one 2 cm cell wide.
+    write(tmp_path / "metadata.json", json.dumps({"0": {"category": "Bottle", "size": [7, 8, 2]}}))
+    write_ply(tmp_path / "dataset" / "0" / "dense_pc.ply", bar_points())
+    assert xden1k.load(str(tmp_path)) == []
+    (r,) = xden1k.load(str(tmp_path), include_inconsistent=True)
+    assert r.info["size_mismatch"] == "x: grid 2.0 cm vs listed 7.0 cm"
+
+
+def test_xden_size_check_allows_thin_objects_two_grid_cells():
+    # A 0.4 cm blade seen as 0.7 cm by a 0.15 cm grid: 75% off, but under two cells.
+    assert xden1k.size_mismatch((0.007, 0.2, 0.02), [0.4, 20, 2], voxel_m=0.0015) == ""
+    assert "y:" in xden1k.size_mismatch((0.007, 0.1, 0.02), [0.4, 20, 2], voxel_m=0.0015)
 
 
 # ---- Physics 101 ------------------------------------------------------------
@@ -468,6 +485,7 @@ def test_ycb_csv_round_trip_and_load(tmp_path):
     assert chips.values["mass"] == pytest.approx(0.205)
     assert chips.values["dim_1_m"] == pytest.approx(0.075)
     assert chips.values["dim_2_m"] == pytest.approx(0.250)
-    assert chips.files["mesh_url"].endswith("/google/001_chips_can_google_16k.tgz")
+    assert chips.files["mesh_url"].endswith(
+        "/berkeley/001_chips_can/001_chips_can_berkeley_meshes.tgz")
     assert recs["2"].object_id == "002-bleach_cleanser"   # some real folders use a hyphen
     assert recs["3"].object_id == "003" and recs["3"].files == {}   # no scan listed
