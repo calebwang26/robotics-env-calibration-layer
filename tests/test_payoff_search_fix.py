@@ -42,12 +42,12 @@ def pushes(sim):
 
 def counting(calibrator):
     """Record every batch the calibrator simulates."""
-    batches, score = [], calibrator.score
+    batches, paths = [], calibrator.paths
 
-    def recorded(units, loss, pushes):
+    def recorded(units, pushes):
         batches.append(np.array(units, dtype=float))
-        return score(units, loss, pushes)
-    calibrator.score = recorded
+        return paths(units, pushes)
+    calibrator.paths = recorded
     return batches
 
 
