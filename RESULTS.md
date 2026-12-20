@@ -2863,6 +2863,52 @@ uv run --env-file .env python -m physest.search.smoke_pipeline --set heldout4 --
 uv run --env-file .env python -m physest.search.smoke_pipeline --set heldout4 --cache-dir data/b28/cache --trace-dir data/b28/traces_photo --reverse-image
 ```
 
+### B29: classify then weigh vs the estimator vs direct reasoning (2026-12-20)
+
+Question: on objects nobody looked up, which way of guessing weight is best? Rules (written & committed before any paid call): `docs/b29_rules.md`. Code: `physest/estimator/b29.py`.
+
+- **Estimator:** `predict` with the default bundle (ABO + image2mass), photo & measured size.
+- **Classify then weigh:** Haiku (`claude-haiku-5-5`) sees only the photo & names a fine-grained category & materials. The text is matched, with SigLIP 2's text tower, to the 30 nearest ABO training-listing titles (31k listings, ABO-500 & validation rows removed). Weight = their median bbox density x the measured box; range = their 16th to 84th percentiles.
+- **Direct reasoning:** a separate Haiku call sees the photo & the measured size, reasons about parts & materials, & gives a weight & a 68% range.
+- Sets: HILO 237 objects (all with a view photo), Physics 101 100 (catalogue photo; box = cube of the measured volume), image2mass household 56 (photo `_1`). No subsets. 393 of 394 objects scored (Physics 101 `foam_05`: the vision answer failed to parse even after the retry).
+- e = |ln(pred / true)|: 0.69 is a factor of 2, 0.41 a factor of 1.5. "Range" = share of objects whose true weight fell inside the method's stated ~68% range.
+
+| set | method | n | median e | mean e | within 1.5x | within 2x | truth in range |
+|---|---|---|---|---|---|---|---|
+| HILO | estimator | 237 | 0.46 | 0.64 | 43% | 66% | 73% |
+| HILO | classify then weigh | 237 | 0.76 | 0.89 | 29% | 48% | 66% |
+| HILO | direct reasoning | 237 | 0.48 | 0.70 | 45% | 66% | 47% |
+| Physics 101 | estimator | 100 | 0.57 | 0.96 | 41% | 57% | 65% |
+| Physics 101 | classify then weigh | 100 | 2.29 | 2.20 | 6% | 13% | 31% |
+| Physics 101 | direct reasoning | 100 | 0.66 | 0.75 | 31% | 53% | 36% |
+| household | estimator | 56 | 0.34 | 0.42 | 57% | 86% | 84% |
+| household | classify then weigh | 56 | 0.88 | 1.02 | 30% | 43% | 66% |
+| household | direct reasoning | 56 | 0.35 | 0.38 | 59% | 88% | 48% |
+| pooled | estimator | 393 | 0.46 | 0.69 | 45% | 67% | 72% |
+| pooled | classify then weigh | 393 | 0.99 | 1.24 | 23% | 38% | 57% |
+| pooled | direct reasoning | 393 | 0.48 | 0.67 | 43% | 66% | 44% |
+
+Examples of what the vision model called things (method 2's input, with the nearest training title it matched): "white plastic hand scoop with a short scoop bowl & a long cylindrical handle" -> "AmazonBasics Light-Weight Plastic Cutlery Set"; "desktop stapler (light grey full-size staple press), molded plastic body" -> "AmazonBasics Plastic Desk Organizer Bundle"; "expanded polystyrene foam block" -> a protein shaker bottle (wrong); "capacitive stylus pen" -> "AmazonBasics Stylus Pen for Touchscreen Tablet Devices". The categories are good; the table lookup is where it goes wrong.
+
+#### What it says
+
+- **Classify then weigh is clearly the worst:** about twice the error of the other two (pooled median 0.99 vs 0.46 & 0.48), & on Physics 101 it is off by a factor of 10 in the middle (median predicted / true 0.11). It under-predicts everywhere (median predicted / true 0.65 on HILO, 0.67 on household).
+- **The estimator & direct reasoning are a tie on accuracy.** The estimator is ahead on Physics 101 (0.57 vs 0.66) & pooled by a hair (0.46 vs 0.48); direct is ahead by a hair on household & is the only one with a lower mean error pooled (0.67 vs 0.69). None of these gaps is bigger than the noise at these sizes.
+- **They differ on the stated range.** The estimator's ~68% range holds the truth 72% of the time pooled (65% to 84% per set); direct reasoning's holds it only 44% (36% to 48%), so its ranges are too narrow by about half. For a planner that needs a trustworthy spread, the estimator is better; for a bare number, Haiku looking at the photo & the size is about as good as a trained head.
+- **Why classify then weigh fails (a diagnosis, not tested further):** ABO is furniture & household goods, & its titles are marketing text (brands, pack sizes, languages), so the 30 nearest titles to "ceramic ramekin" or "foam block" are often unrelated products (a protein shaker, a luggage set). The median density of an unrelated product is not the density of the object. Listing boxes also carry packaging air, so densities from them under-predict objects that fill their box (Physics 101's cube stand-in fills it completely).
+
+#### Limits
+
+- Small sets, one run each, no confidence intervals; differences under about 0.05 in median e are not a ranking.
+- HILO's objects are coated matte white, so the vision model had no material cue (it said so, & guessed from shape).
+- Haiku may have seen these products or datasets in training (household items, Physics 101 photos), which would flatter methods 2 & 3 & not the estimator's training; it is also not the strongest model, so a larger model could do better on method 3.
+- Method 2's table only has ABO (image2mass has no titles), so it is weakest for small everyday items. A better match (product-type labels, or a reranker) was not tried: the rules were fixed before the run.
+- Physics 101's box is the cube of the measured volume, not a real bounding box; this hurts method 2 most.
+- Crash fix, stated: 106 vision answers (mostly the direct call) were cut off at `max_tokens=600` in the first run; failed parses are now retried once with `max_tokens=3000`. Prompts & the rules were not changed, & answers that parsed the first time were kept as they were. A text-tower API change (`get_text_features` returns an output object) was also fixed before any prediction was looked at.
+- Spend (ledger): 894 + 106 requests in total, $0.21 for everything including the 3-object cost check.
+
+Reproduce: `uv run --env-file .env python -m physest.estimator.b29` (needs the ABO + image2mass bundle & the test-set photos under `data/`), then `... b29 --score`.
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
