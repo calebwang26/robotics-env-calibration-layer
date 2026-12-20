@@ -61,9 +61,9 @@ smooth ceramic tile,unspecified (the paper does not say what slides on the sampl
 marble,unspecified (the paper does not say what slides on the sample),dry,kinetic,0.277,0.364,zhang2016,"Marble: avg 0.320, std 0.028; ten samples 0.344 0.306 0.335 0.325 0.277 0.287 0.296 0.344 0.364 0.325",marble;stone,
 polyethylene,polyethylene,dry,static,0.2,0.2,et_friction,Polyethylene | Polytehylene | Clean and Dry | static 0.2,polyethylene,
 polyethylene,steel,dry,static,0.2,0.2,et_friction,Polyethylene | Steel | Clean and Dry | static 0.2,polyethylene;steel,
-polyethylene (10 Polystone / Leisuretec grades),steel,dry,kinetic,0.18,0.22,azom_dotmar,"PE Polyethylene rows: 0.18 (M-Slide), 0.20 (six grades), 0.22 (three grades)",polyethylene;steel,named supplier stock-shape grades; the source does not describe them further
-"PET (Ertalyte, Ertalyte TX)",steel,dry,kinetic,0.18,0.22,azom_dotmar,"PETP Polyester rows: Ertalyte TX 0.18, Ertalyte 0.22",pet;steel,two named supplier stock-shape grades; may not represent bottle or film PET
-nylon (11 Ertalon / Nylatron grades),steel,dry,kinetic,0.14,0.4,azom_dotmar,"Nylon rows: 0.14 (Nylatron 703XL), 0.20, 0.30 (two), 0.35 (six), 0.40 (Ertalon 66GF-30)",nylon;steel,"a spread of named supplier grades; the source does not describe them further, so all are kept"
+polyethylene (10 Polystone / Leisuretec grades),steel,dry,unspecified,0.18,0.22,azom_dotmar,"PE Polyethylene rows: 0.18 (M-Slide), 0.20 (six grades), 0.22 (three grades)",polyethylene;steel,"named supplier stock-shape grades. static or kinetic is not stated by the source, so the row feeds the combined range only"
+"PET (Ertalyte, Ertalyte TX)",steel,dry,unspecified,0.18,0.22,azom_dotmar,"PETP Polyester rows: Ertalyte TX 0.18, Ertalyte 0.22",pet;steel,"two named supplier stock-shape grades; may not represent bottle or film PET. static or kinetic is not stated by the source, so the row feeds the combined range only"
+nylon (11 Ertalon / Nylatron grades),steel,dry,unspecified,0.14,0.4,azom_dotmar,"Nylon rows: 0.14 (Nylatron 703XL), 0.20, 0.30 (two), 0.35 (six), 0.40 (Ertalon 66GF-30)",nylon;steel,"a spread of named supplier grades, all kept. static or kinetic is not stated by the source, so the row feeds the combined range only"
 nylon,nylon,dry,static,0.15,0.25,et_friction,Nylon | Nylon | Clean and Dry | static 0.15 - 0.25,nylon,
 nylon,steel,dry,static,0.4,0.4,et_friction,Nylon | Steel | Clean and Dry | static 0.4,nylon;steel,
 nylon,unspecified (the paper does not say what slides on the sample),dry,kinetic,0.394,0.435,zhang2016,"Nylon: avg 0.412, std 0.015; eight samples 0.435 0.424 0.424 0.394 0.404 0.404 0.414 0.394",nylon,the paper does not say whether its nylon samples are fabric or solid
@@ -72,6 +72,11 @@ plexiglas (acrylic),steel,dry,static,0.4,0.5,et_friction,Plexiglas | Steel | Cle
 polystyrene,polystyrene,dry,static,0.5,0.5,et_friction,Polystyrene | Polystyrene | Clean and Dry | static 0.5,polystyrene,
 polystyrene,steel,dry,static,0.3,0.35,et_friction,Polystyrene | Steel | Clean and Dry | static 0.3 - 0.35,polystyrene;steel,
 PVC,plastic tape,dry,kinetic,0.229,0.229,akbar2019,PVC-plastic tape: mu_k 0.229 at dry contact (0.212 wet),pvc,the tape's plastic is not named
+stainless steel sled (400 grit),polypropylene film (non-textured),dry,kinetic,0.34,0.34,villacorta2013,"'For the film-on-metal tests, the kinetic COF of non-textured films was measured to be 0.340+-0.024'; the paper also cites Yamaguchi: 0.3 for steel on polypropylene",polypropylene;stainless_steel,the micro-textured films in the same paper (0.22 to 0.29) are not used: they are engineered surfaces
+polypropylene film (non-textured),polypropylene film,dry,kinetic,0.193,0.193,villacorta2013,'The non-textured films displayed a film-on-film COF of 0.193+-0.016',polypropylene,
+stainless steel sled,stainless steel substrate,dry,kinetic,0.24,0.24,villacorta2013,steel-on-steel control experiment: 'the experimental COF hereby measured (0.24+-0.05)',stainless_steel,"the paper's control run; it also quotes literature values of 0.17 to 0.65 for other stainless grades, not used here"
+polypropylene,steel,not stated,unspecified,0.3,0.3,mcneall_pp,Coefficient of friction against Steel: 0.3,polypropylene;steel,"static or kinetic is not stated by the source, so the row feeds the combined range only"
+polycarbonate,steel,not stated,unspecified,0.52,0.58,mcneall_pc,Coefficient of friction against Steel: 0.52-0.58,polycarbonate;steel,"static or kinetic is not stated by the source, so the row feeds the combined range only"
 rubber,rubber,dry,static,1.16,1.16,et_friction,Rubber | Rubber | Clean and Dry | static 1.16,rubber,
 rubber,cardboard,dry,static,0.5,0.8,et_friction,Rubber | Cardboard | Clean and Dry | static 0.5 - 0.8,rubber;cardboard,
 corrugated paperboard,rubber contact pad,dry,static,0.82,0.82,kim2019,'static-frictional coefficients between the corrugated paperboards and the rubber contact pad was 0.82 (+-0.02)',corrugated_cardboard;rubber,

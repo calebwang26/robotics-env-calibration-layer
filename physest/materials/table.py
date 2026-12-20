@@ -17,6 +17,8 @@ The three data files (plain CSV, so they open in any spreadsheet & diff well)
 What you get back
     lookup("PP")                -> the Material row for polypropylene, or None
     friction_estimate("oak")    -> ParamEstimate(mean, std, "dimensionless", ...)
+                                   kinetic (sliding) friction where the table
+                                   has it; see friction_estimate for the rule
     density_estimate("oak")     -> ParamEstimate(mean, std, "kg/m^3", ...)
 
     ParamEstimate is the shared "best guess +- uncertainty, with a source"
@@ -36,7 +38,7 @@ import csv
 import math
 import re
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -79,6 +81,21 @@ FRICTION_MIN_REL_STD = 0.20
 # moisture & manufacturing differences that a single handbook value hides.
 DENSITY_MIN_REL_STD = 0.05
 
+# ---- Kinds of friction ------------------------------------------------------
+#
+# A published pair row is one of:
+#   static       the coefficient to overcome to START sliding
+#   kinetic      the coefficient WHILE sliding (also called sliding or dynamic)
+#   unspecified  the source gives a number but does not say which
+PAIR_KINDS = ("static", "kinetic", "unspecified")
+# What friction_estimate can be asked for:
+#   kinetic / static  only the pair rows of that kind
+#   combined          every pair row, all three kinds together
+#   auto              kinetic if the material has a kinetic row, else combined.
+#                     This is the default: an object being pushed is sliding,
+#                     so kinetic is the right number where one was published.
+ESTIMATE_KINDS = ("auto", "kinetic", "static", "combined")
+
 
 class MaterialTableError(ValueError):
     """A data file is malformed. The message names the file, row & problem."""
@@ -107,7 +124,7 @@ class FrictionPair:
     surface_a: str
     surface_b: str
     condition: str   # e.g. "dry"
-    kind: str        # "static" (to start sliding) or "kinetic" (while sliding)
+    kind: str        # "static", "kinetic" or "unspecified" (see PAIR_KINDS)
     low: float
     high: float
     source: Source
@@ -124,6 +141,14 @@ class Material:
     return the default. friction_as names another entry whose friction range
     this one borrows (pine borrows "wood", because the sources' wood rows name
     no species).
+
+    Friction comes as three ranges, each the envelope (lowest low to highest
+    high) of the published pair rows behind it:
+        friction_kinetic_*  kinetic rows only
+        friction_static_*   static rows only
+        friction_*          every row: kinetic, static & unspecified together
+    The *_sources tuples of the kinetic & static ranges are worked out from
+    the pair rows at load time, not typed into the file.
     """
 
     name: str
@@ -139,6 +164,12 @@ class Material:
     friction_sources: tuple[Source, ...]
     friction_as: str
     friction_note: str
+    friction_kinetic_low: float | None = None
+    friction_kinetic_high: float | None = None
+    friction_kinetic_sources: tuple[Source, ...] = ()
+    friction_static_low: float | None = None
+    friction_static_high: float | None = None
+    friction_static_sources: tuple[Source, ...] = ()
 
     @property
     def has_density(self):
@@ -147,6 +178,31 @@ class Material:
     @property
     def has_friction(self):
         return self.friction_low is not None
+
+    @property
+    def has_kinetic_friction(self):
+        return self.friction_kinetic_low is not None
+
+    @property
+    def has_static_friction(self):
+        return self.friction_static_low is not None
+
+    def friction_range(self, kind="combined"):
+        """(low, high, sources) for "kinetic", "static" or "combined".
+
+        low & high are None when the material has no pair row of that kind.
+        """
+        if kind == "kinetic":
+            return self.friction_kinetic_low, self.friction_kinetic_high, self.friction_kinetic_sources
+        if kind == "static":
+            return self.friction_static_low, self.friction_static_high, self.friction_static_sources
+        if kind == "combined":
+            return self.friction_low, self.friction_high, self.friction_sources
+        raise ValueError(f"kind must be 'kinetic', 'static' or 'combined', got {kind!r}")
+
+    def auto_friction_kind(self):
+        """Which range the default ("auto") uses: kinetic if present, else combined."""
+        return "kinetic" if self.has_kinetic_friction else "combined"
 
 
 @dataclass(frozen=True)
@@ -165,18 +221,35 @@ class MaterialTable:
         name = self.index.get(normalise(material_name))
         return None if name is None else self.materials[name]
 
-    def pairs_for(self, material_name):
-        """The published pair rows behind a material's friction range."""
+    def pairs_for(self, material_name, kind="combined"):
+        """The published pair rows behind a material's friction range.
+
+        kind="combined" gives every row; "kinetic" or "static" only those.
+        """
         m = self.lookup(material_name)
         if m is None:
             return ()
         key = m.friction_as or m.name
-        return tuple(p for p in self.pairs if key in p.applies_to)
+        return tuple(p for p in self.pairs if key in p.applies_to
+                     and (kind == "combined" or p.kind == kind))
 
-    def friction_range(self):
-        """(low, high) envelope over every material that has friction."""
-        rows = [m for m in self.materials.values() if m.has_friction]
-        return min(m.friction_low for m in rows), max(m.friction_high for m in rows)
+    def friction_ranges(self, kind="auto"):
+        """[(low, high), ...]: one range of the asked kind per material that has it.
+
+        With "auto" each material gives its kinetic range if it has one, else
+        its combined range, i.e. what friction_estimate returns by default.
+        """
+        out = []
+        for m in self.materials.values():
+            low, high, _ = m.friction_range(m.auto_friction_kind() if kind == "auto" else kind)
+            if low is not None:
+                out.append((low, high))
+        return out
+
+    def friction_range(self, kind="combined"):
+        """(low, high) envelope of that kind over every material that has it."""
+        rows = self.friction_ranges(kind)
+        return min(low for low, _ in rows), max(high for _, high in rows)
 
     def density_range(self):
         """(low, high) envelope over every material that has density."""
@@ -204,8 +277,10 @@ _PAIR_COLS = ["surface_a", "surface_b", "condition", "kind", "low", "high",
 _MATERIAL_COLS = ["name", "aliases", "category",
                   "density_low", "density_high", "density_sources",
                   "density_says", "density_note",
-                  "friction_low", "friction_high", "friction_sources",
-                  "friction_as", "friction_note"]
+                  "friction_low", "friction_high",
+                  "friction_kinetic_low", "friction_kinetic_high",
+                  "friction_static_low", "friction_static_high",
+                  "friction_sources", "friction_as", "friction_note"]
 
 
 def _read_csv(path, columns):
@@ -291,8 +366,8 @@ def _load_pairs(path, sources):
         for col in ("surface_a", "surface_b", "condition", "source_says"):
             if not row[col]:
                 raise MaterialTableError(f"{where}: {col} is empty")
-        if row["kind"] not in ("static", "kinetic"):
-            raise MaterialTableError(f"{where}: kind must be 'static' or 'kinetic', got {row['kind']!r}")
+        if row["kind"] not in PAIR_KINDS:
+            raise MaterialTableError(f"{where}: kind must be one of {PAIR_KINDS}, got {row['kind']!r}")
         low = _positive(row["low"], f"{where} low")
         high = _positive(row["high"], f"{where} high")
         if low > high:
@@ -325,10 +400,12 @@ def load_table(data_dir=DATA_DIR):
         (no number without a source, no source without a number);
       - every source key exists in sources.csv & has an http(s) URL;
       - no name or alias is used twice, after normalising;
-      - each material's friction range is exactly the envelope (lowest low,
-        highest high) of the pair rows that apply to it, & lists exactly
-        their sources. So a friction number can't be typed into
-        materials.csv without a published pair row behind it.
+      - each material's combined friction range is exactly the envelope
+        (lowest low, highest high) of the pair rows that apply to it, & lists
+        exactly their sources; its kinetic range is exactly the envelope of
+        its kinetic pair rows, & its static range that of its static rows
+        (empty when it has no row of that kind). So a friction number can't
+        be typed into materials.csv without a published pair row behind it.
     """
     data_dir = Path(data_dir)
     sources = _load_sources(data_dir / "sources.csv")
@@ -366,6 +443,10 @@ def load_table(data_dir=DATA_DIR):
             if low is None and found:
                 raise MaterialTableError(f"{where}: {prefix} has a source but no number")
             ranges[prefix] = (low, high, found)
+        # The kinetic & static ranges have no source cell of their own: their
+        # sources are taken from the pair rows further down.
+        for prefix in ("friction_kinetic", "friction_static"):
+            ranges[prefix] = _range(row, prefix, where)
         # The source's own words must be recorded next to a density number.
         if ranges["density"][0] is not None and not row["density_says"]:
             raise MaterialTableError(f"{where}: density_says is empty (quote what the source gives)")
@@ -377,7 +458,11 @@ def load_table(data_dir=DATA_DIR):
             density_says=row["density_says"], density_note=row["density_note"],
             friction_low=ranges["friction"][0], friction_high=ranges["friction"][1],
             friction_sources=ranges["friction"][2],
-            friction_as=row["friction_as"], friction_note=row["friction_note"])
+            friction_as=row["friction_as"], friction_note=row["friction_note"],
+            friction_kinetic_low=ranges["friction_kinetic"][0],
+            friction_kinetic_high=ranges["friction_kinetic"][1],
+            friction_static_low=ranges["friction_static"][0],
+            friction_static_high=ranges["friction_static"][1])
 
     if not materials:
         raise MaterialTableError(f"{path.name}: no materials")
@@ -390,7 +475,7 @@ def load_table(data_dir=DATA_DIR):
                     f"friction_pairs.csv line {n}: applies_to names unknown material {name!r}")
 
     # Tie each material's friction range to its published pair rows.
-    for m in materials.values():
+    for name, m in list(materials.items()):
         where = f"materials.csv ({m.name})"
         own = [p for p in pairs if m.name in p.applies_to]
         if m.friction_as:
@@ -405,7 +490,7 @@ def load_table(data_dir=DATA_DIR):
         else:
             used = own
         if not used:
-            if m.has_friction:
+            if m.has_friction or m.has_kinetic_friction or m.has_static_friction:
                 raise MaterialTableError(f"{where}: friction is given but no pair row applies to it")
             continue
         low, high = min(p.low for p in used), max(p.high for p in used)
@@ -416,6 +501,28 @@ def load_table(data_dir=DATA_DIR):
             raise MaterialTableError(
                 f"{where}: friction_sources must list exactly the sources of its pair rows: "
                 f"{sorted({p.source.key for p in used})}")
+
+        # The same envelope rule, separately for the kinetic & the static rows.
+        by_kind = {}
+        for kind in ("kinetic", "static"):
+            rows = [p for p in used if p.kind == kind]
+            low, high, _ = m.friction_range(kind)
+            if not rows:
+                if low is not None:
+                    raise MaterialTableError(
+                        f"{where}: a {kind} friction range is given but it has no {kind} pair row")
+                by_kind[kind] = ()
+                continue
+            want_low, want_high = min(p.low for p in rows), max(p.high for p in rows)
+            if low is None or not _same(low, want_low) or not _same(high, want_high):
+                raise MaterialTableError(
+                    f"{where}: {kind} friction range must be the envelope of its {kind} "
+                    f"pair rows, {want_low:g} to {want_high:g}")
+            # Sources in sources.csv order, each once.
+            keys = {p.source.key for p in rows}
+            by_kind[kind] = tuple(s for s in sources.values() if s.key in keys)
+        materials[name] = replace(m, friction_kinetic_sources=by_kind["kinetic"],
+                                  friction_static_sources=by_kind["static"])
 
     return MaterialTable(materials=materials, pairs=pairs, sources=sources, index=index)
 
@@ -464,12 +571,20 @@ def _default(midpoints, envelope, what, why):
                   f"physest/materials/materials.csv")
 
 
-def default_friction(table=None, why="material not given"):
-    """The wide friction fallback used when a material can't be looked up."""
+def default_friction(table=None, why="material not given", kind="auto"):
+    """The wide friction fallback used when a material can't be looked up.
+
+    Built from the table's ranges of the asked kind, so a default asked for
+    with kind="static" is made of static ranges. With "auto" each material
+    contributes what friction_estimate would return for it by default (its
+    kinetic range if it has one, else its combined range).
+    """
     table = table or default_table()
-    mids = [(m.friction_low + m.friction_high) / 2
-            for m in table.materials.values() if m.has_friction]
-    return _default(mids, table.friction_range(), FRICTION_UNITS, why)
+    _check_kind(kind)
+    rows = table.friction_ranges(kind)
+    mids = [(low + high) / 2 for low, high in rows]
+    envelope = (min(low for low, _ in rows), max(high for _, high in rows))
+    return _default(mids, envelope, FRICTION_UNITS, f"{why}; friction kind asked for: {kind}")
 
 
 def default_density(table=None, why="material not given"):
@@ -480,29 +595,67 @@ def default_density(table=None, why="material not given"):
     return _default(mids, table.density_range(), DENSITY_UNITS, why)
 
 
-def friction_estimate(material_name, table=None):
-    """Sliding friction for a material, as a ParamEstimate.
+def _check_kind(kind):
+    if kind not in ESTIMATE_KINDS:
+        raise ValueError(f"kind must be one of {ESTIMATE_KINDS}, got {kind!r}")
 
-    Known material with a sourced range: mean = midpoint, std from the range
-    (see RANGE_Z & FRICTION_MIN_REL_STD above), source "material_table",
-    reference = the source URL(s).
-    Unknown material, or one with no sourced friction: the wide default,
-    source "default".
+
+# How each range is described in an estimate's reference text.
+_KIND_LABEL = {
+    "kinetic": "kinetic (sliding) friction",
+    "static": "static friction",
+    "combined": "combined friction (static, kinetic & unspecified rows together)",
+}
+
+
+def friction_estimate(material_name, table=None, kind="auto"):
+    """Friction for a material, as a ParamEstimate.
+
+    kind chooses which published values are used:
+        "auto"      (default) the kinetic range if the material has at least
+                    one kinetic pair row, else the combined range. An object
+                    being pushed is sliding, so kinetic is the right number
+                    for the simulator's sliding coefficient where it exists.
+        "kinetic"   kinetic rows only
+        "static"    static rows only
+        "combined"  every row, all kinds together
+
+    Known material with a range of that kind: mean = midpoint, std from the
+    range (see RANGE_Z & FRICTION_MIN_REL_STD above), source "material_table".
+    The reference text starts by saying which range was used, e.g.
+        "kinetic (sliding) friction, envelope of 5 pair rows: https://..."
+    or, when "auto" had to fall back,
+        "combined friction (...), envelope of 2 pair rows (no kinetic pair
+         row for 'pet'): https://..."
+    so the choice stays visible to whoever reads the estimate later.
+
+    Unknown material, or no range of the asked kind: the wide default, source
+    "default", with the reason in the reference. Asking for "kinetic" or
+    "static" explicitly never falls back to another kind.
 
     The value is meant to be used directly as the object-table pair friction
     (what Part A calls `friction`); see README.md for why.
     """
     table = table or default_table()
+    _check_kind(kind)
     m = table.lookup(material_name)
     if m is None:
-        return default_friction(table, why=f"unknown material {material_name!r}")
+        return default_friction(table, why=f"unknown material {material_name!r}", kind=kind)
     if not m.has_friction:
-        return default_friction(table, why=f"no sourced friction for {m.name!r}")
+        return default_friction(table, why=f"no sourced friction for {m.name!r}", kind=kind)
+
+    used = m.auto_friction_kind() if kind == "auto" else kind
+    low, high, sources = m.friction_range(used)
+    if low is None:
+        return default_friction(table, why=f"no {used} pair row for {m.name!r}", kind=kind)
+    n = len(table.pairs_for(m.name, used))
+    fell_back = f" (no kinetic pair row for {m.name!r})" if kind == "auto" and used != "kinetic" else ""
     return ParamEstimate(
-        mean=(m.friction_low + m.friction_high) / 2,
-        std=_std(m.friction_low, m.friction_high, FRICTION_MIN_REL_STD),
+        mean=(low + high) / 2,
+        std=_std(low, high, FRICTION_MIN_REL_STD),
         units=FRICTION_UNITS, source="material_table",
-        reference=_reference(m.friction_sources))
+        reference=f"{_KIND_LABEL[used]}, envelope of {n} pair row{'s' if n != 1 else ''}"
+                  f"{fell_back}: {_reference(sources)}")
 
 
 def density_estimate(material_name, table=None):

@@ -14,8 +14,9 @@ import shutil
 import pytest
 
 from estimates import KNOWN_UNITS, ObjectEstimate, ParamEstimate, from_dict, to_dict
-from physest.materials import (DENSITY_MIN_REL_STD, DENSITY_UNITS, FRICTION_MIN_REL_STD,
-                               RANGE_Z, MaterialTableError, default_density,
+from physest.materials import (DENSITY_MIN_REL_STD, DENSITY_UNITS, ESTIMATE_KINDS,
+                               FRICTION_MIN_REL_STD, PAIR_KINDS, RANGE_Z,
+                               MaterialTableError, default_density,
                                default_friction, default_table, density_estimate,
                                friction_estimate, load_table, lookup, normalise)
 from physest.materials.table import DATA_DIR
@@ -101,7 +102,7 @@ def test_ranges_are_ordered_and_positive(table):
             assert 0 < m.friction_low <= m.friction_high, m.name
     for p in table.pairs:
         assert 0 < p.low <= p.high
-        assert p.kind in ("static", "kinetic")
+        assert p.kind in PAIR_KINDS
 
 
 def test_friction_range_is_the_envelope_of_its_published_pairs(table):
@@ -115,6 +116,39 @@ def test_friction_range_is_the_envelope_of_its_published_pairs(table):
         assert math.isclose(m.friction_low, min(p.low for p in pairs))
         assert math.isclose(m.friction_high, max(p.high for p in pairs))
         assert {s.key for s in m.friction_sources} == {p.source.key for p in pairs}
+
+
+@pytest.mark.parametrize("kind", ["kinetic", "static"])
+def test_kinetic_and_static_ranges_are_the_envelope_of_their_own_pair_rows(table, kind):
+    """The kinetic range may only come from kinetic pair rows (same for static).
+
+    Walks the shipped rows directly, so it fails if a kinetic number is typed
+    into materials.csv that its kinetic pair rows don't support, or if a
+    material has kinetic rows but no kinetic range.
+    """
+    some = 0
+    for m in table.materials.values():
+        pairs = table.pairs_for(m.name, kind)
+        low, high, sources = m.friction_range(kind)
+        assert all(p.kind == kind for p in pairs)
+        if not pairs:
+            assert low is None and high is None and not sources, (m.name, kind)
+            continue
+        some += 1
+        assert low is not None, f"{m.name}: has {kind} pair rows but no {kind} range"
+        assert math.isclose(low, min(p.low for p in pairs)), (m.name, kind)
+        assert math.isclose(high, max(p.high for p in pairs)), (m.name, kind)
+        assert {s.key for s in sources} == {p.source.key for p in pairs}, (m.name, kind)
+        # A one-kind range can never reach outside the combined range.
+        assert m.friction_low <= low <= high <= m.friction_high, (m.name, kind)
+    assert some >= 20
+
+
+def test_unspecified_rows_feed_the_combined_range_only(table):
+    # PET's only rows are a supplier table that doesn't say static or kinetic.
+    pet = lookup("PET")
+    assert {p.kind for p in table.pairs_for("PET")} == {"unspecified"}
+    assert pet.has_friction and not pet.has_kinetic_friction and not pet.has_static_friction
 
 
 def test_unused_pair_rows_say_why(table):
@@ -169,12 +203,86 @@ def test_friction_estimate_for_a_known_material(table):
     assert isinstance(est, ParamEstimate)
     assert est.source == "material_table"
     assert est.units == "dimensionless" == KNOWN_UNITS["friction"]
-    assert est.mean == pytest.approx((m.friction_low + m.friction_high) / 2)
-    # The stated interval: the range is mean +- 1.96 std (a central 95%).
-    assert est.mean - RANGE_Z * est.std == pytest.approx(m.friction_low)
-    assert est.mean + RANGE_Z * est.std == pytest.approx(m.friction_high)
-    for s in m.friction_sources:
+    # Oak has kinetic pair rows, so the default answer is its kinetic range.
+    assert m.has_kinetic_friction
+    assert est.mean == pytest.approx((m.friction_kinetic_low + m.friction_kinetic_high) / 2)
+    # Oak's kinetic range is narrow enough that the 20% floor sets the std.
+    assert est.std == pytest.approx(FRICTION_MIN_REL_STD * est.mean)
+    assert est.reference.startswith("kinetic")
+    # The stated interval, seen on the wider combined range where the floor
+    # does not bite: the range is mean +- 1.96 std (a central 95%).
+    wide = friction_estimate("oak", kind="combined")
+    assert wide.mean - RANGE_Z * wide.std == pytest.approx(m.friction_low)
+    assert wide.mean + RANGE_Z * wide.std == pytest.approx(m.friction_high)
+    for s in m.friction_kinetic_sources:
         assert s.url in est.reference
+
+
+def test_default_kind_is_kinetic_where_a_kinetic_row_exists(table):
+    """kind="auto": kinetic if the material has a kinetic row, else combined,
+    & the reference says which one was used."""
+    assert friction_estimate("oak") == friction_estimate("oak", kind="auto")
+    n_kinetic = n_fallback = 0
+    for m in table.materials.values():
+        if not m.has_friction:
+            continue
+        est = friction_estimate(m.name)
+        assert est.source == "material_table"
+        if m.has_kinetic_friction:
+            n_kinetic += 1
+            assert est == friction_estimate(m.name, kind="kinetic"), m.name
+            assert est.reference.startswith("kinetic (sliding) friction"), m.name
+            assert "no kinetic pair row" not in est.reference
+        else:
+            n_fallback += 1
+            combined = friction_estimate(m.name, kind="combined")
+            assert (est.mean, est.std) == (combined.mean, combined.std), m.name
+            assert est.reference.startswith("combined friction"), m.name
+            assert "no kinetic pair row" in est.reference, m.name
+    assert n_kinetic >= 25 and n_fallback >= 1
+
+
+def test_static_and_combined_can_be_asked_for_explicitly():
+    m = lookup("steel")
+    static = friction_estimate("steel", kind="static")
+    combined = friction_estimate("steel", kind="combined")
+    kinetic = friction_estimate("steel", kind="kinetic")
+    assert static.mean == pytest.approx((m.friction_static_low + m.friction_static_high) / 2)
+    assert combined.mean == pytest.approx((m.friction_low + m.friction_high) / 2)
+    assert kinetic.mean == pytest.approx((m.friction_kinetic_low + m.friction_kinetic_high) / 2)
+    assert static.reference.startswith("static friction")
+    assert combined.reference.startswith("combined friction")
+    assert kinetic.reference.startswith("kinetic (sliding) friction")
+    # Kinetic friction of steel is published lower & tighter than static.
+    assert kinetic.mean < static.mean and kinetic.std < combined.std
+    assert "https://" in static.reference and "https://" in combined.reference
+
+
+def test_explicit_kind_never_falls_back_to_another_kind():
+    # Acrylic has static rows only: asking for kinetic must not hand back
+    # static numbers under a kinetic label. It gets the labelled default.
+    m = lookup("acrylic")
+    assert m.has_static_friction and not m.has_kinetic_friction
+    est = friction_estimate("acrylic", kind="kinetic")
+    assert est.source == "default" and "no kinetic pair row" in est.reference
+    assert friction_estimate("acrylic", kind="static").source == "material_table"
+    assert friction_estimate("acrylic").source == "material_table"   # auto -> combined
+
+
+def test_unknown_kind_is_an_error():
+    assert ESTIMATE_KINDS == ("auto", "kinetic", "static", "combined")
+    with pytest.raises(ValueError, match="kind must be one of"):
+        friction_estimate("oak", kind="sliding")
+    with pytest.raises(ValueError, match="kind must be one of"):
+        default_friction(kind="unspecified")
+
+
+def test_polypropylene_and_polycarbonate_are_sourced(table):
+    pp, pc = lookup("PP"), lookup("PC")
+    assert pp.has_kinetic_friction and friction_estimate("PP").reference.startswith("kinetic")
+    # Polycarbonate: one supplier value that doesn't say static or kinetic.
+    assert pc.has_friction and not pc.has_kinetic_friction
+    assert "no kinetic pair row" in friction_estimate("PC").reference
 
 
 def test_density_estimate_for_a_known_material():
@@ -215,10 +323,16 @@ def test_unknown_material_gets_the_labelled_default(table):
     # The same numbers whether called by name or directly.
     assert (f.mean, f.std) == (default_friction().mean, default_friction().std)
     assert (d.mean, d.std) == (default_density().mean, default_density().std)
+    assert "friction kind asked for: auto" in f.reference
     # "Wide": the default is at least as uncertain as any single material.
-    low, high = table.friction_range()
+    # It is built from the same ranges the default kind ("auto") hands out.
+    low, high = table.friction_range("auto")
     assert low < f.mean < high
     assert f.std == pytest.approx((high - low) / (2 * RANGE_Z))
+    for kind in ("kinetic", "static", "combined"):
+        k_low, k_high = table.friction_range(kind)
+        k = default_friction(kind=kind)
+        assert k.source == "default" and k.std == pytest.approx((k_high - k_low) / (2 * RANGE_Z))
     for m in table.materials.values():
         if m.has_friction:
             assert friction_estimate(m.name).std <= f.std, m.name
@@ -266,6 +380,15 @@ def test_estimates_pass_the_shared_format_checks(tmp_path):
     ("materials.csv", ("name", "silicone"), "friction_sources", "et_friction", "source but no number"),
     ("materials.csv", ("name", "oak"), "density_sources", "made_up_book", "unknown source key"),
     ("materials.csv", ("name", "oak"), "density_says", "", "density_says"),
+    # a kinetic or static number that the pair rows of that kind don't support
+    ("materials.csv", ("name", "oak"), "friction_kinetic_high", "0.6", "kinetic friction range must be the envelope"),
+    ("materials.csv", ("name", "oak"), "friction_kinetic_low", "0.2", "kinetic friction range must be the envelope"),
+    ("materials.csv", ("name", "oak"), "friction_static_low", "0.3", "static friction range must be the envelope"),
+    ("materials.csv", ("name", "pet"), "friction_kinetic_low", "0.18", "both be given"),
+    ("materials.csv", ("name", "acrylic"), "friction_kinetic_low", "0.4", "both be given"),
+    ("friction_pairs.csv", ("surface_a", "smooth ceramic tile"), "kind", "static", "kinetic friction range is given but it has no kinetic pair row"),
+    ("friction_pairs.csv", ("surface_a", "plexiglas (acrylic)"), "kind", "kinetic", "kinetic friction range must be the envelope"),
+    ("friction_pairs.csv", ("surface_a", "polycarbonate"), "kind", "kinetic", "kinetic friction range must be the envelope"),
     # a friction number that the pair rows don't support
     ("materials.csv", ("name", "oak"), "friction_high", "0.9", "envelope of its pair rows"),
     ("friction_pairs.csv", ("surface_a", "smooth ceramic tile"), "applies_to", "marble", "no pair row applies"),
