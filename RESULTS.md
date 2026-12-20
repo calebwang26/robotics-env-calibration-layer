@@ -78,6 +78,142 @@ These came from one-off scripts that are not in the repo.
 3. Choose more informative pushes (A8), mainly for friction.
 4. Train on more pairs. At this speed, 100k pairs should take roughly 75 s to generate on CPU, so A7 (GPU generation) isn't needed for this scene.
 
+## Wider mass range: 0.05 to 10 kg (2026-12-19)
+
+**With every change applied, one editor gets mass to within about 4 to 6% of the object's own weight across 0.05 to 10 kg,** & beats a 300-simulation CMA-ES search on mass & friction. The changes that matter, in order: log-scale mass, pushes scaled to the object's weight, & 100k training pairs. Self-correction also helps, but much less than data.
+
+The mass range was picked from Caleb's ABO data (B1): product weights have a 5th percentile of 0.03 kg, a median of 0.9 kg & a 75th percentile of 5.9 kg. About 5% are above 44 kg, which this still doesn't cover.
+
+### Setup
+
+| | |
+|---|---|
+| Code | branch `wide-mass-range`; the narrow setup's data & results are unchanged (checked bit for bit, & a retrain gives 13.9% again) |
+| Objects | masses spread evenly on a log scale from 0.05 to 10 kg; friction & center of mass as before |
+| Nominal mass | a rough guess, usually within a factor of 1.6 of the truth (std 0.5 in log mass), standing in for Part B's estimate |
+| Test | 3,000 new objects, identical for every method |
+| Metrics | mass: median error as % of the object's own mass. Friction & com: mean error as % of range. New push: box-path error (cm) when the predicted parameters are re-simulated under pushes the editor never saw, the same for every method |
+| Seeds | 3 training seeds per variant; ± is half the spread between them |
+| Hardware & versions | as for A5 |
+
+```
+uv run python -m eval.run_wide_mass      # one change at a time, ~45 min
+uv run python -m eval.run_data_vs_steps  # more data vs longer training, ~17 min
+uv run python -m eval.run_self_correct --ckpt checkpoints/narrow.pt
+```
+
+`checkpoints/narrow.pt` comes from the A5 commands; train it with `--out checkpoints/narrow.pt`. The default `eval.run_phase1` command expects `checkpoints/editor.pt`.
+
+### One change at a time
+
+Each row adds one change to the row above, & trains on 20k pairs for 30 epochs unless stated.
+
+| variant | mass 0.05-0.2 kg | mass 0.2-2 kg | mass 2-10 kg | friction (3 bands) | com (3 bands) | new push cm (3 bands) |
+|---|---|---|---|---|---|---|
+| current editor (0.2 to 2 kg, fixed pushes) | 70 ±5 | 15 ±1 | 58 ±0 | 17 / 16 / 37 | 15 / 15 / 24 | 3.7 / 3.7 / 16.8 |
+| + rough mass guess | 40 ±3 | 13 ±1 | 57 ±1 | 19 / 15 / 33 | 14 / 15 / 23 | 3.4 / 3.4 / 15.7 |
+| + range 0.05 to 10 kg | 40 ±2 | 22 ±1 | 24 ±0 | 18 / 18 / 24 | 18 / 19 / 24 | 3.8 / 4.6 / 6.7 |
+| + log-scale mass | 16 ±0 | 17 ±1 | 22 ±0 | 16 / 17 / 23 | 15 / 17 / 23 | 3.1 / 4.1 / 6.4 |
+| + pushes scaled to the guessed weight | 19 ±1 | 16 ±1 | 14 ±1 | 15 / 17 / 21 | 15 / 15 / 17 | 2.8 / 3.5 / 4.1 |
+| + 100k pairs (30 epochs) | **6 ±0** | **4 ±0** | **6 ±0** | 8 / 8 / 12 | 7 / 7 / 9 | 1.5 / 1.7 / 2.3 |
+| the rough guess alone | 30 | 33 | 29 | 33 / 34 / 34 | 33 / 34 / 33 | 6.3 / 9.5 / 9.9 |
+
+- **Widening the range alone trades accuracy:** heavy objects improve, but the original 0.2 to 2 kg band gets worse (13% to 22%).
+- **Log-scale mass** fixes light objects (40% to 16%).
+- **Scaled pushes** fix heavy ones. With the old 5 to 20 N pushes, 68% of pushes on a 2 to 10 kg box moved it less than 1 cm; scaled, 10% did.
+- **Uncertainty is honest from log-scale mass on.** The truth fell within 1 std 60 to 65% of the time in every band (ideal 68%); the current editor managed 31% on heavy objects, so it was wrong without knowing it.
+
+### More data, or just longer training?
+
+The 100k run also took 5 times as many training steps. Same steps, single seed:
+
+| | mass (3 bands) | friction | com | new push cm |
+|---|---|---|---|---|
+| 20k pairs, 150 epochs | 14 / 9 / 12 | 14 / 14 / 18 | 11 / 12 / 15 | 2.3 / 2.6 / 3.3 |
+| 100k pairs, 30 epochs | 6 / 4 / 6 | 8 / 8 / 12 | 7 / 7 / 9 | 1.5 / 1.8 / 2.3 |
+
+Longer training helps (compare 19 / 16 / 14 for mass at 30 epochs), but **most of the gain is from data**, more than A5's small gap between training & validation error suggested.
+
+### Against CMA-ES, on the same 60 objects per band
+
+| | mass (3 bands) | friction | com | new push cm |
+|---|---|---|---|---|
+| editor, 100k pairs | 6 / 3 / 7 | 8 / 7 / 11 | 7 / 6 / 10 | 1.6 / 1.7 / 2.3 |
+| CMA-ES, ~300 simulations | 11 / 6 / 12 | 10 / 12 / 21 | 6 / 5 / 11 | 1.4 / 1.3 / 2.5 |
+
+The editor is now more accurate on mass & friction; CMA-ES is still slightly better on center of mass & on re-simulated paths for light & medium objects. CMA-ES searches the whole wide range from scratch with the same ~300-simulation budget as in A5.
+
+### Self-correction (on the narrow A5 editor)
+
+Predict, re-simulate with the prediction, give the editor the new comparison, repeat. "Keep best" keeps the round whose simulation best matches the recording, which needs no ground truth. 200 test objects, one trained editor:
+
+| method | simulations | mean parameter error % | new push cm |
+|---|---|---|---|
+| editor, one shot | 1 | 14.1 | 3.92 |
+| editor, 3 rounds, keep best | 4 | 11.5 | 3.14 |
+| editor, 10 rounds, keep best | 11 | 11.1 | 3.08 |
+| CMA-ES from the middle of the range | 104 | 10.9 | 2.63 |
+| CMA-ES from the editor's answer | 104 | 8.0 | 1.89 |
+| CMA-ES from the middle of the range | 304 | 6.3 | 1.45 |
+| CMA-ES from the editor's answer | 304 | 5.9 | 1.25 |
+
+It levels off after about 3 rounds, probably because the editor rarely saw close pairs in training. Starting a search from the editor's answer helps most when simulations are limited.
+
+### Limits
+
+- Still sim to sim, noise-free, one box shape & size, inertia of a uniform box.
+- The rough guess has the same quality for every object; Part B's real error will vary by object.
+- 2 of 100,000 training pairs went unstable in simulation & were kept. CMA-ES occasionally tries combinations that blow up (a 0.05 kg box under pushes sized for a heavy guess); they score badly & aren't chosen.
+- Friction is still 0.2 to 1.0; Part B's material table has values below that (ABS plastic 0.14).
+
+### What this suggests next
+
+1. Make the wide setup the default once this is reviewed, & train on more than 100k pairs: the curve hasn't flattened.
+2. Widen friction to cover the material table (about 0.05 to 1.2).
+3. Retrain with close pairs mixed in, so self-correction can keep improving past round 3.
+4. Add observation noise. Testing on real pushes (A12) is blocked: both public datasets are gone, so it would need our own recordings.
+
+## Wider friction range: 0.1 to 1.2 (2026-12-19)
+
+**Widening friction works: with log-scale friction & a rough friction guess, friction error is 7 to 9% for slippery & ordinary objects, & mass stays at 4 to 5%.** Objects with friction above 1.0 remain the weak spot, at about 15%.
+
+The range comes from Part B's material table (B6): its dry sliding (kinetic) values run from 0.12 to 1.0, & most starting (static) values stay below 1.1. MuJoCo uses one friction value, so 0.1 to 1.2 covers almost all of it. It leaves out metal on metal & rubber (up to 1.6 & beyond).
+
+### Setup
+
+As for the wide mass range, plus: test friction spread evenly on a log scale from 0.1 to 1.2. Every editor trains on 100k pairs for 30 epochs, **one seed each** (three 100k seeds differed by under 1 point before). The rough friction guess has the same quality as the mass guess (usually within a factor of 1.6), standing in for Part B's material-table estimate. Scores are by friction band: 823 slippery (0.1 to 0.2), 1,959 middle (0.2 to 1.0) & 218 grippy (1.0 to 1.2) objects. Friction & mass errors are medians as % of the object's own value.
+
+```
+uv run python -m eval.run_wide_friction   # ~35 min
+```
+
+### Results
+
+| variant | friction (slippery / middle / grippy) | mass | com % of range | new push cm |
+|---|---|---|---|---|
+| wide mass only (friction 0.2 to 1.0) | 23 / 11 / 19 | 6 / 5 / 13 | 8 / 7 / 8 | 5.0 / 2.2 / 1.4 |
+| + friction 0.1 to 1.2 | 9 / 10 / 14 | 5 / 6 / 11 | 7 / 8 / 9 | 3.7 / 2.1 / 1.3 |
+| + log-scale friction | 8 / 9 / 16 | 4 / 6 / 10 | 7 / 8 / 9 | 3.6 / 1.9 / 1.4 |
+| **+ rough friction guess** (`--setup wide_friction`) | **7 / 9 / 15** | 4 / 5 / 11 | 6 / 7 / 9 | 3.0 / 1.9 / 1.4 |
+| the rough guesses alone | 26 / 32 / 11 | 32 / 31 / 34 | 33 / 34 / 35 | 15.0 / 9.4 / 5.2 |
+| CMA-ES, ~300 simulations, 30 objects per band | 4 / 6 / 19 | 3 / 7 / 20 | 5 / 6 / 10 | 2.1 / 1.6 / 1.7 |
+
+- **The old editor failed outside its range without knowing it.** For grippy objects the true friction fell within 1 std 20% of the time (ideal 68%). Every widened editor gets 55 to 68% for friction in every band, though mass is still overconfident for grippy objects (50 to 53%).
+- **Slippery objects are not the hard case.** Their friction error is the lowest. Their box paths are less accurate (3 to 4 cm) because they slide further, & 35% of their pushes are still sliding when the recording ends.
+- **Grippy objects are the hard case**, for friction & mass alike. The box slides less, & tips more often: 7% of grippy objects tilted more than 20 degrees, against 4% in the middle band; the observations don't include tilt.
+- **Log scale is a trade-off:** better for slippery & middle objects, about 2 points worse for grippy ones. With one seed, 1-point differences may be noise.
+- **The rough guess alone beats every editor on grippy friction (11%).** Partly an artifact: guesses above the 1.2 ceiling are capped there, close to these objects' true values. But the editor also moves away from a good guess for these objects, which needs a closer look.
+
+### Limits
+
+All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES on only 30 objects per band; static & kinetic friction are not distinguished.
+
+### What this suggests next
+
+1. Look at grippy objects: record tilt, or weaken pushes when friction is high, so the box slides rather than tips.
+2. Lengthen the recording for slippery objects, so the box comes to rest.
+3. Mixing in close pairs, more data & observation noise, as suggested for the wide mass range, still apply.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)

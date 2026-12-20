@@ -124,6 +124,8 @@ uv run python -m editor.train --data data/train.npz --epochs 30    # train the e
 uv run python -m eval.run_phase1                                   # editor vs baselines table
 ```
 
+For objects from 0.05 to 10 kg, generate with `--setup wide` (log-scale mass, pushes scaled to the object's weight); `--setup wide_friction` also widens friction to 0.1 to 1.2. `RESULTS.md` compares the setups; `eval.run_wide_mass` & `eval.run_wide_friction` reproduce it.
+
 ## Contributing
 
 Open a pull request against `main`. Direct pushes to `main` are blocked; PRs are reviewed & merged by the coordinating agent. In the PR description say what changed, what you tested & on which commit.
