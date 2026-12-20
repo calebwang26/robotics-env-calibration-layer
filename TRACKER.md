@@ -144,6 +144,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 | Date | Decision | Covers |
 |---|---|---|
+| 2026-12-19 | Request forms are now OK: the owner fills them in himself for any gated dataset we want ("forms are now ok... I can just do that for you"). He has submitted the image2mass form. Agents still never fill in forms or sign up | B18, datasets |
 | 2026-12-19 | Find & train on more open datasets covering a wider range of size & weight, high quality & accurate ("go find and source more open source datasets that you can train on") | B17, B18 |
 | 2026-12-19 | Repo is public; private planning notes (`HANDOFF.md`, `CLAUDE.md`) stay out of it | first push of `main` & the Phase 1 scaffold PR |
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
