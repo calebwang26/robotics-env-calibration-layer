@@ -22,3 +22,13 @@ torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
 name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+# `uv run python -m pytest` finds the tests & can import the repo's packages.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
