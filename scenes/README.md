@@ -68,6 +68,33 @@ Only the numbers can change this way, never the layout: `update_scene` refuses a
 
 `apply_params(model, data, params)` is the lower-level call underneath both: it writes a `{object id: {friction, mass, com_x, com_y}}` dict into the model & refuses invalid values without changing anything.
 
+## Objects with a real shape (tracker item B23)
+
+A box-shaped guess is a poor one for a mug or a hammer. When a scan mesh of the object exists, `scenes.shape.object_from_mesh` works out the center of mass & the rotational inertia (how hard the object is to spin about each axis) from the mesh, assuming uniform density:
+
+```python
+from scenes.shape import object_from_mesh
+
+mug, props = object_from_mesh("mug", load("mug_01.json"), "mug_scan.obj",
+                              scale=0.001,             # the mesh is in millimeters
+                              pos_m=(0.1, 0.0))
+props.method, props.note     # how the mesh was integrated (exact, or a voxel fill & why)
+scene = SceneDescription(objects=[mug])
+```
+
+It returns an ordinary `SceneObject`. The difference is in its estimate, which now also holds `com_z` & `inertia_xx`, `inertia_yy`, `inertia_zz`, with stds measured on real objects (see `physest/geometry/README.md`), & `com_x`, `com_y` from the shape unless the estimate already had better ones (anything but a default). Saved & loaded scene files keep these values, so the mesh is only needed once. An estimate that already carries the values (precomputed elsewhere) works the same way without any mesh.
+
+What the builder does with them:
+
+- **Center of mass** sits at (`com_x`, `com_y`, `com_z`) from the box's center.
+- **Inertia** is taken from the estimate instead of the uniform-box formula. Inertia is mass times a shape factor, so the builder keeps the estimate's inertia / mass ratio & applies it to whatever mass it chose: a sampled or overridden mass carries its inertia along. In `mode="sample"` the ratio also gets one random factor, shared by the three axes, as wide as the uniform-density doubt.
+- **Overrides** may give `com_z` & the three inertia values (all three or none) directly; they are used as given.
+- **Collision is still the bounding box.** The object collides, rests & slides as a box the size of the mesh's bounding box. Only the mass distribution follows the real shape. A convex-hull or mesh collision shape is not built yet.
+- **Not used:** the off-diagonal inertia terms. They are zero when the mesh's x, y, z are the object's natural spin axes & are dropped otherwise (`props.inertia` has the full tensor).
+- The mesh's z axis must point up: the object stands on the table the way the mesh stands on z.
+
+Plain box objects are built exactly as before.
+
 ## Scene files
 
 `save_scene(scene, "scene.json")` writes one self-contained file with every estimate embedded. `save_scene(scene, "scene.json", estimate_dir="estimates")` writes each estimate as its own file in the shared estimate format & references it. `load_scene` reads both. A hand-written file can point at files Part B produced:
@@ -86,10 +113,10 @@ Each object has `id`, `pos_m` (x, y of its center on the table), `yaw_rad`, opti
 
 ## What the builder assumes
 
-- **Boxes only.** Every object is a box lying flat on the table. No cylinders, meshes, robot or camera yet.
+- **Boxes only, for collision.** Every object collides as a box lying flat on the table. No cylinders, mesh collision, robot or camera yet. An object's mass distribution can follow a mesh; see "Objects with a real shape".
 - **The table** is a flat slab whose top is at height 0, centered on the origin. A floor lies 0.75 m below it, so a box pushed past the edge falls off, lands & stops. The object's own friction value is used on the floor too.
 - **No overlap.** Objects may touch but not overlap where they are placed; a description with two overlapping objects is refused with both ids. Only the starting layout is checked.
-- **Inertia.** Mass, friction & a center-of-mass offset don't say how the mass is spread inside an object. The builder assumes the object turns about its center of mass like a uniform box of the same size & mass, then shifts that center sideways by (`com_x`, `com_y`) in the box's own frame. This is the same rule as `envs/push_box.py`, so numbers calibrated in Part A mean the same thing here. The center of mass stays at mid-height (the format has no `com_z`).
+- **Inertia.** Mass, friction & a center-of-mass offset don't say how the mass is spread inside an object. The builder assumes the object turns about its center of mass like a uniform box of the same size & mass, then shifts that center sideways by (`com_x`, `com_y`) in the box's own frame. This is the same rule as `envs/push_box.py`, so numbers calibrated in Part A mean the same thing here. The center of mass stays at mid-height unless the estimate has a `com_z`, & the uniform-box inertia is used unless the estimate has all three inertia values.
 - **Friction against the table** is exactly the estimate's `friction`. Each object's geom has priority 1 & the table priority 0; MuJoCo uses the higher-priority geom's friction.
 - **Friction between two objects** is the larger of their two values (MuJoCo's rule for equal priority). The estimates say nothing about object-on-object friction, so this is a stand-in.
 - **Valid ranges.** Mass ≥ 1 g, friction ≥ 0.01, & the center of mass within 90% of the box's half-width on each axis. A mean or a random draw outside these is clipped to the edge & listed in `info["clipped"]`. An override outside them raises an error instead: an impossible hand-given number is a mistake, not noise.

@@ -55,10 +55,8 @@ These are `ParamEstimate`s in the shared format (`estimates/format.py`).
 - Inertia is given along the mesh's own x, y, z. The off-diagonal terms
   (which matter when the mesh's axes are not its natural spin axes) are in
   `props.inertia` but have no name in the estimate format yet.
-- **Source label.** None of the existing source values fits "computed from
-  the scanned shape, assuming uniform density". The code uses `geometry` if
-  `estimates/format.py` lists it & falls back to `learned_estimator` until
-  then; every note starts with "geometry:" either way.
+- **Source label.** Every one of these estimates has source `geometry`
+  ("computed from the scanned shape, assuming uniform density").
 
 ## Files
 
