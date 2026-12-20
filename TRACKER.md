@@ -77,7 +77,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
 | C6 | Whole pipeline linked & tested on 18 weighed YCB objects x 30 draws: Part B's real estimate -> scene -> calibration by pushing (CMA-ES) -> the pushing task. Mean miss, open-loop: truth 1.1 cm, defaults 43.7, Part B alone 18.8, defaults + 5 pushes 6.3, Part B + 5 pushes 5.4 (not pushing: 25.3). Part B helps a lot without calibration; with it the extra gain is small (0.9 cm [0.1, 1.7], touching 0 without the two markers). Only mass & size are measured; no simulator mismatch; Part B's search was tuned on these objects | done (first version) | coding agent 12 | [#52](https://github.com/calebwang26/robotics-env-calibration-layer/pull/52) |
-| C7 | Calibration that respects the estimate's confidence (maximum a posteriori: camera-noise likelihood plus the estimate as a prior, no free weighting constant), compared with the plain fit on fresh draws of C6's design | in progress | coding agent 13 | |
+| C7 | Calibration that respects the estimate's confidence (MAP: camera-noise likelihood plus the estimate as prior). NEGATIVE RESULT on fresh draws: with 2 pushes it lands no closer than the plain fit (9.0 vs 9.2 cm) & good Part B masses still get worse (7% -> 20%). Cause found after the run: the 104-world search stops before reaching its own best answer, so the search, not the scoring rule, is the limit. Part B's mass stds are honest (truth inside 2 std for 17 of 18) | done (negative result) | coding agent 13 | [#56](https://github.com/calebwang26/robotics-env-calibration-layer/pull/56) |
 
 ## Setup & tooling
 
@@ -168,6 +168,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - B28's more useful finding: text search alone had already read the right page for 5 of 10 unbranded objects, but only 2 gave a mass (one of them the weight of a pair, +94%). The matcher refuses right pages when there is no brand & no full size (Adafruit wheel: two pages say 11.7 g). Accepting right pages is the bigger loss, not finding them. `heldout4` is used up.
 
 - Linked pipeline (C6): (1) the CMA-ES fit ignores how confident the starting estimate is, so 2 pushes made good Part B masses worse (7% -> 21% median error); add the estimate's uncertainty to the fit. (2) C3's default is 0.65 kg whatever the size; add a size-based default as a fairer rival. (3) Rerun on objects Part B was not tuned on, with some simulator mismatch. (4) Part A's trained editor was trained on another scene, so it needs an adapter or retraining, not only its checkpoint.
+
+- Calibration search (after C7): CMA-ES never scores its own starting point, so a good Part B start can be lost; try scoring the start & refining locally from the best point, then rerun on fresh draws. MAP weighs angle against position by the camera noise rather than C6's YAW_WEIGHT, which may explain slightly worse 5-push numbers.
 
 ## Waiting on the owner
 
