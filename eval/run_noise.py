@@ -13,7 +13,7 @@ recording, all that a real robot has. "Path fit" compares with the true path,
 so it shows whether a method follows the box or the noise.
 
 Usage:
-    uv run python -m eval.run_noise              # ~45 min: 26 on a GPU, then scoring
+    uv run python -m eval.run_noise              # ~60 min: 23 min training on a GPU, then scoring
     uv run python -m eval.run_noise --no-train   # only saved editors; CPU, ~12 min
 """
 

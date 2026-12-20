@@ -387,6 +387,66 @@ All rounds for every editor are in `data/close_pairs.txt` (not committed; rerun 
 2. Add observation noise to the recordings, to see how much of this survives a real camera.
 3. Try more data again (1M pairs is about 75 minutes on the GPU) & a higher share of close pairs.
 
+## Camera noise (2026-12-20)
+
+**Training with noise makes the editor robust to it: with 10 mm & 5 degrees of camera noise in every frame, it still gets mass to 2.7% & friction to 5.1% (everyday guesses, 10 rounds), better than CMA-ES's 6.3% & 9.4%.** The editor trained on perfect recordings falls apart from 5 mm on (18.7% & 30.5%), & self-correction does not rescue it. The price of training with noise is small: on perfect recordings, mass 1.1% becomes 1.4%, & the worst tenth goes from above 6.4% to above 10.4%.
+
+### Setup
+
+Noise (`envs/noise.py`) is added to the box's recorded position & angle, never to the pusher, which a robot knows from its own joints. Jitter is new in every frame; an offset, as from a badly calibrated camera, is constant within a push & cannot be averaged away. 2 mm & 1 degree is what Part C uses.
+
+- **clean:** the 300k close-pair editor from the section above, never shown noise.
+- **noisy:** the same setup, retrained (300k pairs, a third close, 30 epochs, one seed) with new noise on every batch. Each object gets its own jitter (0 to 10 mm) & offset (0 to 5 mm), small sizes more often than large ones.
+- **CMA-ES:** 300 simulations from the middle of the range, on the first 200 of the same objects.
+
+1,000 test objects per kind of guess, the same objects & the same noise (scaled) at every level. Self-correction's "keep best" compares with the noisy recording, which is all a robot has. "Path fit" compares with the true path.
+
+```
+uv run python -m eval.run_noise   # ~60 min: training 23 min on the RTX 5060 Ti, then scoring on the CPU
+```
+
+### Results
+
+Everyday-object guesses (B17), 10 rounds of self-correction for both editors. Each cell is mass median / mass, worst tenth above / friction median, in %:
+
+| camera noise | clean editor | **noisy editor** | CMA-ES, 200 objects |
+|---|---|---|---|
+| none | **1.1** / **6.4** / **2.0** | 1.4 / 10.4 / 2.7 | 7.1 / 54.4 / 7.9 |
+| 1 mm & 0.5 deg | 2.0 / 11.3 / 3.3 | **1.4** / **10.6** / **2.6** | 7.1 / 52.2 / 8.1 |
+| 2 mm & 1 deg | 4.2 / 24.3 / 6.6 | **1.5** / **10.8** / **3.1** | 7.6 / 49.2 / 7.6 |
+| 5 mm & 2.5 deg | 18.7 / 62.9 / 30.5 | **1.8** / **12.6** / **3.4** | 9.2 / 47.0 / 9.0 |
+| 10 mm & 5 deg | 42.3 / 83.5 / 82.2 | **2.7** / **14.7** / **5.1** | 6.3 / 35.3 / 9.4 |
+| 2 mm & 1 deg + 2 mm offset per push | 5.2 / 29.0 / 8.4 | **1.5** / **11.3** / **2.9** | 7.6 / 42.1 / 9.2 |
+
+Catalog guesses (B16), same layout:
+
+| camera noise | clean editor | **noisy editor** | CMA-ES, 200 objects |
+|---|---|---|---|
+| none | **0.9** / **4.3** / **1.9** | 1.2 / 6.3 / 2.1 | 4.7 / 36.5 / 6.0 |
+| 2 mm & 1 deg | 3.2 / 12.7 / 5.5 | **1.2** / **6.3** / **2.3** | 5.2 / 31.3 / 6.8 |
+| 5 mm & 2.5 deg | 15.0 / 37.2 / 25.3 | **1.5** / **7.0** / **2.9** | 6.1 / 28.2 / 6.1 |
+| 10 mm & 5 deg | 37.5 / 64.0 / 75.9 | **2.3** / **10.5** / **4.5** | 6.2 / 34.1 / 6.0 |
+| 2 mm & 1 deg + 2 mm offset per push | 4.6 / 15.9 / 7.3 | **1.3** / **6.1** / **2.5** | 5.7 / 27.2 / 5.5 |
+
+Every level, round & column (com, new push error, path fit) is in `data/noise.txt` (not committed; rerun to get it).
+
+- **The clean editor is fragile.** Already at 2 mm, Part C's level, its mass error triples. From 5 mm it is worse than the guess it started from on friction. Extra rounds fit the noisy recording better without getting the parameters closer.
+- **The noisy editor barely notices noise up to 5 mm,** & loses only a little at 10 mm. Self-correction still helps it at every level (everyday, 10 mm: round 1 mass 5.2%, round 10 2.7%).
+- **A constant offset per push is no worse than jitter alone** for the noisy editor.
+- **CMA-ES hardly changes with noise,** because it averages over 90 frames. It is still well behind the noisy editor everywhere, & its worst tenth is 3 to 5 times worse.
+- **Training with noise costs a little on perfect recordings,** mostly in the worst tenth (6.4% to 10.4% on everyday guesses) & the center of mass (2.1% to 3.6% of range).
+
+### Limits
+
+- **The test noise has the same form as the training noise** (bell curves, independent frames, constant offsets), & stays inside the training range. A real tracker also drops frames, lags, & makes errors that grow with speed or that follow the box's angle. Noise above 10 mm was not tested.
+- One seed. Still sim to sim: the simulator playing reality is the same one the editor learns from, so nothing is wrong but the four numbers & the camera.
+
+### What this suggests next
+
+1. Train with noise from now on: the default setup should include it.
+2. Measure the real camera's noise when there is a setup to record pushes with, & test with that noise model.
+3. Make the simulator that plays reality differ from the one the editor learns from (e.g. a different contact model or time step), the next-biggest gap to a real robot.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
