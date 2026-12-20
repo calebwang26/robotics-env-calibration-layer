@@ -42,7 +42,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B4 | Match checker (dimension & brand agreement; exact, near or none). Thresholds are uncalibrated first guesses | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
 | B5 | Spec extractor: a value is kept only if its quote is on the page; item & shipping weight kept apart. Correct on 12 of 12 live pages in a sanity check | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
 | B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
-| B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent 1 | |
+| B7 | Learned mass estimator (frozen SigLIP 2 image encoder + small head, trained on 28k ABO listings). ABO-500 test: ALDE 0.297 on the standard split, 0.428 with training look-alikes removed. Also writes friction & center-of-mass fields | done (first version) | coding agent 1 | [#14](https://github.com/calebwang26/robotics-env-calibration-layer/pull/14) |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against answer keys. First part: score the material table's friction on IDPP, NeRF2Physics & SMDRA, & run the search chain on YCB's weighed branded objects | in progress | coding agent 5 | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
@@ -50,6 +50,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B12 | Answer-key datasets verified & loaders built: friction (IDPP 28 pairs, NeRF2Physics 6, SMDRA 8 materials), mass (Physics 101, VisPhysQuant, YCB), center of mass (XDen-1K, derived not measured). See `docs/answer_keys.md` | done | coding agent 5 | [#13](https://github.com/calebwang26/robotics-env-calibration-layer/pull/13) |
 | B13 | Search layer joined end to end (photo to estimate, with friction from the material table). On 12 branded products: a mass for 12 of 12, published weight within 1 std for 9 & within 2 std for 12. Not a held-out score | done | coding agent 4 | [#12](https://github.com/calebwang26/robotics-env-calibration-layer/pull/12) |
 | B14 | Harden the search chain (verify the match against the photo, prefer the maker's page, variant fields) & score it on about 20 new held-out products, 6 with no visible brand | in progress | coding agent 4 | |
+| B15 | Estimator, second version: split by product family, recalibrate the uncertainty, save the trained head & add predict-one-object, score on Physics 101 & VisPhysQuant labels where images allow | in progress | coding agent 1 | |
 
 ## Part C: joining the two & showing the payoff
 
@@ -107,6 +108,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Search chain not yet tested on: real phone photos or scans, objects with no logo, blocked domains on a live run, independently measured weights.
 
 - Answer keys: measured friction totals only 28 + 6 + 8 values across three datasets. Center of mass has no measured key at all; XDen-1K's is derived from X-ray reconstruction & 54 of 882 objects fail a consistency check. IPE-Real is unreleased (recheck later). VisPhysQuant images (13 GB) & XDen-1K meshes (14.5 GB) not downloaded.
+
+- Estimator: the standard ABO-500 split leaks (50 of 100 test objects have a near-duplicate photo in training). Quote 0.428 ALDE, not 0.297, for unfamiliar objects. Its 68% band holds only 52% of truths once look-alikes are removed, so the std is overconfident. Comparison with NeRF2Physics & PUGS is not like-for-like (they are zero-shot; ours trains on ABO & reads seller dimensions). No object outside ABO tried yet.
 
 ## Waiting on the owner
 
