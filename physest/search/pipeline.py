@@ -68,7 +68,7 @@ from physest.search.match import (brand_found, category_found, check_match, is_m
                                   model_text_found)
 from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES,
                                    DEFAULT_MAX_QUERIES, is_blocked, search)
-from physest.search.to_estimate import mass_from_match
+from physest.search.to_estimate import mass_from_match, package_kind
 from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
                                   ObjectQuery, ProductSpecs)
 from physest.search.verify import (PhotoCheck, Revision, VerifyError, check_photo,
@@ -377,7 +377,7 @@ def resolve_material(name):
     return None
 
 
-def friction_from_materials(names, against=None):
+def friction_from_materials(names, against=None, surface=None):
     """(friction estimate, material name or None, note) for a list of material
     names, best first.
 
@@ -389,7 +389,17 @@ def friction_from_materials(names, against=None):
     against  what the object rests on, if known (e.g. "oak"); passed to the
              table so it can use a row for that exact pair. The pipeline
              itself never knows this; a caller that does can pass it in.
+    surface  what the object rests on as recognised from a photo: a
+             `SurfaceEstimate` from `physest.surface.identify_surface`
+             (tracker item B24). The friction is then
+             `friction_with_surface`'s confidence-weighted mix of table
+             lookups, for the first name the table has friction data for; if
+             it has none for any name, the recognised surface is looked up on
+             its own (that function's rule R4). Ignored when `against` is
+             given: a surface the caller states outright beats a recognised one.
     """
+    if surface is not None and against is None:
+        return _friction_on_surface(names, surface)
     tried = []
     for name in names:
         row = resolve_material(name)
@@ -403,6 +413,25 @@ def friction_from_materials(names, against=None):
     why = (f"none of {tried} has friction data in the material table" if tried
            else "no material named by the page or the description")
     return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
+
+
+def _friction_on_surface(names, surface):
+    """`friction_from_materials` for a recognised support surface."""
+    # Imported here so that a run without a surface never loads this code.
+    from physest.surface.friction import friction_with_surface
+    for name in names:
+        row = resolve_material(name)
+        if row is not None:
+            estimate = friction_with_surface(row.name, surface)
+            if estimate.source != "default":
+                return (estimate, row.name,
+                        f"friction for '{row.name}' (named as '{name}') on the recognised "
+                        f"support surface ({surface.what_it_is or 'no description'})")
+    estimate = friction_with_surface(None, surface)
+    return (estimate, None,
+            "friction from the recognised support surface alone "
+            f"({surface.what_it_is or 'no description'}): no material named by the page or "
+            "the description has friction data in the material table")
 
 
 def density_check(mass_kg, dimensions_m, names, packaged=False):
@@ -546,7 +575,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                  photo_checks=DEFAULT_PHOTO_CHECKS, second_reading=True, model=DEFAULT_MODEL,
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
                  max_candidates=DEFAULT_MAX_CANDIDATES, estimator=None,
-                 estimator_checkpoints=None):
+                 estimator_checkpoints=None, surface=None):
     """Run one object through the whole search layer.
 
     query            photos & (optionally) the measured size
@@ -579,6 +608,13 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      physest.estimator.predict.predict, for tests.
     estimator_checkpoints  folder with the estimator's trained heads; None
                      for its default (checkpoints/physest_estimator)
+    surface          optional: what the object rests on as recognised from a
+                     photo, a `SurfaceEstimate` from
+                     `physest.surface.identify_surface`. Friction is then
+                     `friction_with_surface`'s answer for that surface. The
+                     pipeline never makes that vision call itself: None (the
+                     default) leaves friction exactly as before. Ignored when
+                     `against` is given.
 
     Returns (estimate, trace). The estimate always validates against the
     shared format. "mass" comes from search when a matching page lists a
@@ -603,7 +639,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     def finish(mass=None, material_names=(), specs=None):
         """Assemble the estimate from whatever was found & close the trace."""
         params = {}
-        friction, trace.material, note = friction_from_materials(material_names, against)
+        friction, trace.material, note = friction_from_materials(material_names, against,
+                                                                 surface)
         params["friction"] = friction
         trace.notes.append(note)
         if mass is not None:
@@ -750,8 +787,12 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             t.pack = (t.pack + "; " if t.pack else "") + (
                 f"another size of this product ({other_size}), so no mass from this page")
             count = None
+        # A net weight alone needs the packaging added: by kind of package,
+        # read from the describer's words or this page's title.
+        kind, kind_from = package_kind(described, pages[id(t)].title) if net_only else (None, "")
         t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m, photo_check=relation,
-                                 identified=bool(described.brand), pack_count=count)
+                                 identified=bool(described.brand), pack_count=count,
+                                 package_type=kind, package_from=kind_from)
         t.maker = is_maker_page(described.brand, t.url)
         # Data sanity, per page, so that a page with an impossible number
         # (0.28 g for a mug) loses to a sane one instead of being chosen.

@@ -6,6 +6,7 @@ import math
 import pytest
 
 from estimates import format as est_format
+from physest.containers import allowance
 from physest.search import extract, match, to_estimate
 from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
                                   ObjectQuery, ProductSpecs, SpecValue)
@@ -441,7 +442,11 @@ def test_net_weight_only_mass_and_pack_division():
     specs = ProductSpecs(url=PAGE.url, net_weight=SpecValue(0.340, "kg", "NET WT 12 OZ (340g)"))
     exact = MatchVerdict(level="exact", score=0.85)
     mass = to_estimate.mass_from_match(exact, specs)
-    assert mass.mean == pytest.approx(0.340 * 1.18) and "net weight" in mass.note
+    # Kind of package not given: B26's all-packages line supplies the shell.
+    shell, shell_std, _ = allowance.shell_mass(allowance.UNKNOWN, 0.340)
+    assert mass.mean == pytest.approx(0.340 + shell) and "net weight" in mass.note
+    assert "not recognised" in mass.note and "all-packages" in mass.note
+    assert mass.std == pytest.approx(math.hypot(shell_std, to_estimate.EXACT_REL_STD * mass.mean))
     # A net weight is per unit already: a pack count does not divide it.
     assert to_estimate.mass_from_match(exact, specs, pack_count=12).mean == mass.mean
     assert to_estimate.mass_from_match(exact, specs, pack_count=None) is None
@@ -456,3 +461,68 @@ def test_stated_size_conflict_and_brand_plus_name_word():
     assert not match.stated_size_conflict("12 FL OZ", "340 g")       # volume vs weight
     assert match.name_word_in_title("Classic; Glorious", "Brandt", "Brandt Classic, 12 oz")
     assert not match.name_word_in_title("Brandt", "Brandt", "Brandt Classic, 12 oz")
+
+
+# ---------- B27: packaging allowance by kind of package ----------
+def test_net_weight_allowance_depends_on_the_kind_of_package():
+    specs = ProductSpecs(url=PAGE.url, net_weight=SpecValue(0.300, "kg", "Net weight: 300 g"))
+    exact = MatchVerdict(level="exact", score=0.85)
+    masses = {}
+    for kind in ("glass_jar", "food_can", "plastic_bottle", "flexible_plastic"):
+        mass = to_estimate.mass_from_match(exact, specs, package_type=kind,
+                                           package_from="the page's title")
+        shell, shell_std, _ = allowance.shell_mass(kind, 0.300)
+        assert mass.mean == pytest.approx(0.300 + shell)
+        # The std is the line's own scatter plus the usual exact-match share.
+        assert mass.std == pytest.approx(
+            math.hypot(shell_std, to_estimate.EXACT_REL_STD * mass.mean))
+        assert kind in mass.note and "the page's title" in mass.note
+        masses[kind] = mass.mean
+    # A glass jar is far heavier than a can, a can than a bottle, a bottle than film.
+    assert (masses["glass_jar"] > masses["food_can"] > masses["plastic_bottle"]
+            > masses["flexible_plastic"] > 0.300)
+    assert masses["glass_jar"] > 0.300 * 1.5
+    # An item weight is the whole object already: the kind changes nothing.
+    item = ProductSpecs(url=PAGE.url, item_weight=SpecValue(0.5, "kg", "Item weight: 0.5 kg"))
+    assert to_estimate.mass_from_match(exact, item, package_type="glass_jar").mean == 0.5
+
+
+def test_package_kind_reads_the_description_before_the_page_title():
+    def described(category, materials=(), features=()):
+        return ObjectDescription(category=category, materials=materials, features=features)
+
+    kind = to_estimate.package_kind
+    assert kind(described("pasta sauce jar", ("glass", "metal")))[0] == "glass_jar"
+    assert kind(described("mustard bottle", ("plastic",)))[0] == "plastic_bottle"
+    assert kind(described("canned meat", ("steel",), ("blue can",))) == (
+        "food_can", "the photo description's 'blue can'")
+    # The description names no package: the page's title is read.
+    assert kind(described("breakfast cereal"), "Oat Crunch Cereal, 450 g Box") == (
+        "carton_box", "the page's title")
+    # The description wins over a page that sells another package.
+    assert kind(described("jam jar", ("glass",)), "Jam, 12 oz squeeze bottle")[0] == "glass_jar"
+    # Label wording is not a net bag, & nothing recognised is not a kind.
+    assert kind(described("chocolate spread"), "Hazel Spread NET WT 13 OZ") == (None, "")
+    assert kind(None, "") == (None, "")
+    # The material says what the shape is made of; shape words in it are not read.
+    assert kind(described("chocolate bar", ("plastic film wrapper",))) == (None, "")
+    # A bottle of unknown material is not guessed at.
+    assert kind(described("sauce bottle"))[0] is None
+
+
+def test_to_estimate_takes_a_package_kind_and_an_optional_surface():
+    from physest.surface import SurfaceCandidate, SurfaceEstimate, friction_with_surface
+
+    specs = ProductSpecs(url=PAGE.url, materials=("glass",),
+                         net_weight=SpecValue(0.300, "kg", "Net weight: 300 g"))
+    exact = MatchVerdict(level="exact", score=0.85)
+    plain = to_estimate.to_estimate("jar", exact, specs)
+    assert set(plain.params) == {"mass"}                       # unchanged without a surface
+    jar = to_estimate.to_estimate("jar", exact, specs, package_type="glass_jar")
+    assert jar.params["mass"].mean > plain.params["mass"].mean
+    wood = SurfaceEstimate(candidates=(SurfaceCandidate("wood", "hard", 0.9),),
+                           classes=(("hard", 0.9),), unknown=0.1)
+    on_wood = to_estimate.to_estimate("jar", exact, specs, surface=wood)
+    assert on_wood.params["friction"] == friction_with_surface("glass", wood)
+    assert on_wood.params["mass"] == plain.params["mass"]
+    assert est_format.from_dict(est_format.to_dict(on_wood)) == on_wood   # still a valid record
