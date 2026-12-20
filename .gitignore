@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+checkpoints/
+.DS_Store
+MUJOCO_LOG.TXT
+
+# Private planning notes: this repo is public, keep these local.
+HANDOFF.md
+CLAUDE.md
