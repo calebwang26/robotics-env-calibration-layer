@@ -59,7 +59,9 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B21 | EMMa (access obtained by the owner; 2.88M listings with mass & 182 material types): metadata only (6.8 GB), what it contains, material label coverage, overlap, & which images would be worth fetching | in progress | coding agent 5 | |
 | B22 | Stiffness & hardness in the material table (Young's modulus, Shore hardness), scored once against NeRF2Physics' 31 measured hardness values | in progress | coding agent 2 | |
 | B23 | Rotational inertia & a shape-based center of mass computed from the scan's real shape plus the predicted mass | in progress | coding agent 6 | |
-| B24 | Recognise what the object is sitting on (table or floor material) & pass it to the friction table | todo, after B19 | coding agent 4 | |
+| B24 | Recognise what the object is sitting on (table or floor material) & pass it to the friction table; own package `physest/surface/`; scored on the surfaces recorded in the friction answer keys | in progress | coding agent 7 | |
+| B25 | Bounciness (restitution): sourced pair table, a verified mapping to MuJoCo contact settings, scored on held-out measured values if any exist | in progress | coding agent 8 | |
+| B26 | Containers & load limits: empty mass, capacity, contents, fill level & packaging allowance (gross vs net weight), plus rated loads from spec pages; own package `physest/containers/` | in progress | coding agent 9 | |
 | B16 | Friction table fix pass. Uncertainty now honest (truth inside 1 std 68%, 2 std 97% over 37 measured values, up from 23% & 65% on IDPP). Best guess beats the default only when the counter-surface is known (0.107 vs 0.159); with it unknown the table is no better than the default | done | coding agent 2 | [#25](https://github.com/calebwang26/robotics-env-calibration-layer/pull/25) |
 
 ## Part C: joining the two & showing the payoff
@@ -141,7 +143,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Dataset survey leftovers: ARMBench stow (72k real overhead photos with manifest weight & dims, CC BY 4.0, 40 GB, packaged items) is the fallback if real photos matter; AKB-48 (2,037 weighed objects) has a dead link & needs an email to its authors; four 2026 mass-estimation papers found by title only. About 555 MB of label files sit in `_sourcing/data/` outside the repo.
 
 - Estimate format (from C3): for very uncertain mass the stored lognormal mean is the wrong number to plan with (2.6x the median at a 3x error; using the median cut error by 18 cm), & Gaussian sampling goes negative; the format should carry the median or a distribution type & `mode="sample"` should draw mass on a log scale. C3 caveats: force-driven shove chosen to be sensitive (position-controlled pusher not run), synthetic estimate errors, planner settings chosen once.
-- Later ideas for wider coverage, not started: bounciness, joint limits & stiffness by interaction, container contents & fill level, rated load limits. True-size correction dropped (owner: scans & splats are already at real scale).
+- Wider coverage not started: joint limits & stiffness by interaction (needs Part A to take on drawers & doors; open question for the owner & Titanicspike). True-size correction dropped (owner: scans & splats are already at real scale).
 
 ## Waiting on the owner
 
@@ -154,6 +156,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 | Date | Decision | Covers |
 |---|---|---|
+| 2026-12-19 | One agent owns each added property, run in parallel, each checked against real measurements ("Each agent should own whatever element we're adding... parallelize our work as much as possible") | B22 to B26 |
 | 2026-12-19 | Widen what Part B covers: rotational inertia, stiffness & hardness, & the support surface make sense; true-size correction is not needed because "our scans and our splats will have exactly the true size" | B22, B23, B24 |
 | 2026-12-19 | Request forms are now OK: the owner fills them in himself for any gated dataset we want ("forms are now ok... I can just do that for you"). He has submitted the image2mass form. Agents still never fill in forms or sign up | B18, datasets |
 | 2026-12-19 | Find & train on more open datasets covering a wider range of size & weight, high quality & accurate ("go find and source more open source datasets that you can train on") | B17, B18 |
@@ -174,7 +177,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $4.24 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $4.24 on the API, $0 on AWS. Allowed for work in progress: up to $3 each for coding agents 4, 7 & 9 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
