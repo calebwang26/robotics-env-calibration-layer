@@ -16,7 +16,7 @@ friction_estimate("cast iron")          # default: kinetic, dry, counter-surface
 friction_estimate("cast iron", against="oak")        # that exact pair: 0.49 ± 0.147
 friction_estimate("cast iron", state="static")       # to START it moving: 0.65 ± 0.344 (0.2 to 1.1)
 friction_estimate("steel", against="steel", condition="lubricated")   # 0.0825 ± 0.025
-friction_estimate("hardboard")          # no source: derived from plywood, MDF & particleboard, grade D
+friction_estimate("hardboard")          # no source: derived from plywood, MDF & particleboard; source='similar_material', grade D
 friction_estimate("unobtainium")        # wide default, source='default'
 
 r = friction_lookup("cast iron", against="oak")      # the same lookup, with the full story
@@ -28,13 +28,14 @@ r.estimate                              # the ParamEstimate that friction_estima
 density_estimate("stainless steel")     # mean 7740, std 580, units 'kg/m^3'
 ```
 
-Every estimate's `reference` text starts with the tier it came from & carries the state, the range, the grade & the sources, so the reasoning survives being saved to JSON:
+Every estimate's `note` starts with the tier it came from & carries the state, the range & the grade; its `reference` holds the source URL(s) & nothing else. Both are saved to JSON, so the reasoning survives. For `friction_estimate("oak")`:
 
 ```
 tier 2 of 5 (this material in this state, any counter-surface): kinetic friction of oak, dry,
 0.287 to 0.52 from 6 pair rows; grade A, 3 independent sources [zhang2016 0.287-0.374;
-handbook_friction_tables 0.32-0.52; fpl_wood_handbook 0.3-0.5], their midpoints 0.09 apart;
-sources: https://arxiv.org/abs/1603.07998; https://...
+handbook_friction_tables 0.32-0.52; fpl_wood_handbook 0.3-0.5], their midpoints 0.09 apart
+
+reference: https://arxiv.org/abs/1603.07998; https://www.engineeringtoolbox.com/...; https://...
 ```
 
 Names are matched after lower-casing & replacing punctuation with spaces, against each row's name & its alias list ("PP", "aluminium", "steel, stainless"). There is no fuzzy matching: "steel wool" is not "steel".
@@ -79,7 +80,7 @@ The finish, speed, load & temperature cells are filled for 55 of the 199 rows. T
 |---|---|---|
 | 1 exact pair | `against` is given & a row exists for exactly that pair, state & condition | envelope of those rows |
 | 2 this state | the material has rows in the asked state | envelope of its rows in that state, any counter-surface |
-| 3 combined | it has rows, but none in the asked state | envelope of all its rows; the reference says the state was not available |
+| 3 combined | it has rows, but none in the asked state | envelope of all its rows; the note says the state was not available |
 | 4 family-derived | it has no sourced friction, but similar materials do | envelope of the family's sourced members, **labelled DERIVED**, grade D |
 | 5 default | nothing above applies | a wide value built from the whole table, `source="default"` |
 
@@ -88,9 +89,9 @@ The default state is **kinetic**, because a pushed object is sliding. The defaul
 Details worth knowing:
 
 - **Tier 1 sees rows the general ranges leave out.** Aluminum on aluminum (1.05 to 1.35) is kept out of aluminum's general range because aluminum is not a tabletop, but it is the right answer to `friction_estimate("aluminum", against="aluminum", state="static")`.
-- **If `against` is not in the table, or the pair has no row,** the lookup moves on to tier 2 & the reference says so. It never guesses a pair.
+- **If `against` is not in the table, or the pair has no row,** the lookup moves on to tier 2 & the note says so. It never guesses a pair.
 - **Lubricated & wet** rows are only ever used when that condition is asked for. Tiers 4 & 5 hold dry data only, so a lubricated lookup with no row of its own gets the default, labelled as a dry default.
-- **Tier 3 can hand back static numbers for a kinetic question** (acrylic has static rows only). The reference states that the range is combined & that no kinetic row exists.
+- **Tier 3 can hand back static numbers for a kinetic question** (acrylic has static rows only). The note states that the range is combined & that no kinetic row exists.
 
 ### The any-counter-surface ranges (tiers 2 & 3)
 
@@ -131,12 +132,12 @@ Some entries **borrow** rows (`friction_as` column): pine, maple, beech & walnut
 Rules that keep derived values honest:
 
 - **A derived number is never written into `materials.csv`.** It is computed on request. The sourced columns hold sourced numbers only, & a test checks that every material answered at tier 4 has empty sourced friction cells.
-- The estimate's reference says `DERIVED, not sourced`, names the family, lists the members used & gives the family's reason.
+- The estimate's `source` is `similar_material`, not `material_table`. Its note says `DERIVED, not sourced`, names the family, lists the members used & gives the family's reason. Its reference lists the members' source URLs, since nothing was published for the material itself.
 - It is graded D & its std is doubled.
 - A material with sourced friction is never answered from its family.
 - Only friction is derived. Density is not.
 
-The groupings & their one-line reasons are our judgement, not something a source states. The shared estimate format has no "derived" source value, so a tier 4 estimate carries `source="material_table"`; the reference text is what marks it. Two soft foams (polyurethane foam, foam rubber) form a family with no sourced member, so they fall to the default. Rigid expanded polystyrene was deliberately not grouped with them.
+The groupings & their one-line reasons are our judgement, not something a source states. Two soft foams (polyurethane foam, foam rubber) form a family with no sourced member, so they fall to the default. Rigid expanded polystyrene was deliberately not grouped with them.
 
 ## Grades: how many independent sources stand behind a range
 
@@ -151,7 +152,7 @@ Two handbook websites that copy the same old table are one piece of evidence, no
 
 The multipliers are our choice, not measured. They exist so that "one handbook said so" comes out visibly less certain than "two labs agree".
 
-Where independent sources disagree, both are kept: the range is the envelope over all of them, & the reference lists each group's own range & how far apart their midpoints are (`Evidence.by_group`, `Evidence.spread` in code). Example, polyethylene on steel: a NIST measurement gives 0.14 kinetic, a supplier 0.18 to 0.22 (state not given), a handbook 0.2 static.
+Where independent sources disagree, both are kept: the range is the envelope over all of them, & the note lists each group's own range & how far apart their midpoints are (`Evidence.by_group`, `Evidence.spread` in code). Example, polyethylene on steel: a NIST measurement gives 0.14 kinetic, a supplier 0.18 to 0.22 (state not given), a handbook 0.2 static.
 
 Grades of the default (kinetic, dry) answer across the 50 materials: A 12, C 32, D 3, & 3 with no data at all (cork, polyurethane foam, foam rubber: default). By state, among sourced ranges: kinetic A 11, C 26; static A 9, B 1, C 25; combined A 25, C 19. Density: B 4, C 37.
 
@@ -198,7 +199,7 @@ Values are not clipped to the range Part A's editor was trained on (friction 0.2
 
 ## The default (tier 5)
 
-`source="default"`, with the reason in `reference`. It is built from the table itself rather than chosen by hand:
+`source="default"`, with the reason in `note` & no `reference` (no publication stands behind it). It is built from the table itself rather than chosen by hand:
 
 - mean = the median of the per-material midpoints;
 - std = the whole table's envelope read as a 95% interval.

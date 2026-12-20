@@ -234,12 +234,15 @@ def test_default_lookup_is_kinetic_dry_any_counter_surface():
     m = lookup("oak")
     assert (r.low, r.high) == (m.friction_kinetic_low, m.friction_kinetic_high)
     assert est.mean == pytest.approx((r.low + r.high) / 2)
-    # The tier, the state, the grade & the sources are all in the reference.
-    assert est.reference.startswith("tier 2 of 5")
+    # The tier, the state & the grade are in the note; the reference holds
+    # the source URLs & nothing else.
+    assert est.note.startswith("tier 2 of 5")
     for word in ("kinetic friction of oak", "dry", f"grade {r.grade}", "independent source"):
-        assert word in est.reference
+        assert word in est.note
     for s in r.evidence.sources:
         assert s.url in est.reference
+    assert est.reference == "; ".join(s.url for s in r.evidence.sources)
+    assert "tier" not in est.reference and "https://" not in est.note
 
 
 def test_cast_iron_is_no_longer_one_wide_number():
@@ -261,8 +264,8 @@ def test_tier_1_exact_pair():
     r = friction_lookup("cast iron", against="oak")
     assert r.tier == 1 and r.against == "oak" and (r.low, r.high) == (0.49, 0.49)
     assert len(r.pairs) == 1 and r.pairs[0].state == "kinetic"
-    assert r.estimate.reference.startswith("tier 1 of 5 (exact pair)")
-    assert "cast_iron against oak" in r.estimate.reference
+    assert r.estimate.note.startswith("tier 1 of 5 (exact pair)")
+    assert "cast_iron against oak" in r.estimate.note
     # The pair is found whichever way round it is asked.
     assert friction_lookup("oak", against="cast iron").low == 0.49
     # Same pair, other state: a different published number.
@@ -284,22 +287,22 @@ def test_exact_pair_missing_falls_to_tier_2_and_says_so():
     r = friction_lookup("cast iron", against="glass")
     assert r.tier == 2 and r.against == "glass"
     assert "no dry kinetic row for cast_iron against glass" in r.note
-    assert r.note in r.estimate.reference
+    assert r.note in r.estimate.note
     assert r.estimate.mean == friction_estimate("cast iron").mean
 
 
 def test_unknown_counter_surface_is_reported_not_guessed():
     r = friction_lookup("oak", against="unobtainium")
     assert r.tier == 2 and r.against is None
-    assert "counter-surface 'unobtainium' is not in the table" in r.estimate.reference
+    assert "counter-surface 'unobtainium' is not in the table" in r.estimate.note
 
 
 def test_tier_3_when_the_state_has_no_rows():
     # PET has only rows that don't say static or kinetic.
     r = friction_lookup("PET")
     assert r.tier == 3 and r.state_asked == "kinetic" and r.state_used == "combined"
-    assert "no kinetic row for pet" in r.estimate.reference
-    assert r.estimate.reference.startswith("tier 3 of 5")
+    assert "no kinetic row for pet" in r.estimate.note
+    assert r.estimate.note.startswith("tier 3 of 5")
     # Acrylic has static rows only: a kinetic lookup gets the combined range
     # at tier 3, labelled as such, never static numbers under a kinetic label.
     a = friction_lookup("acrylic")
@@ -320,9 +323,14 @@ def test_tier_4_family_derived_is_labelled_and_graded_d(table):
     assert set(r.members) == {"plywood", "mdf", "particleboard"}
     assert r.low == min(lookup(n).friction_kinetic_low for n in r.members)
     assert r.high == max(lookup(n).friction_kinetic_high for n in r.members)
-    ref = r.estimate.reference
+    # The shared format's own source value for a derived number.
+    assert r.estimate.source == "similar_material"
+    ref = r.estimate.note
     assert ref.startswith("tier 4 of 5") and "DERIVED, not sourced" in ref
     assert "plywood" in ref and "grade D" in ref and table.families[r.family].justification in ref
+    # The reference lists the MEMBERS' sources (URLs only).
+    assert r.estimate.reference == "; ".join(s.url for s in r.evidence.sources)
+    assert friction_estimate("plywood").source == "material_table"
     # Wider than any member it was derived from.
     assert all(r.estimate.std > friction_estimate(n).std for n in r.members)
     assert r.estimate.std == pytest.approx(
@@ -356,9 +364,9 @@ def test_tier_5_default(table):
         r = friction_lookup(name)
         assert r.tier == 5 and r.grade is None and r.pairs == () and r.low is None
         assert r.estimate.source == "default"
-        assert r.estimate.reference.startswith("tier 5 of 5 (wide default, no evidence)")
+        assert r.estimate.note.startswith("tier 5 of 5 (wide default, no evidence)")
     f = friction_estimate("unobtainium")
-    assert "unobtainium" in f.reference
+    assert "unobtainium" in f.note and f.reference is None
     assert (f.mean, f.std) == (default_friction().mean, default_friction().std)
     low, high = table.friction_range("kinetic")
     assert low < f.mean < high
@@ -375,7 +383,7 @@ def test_condition_lubricated_and_wet():
     assert dry.tier == 1 and oily.tier == 1
     assert all(p.condition == "lubricated" for p in oily.pairs)
     assert oily.estimate.mean < dry.estimate.mean / 2
-    assert "lubricated" in oily.estimate.reference
+    assert "lubricated" in oily.estimate.note
     # No counter-surface given: the material's own lubricated rows.
     any_oily = friction_lookup("steel", condition="lubricated")
     assert any_oily.tier == 2 and all(p.condition == "lubricated" for p in any_oily.pairs)
@@ -384,7 +392,7 @@ def test_condition_lubricated_and_wet():
     # Nothing wet is known about silicone. Its family value is dry data, so it
     # is NOT used; the default is returned & says it is a dry one.
     r = friction_lookup("silicone", condition="wet")
-    assert r.tier == 5 and "no wet data, so this is the dry default" in r.estimate.reference
+    assert r.tier == 5 and "no wet data, so this is the dry default" in r.estimate.note
 
 
 def test_bad_arguments_are_errors():
@@ -449,7 +457,7 @@ def test_grade_rule():
 def test_spread_between_independent_sources_is_reported():
     r = friction_lookup("wood")
     assert r.evidence.n_independent >= 3 and r.evidence.spread > 0
-    ref = r.estimate.reference
+    ref = r.estimate.note
     for group, low, high, _ in r.evidence.by_group:
         assert f"{group} {low:g}-{high:g}" in ref
     assert "midpoints" in ref and "apart" in ref
@@ -539,7 +547,8 @@ def test_density_estimate_for_a_known_material(table):
     # Two Engineering ToolBox pages are one independent source -> grade C.
     assert ev.n_independent == 1 and ev.grade == "C"
     assert est.std == pytest.approx(GRADE_STD_FACTOR["C"] * (m.density_high - m.density_low) / (2 * RANGE_Z))
-    assert "grade C" in est.reference and "https://" in est.reference
+    assert "grade C" in est.note and "density of oak, 600 to 900" in est.note
+    assert est.reference == "; ".join(s.url for s in m.density_sources)
     # MDF: a handbook & an encyclopedia article -> two independent, grade B.
     assert table.density_evidence("mdf").grade == "B"
 
@@ -549,16 +558,21 @@ def test_every_material_gives_valid_estimates(table):
         f, d = friction_estimate(m.name), density_estimate(m.name)
         r = friction_lookup(m.name)
         assert (r.tier in (2, 3)) == m.has_friction, m.name
-        assert f.source == ("default" if r.tier == 5 else "material_table"), m.name
+        want = {4: "similar_material", 5: "default"}.get(r.tier, "material_table")
+        assert f.source == want, m.name
+        # A reference is URLs only; there is none when nothing was published.
+        assert (f.reference is None) == (r.tier == 5), m.name
+        assert f.reference is None or f.reference.startswith("https://"), m.name
+        assert (d.reference is None) == (not m.has_density), m.name
         assert d.source == ("material_table" if m.has_density else "default"), m.name
         assert f.std > 0 and d.std > 0 and f.mean > 0 and d.mean > 0
         assert f.units == "dimensionless" and d.units == "kg/m^3"
-        assert f.reference.startswith(f"tier {r.tier} of 5")
+        assert f.note.startswith(f"tier {r.tier} of 5")
 
 
 def test_unknown_material_density_gets_the_labelled_default(table):
     d = density_estimate("unobtainium")
-    assert d.source == "default" and "unobtainium" in d.reference
+    assert d.source == "default" and "unobtainium" in d.note and d.reference is None
     assert (d.mean, d.std) == (default_density().mean, default_density().std)
     assert density_estimate("cardboard box").source == "default"   # known, but no sourced density
     assert density_estimate("silicone").source == "material_table"

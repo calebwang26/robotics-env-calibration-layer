@@ -8,6 +8,7 @@ can use it without loading a simulator. The theta helpers live in
 from estimates.format import (
     FORMAT_VERSION,
     KNOWN_UNITS,
+    READABLE_VERSIONS,
     SOURCES,
     EstimateError,
     ObjectEstimate,
@@ -19,6 +20,6 @@ from estimates.format import (
 )
 
 __all__ = [
-    "FORMAT_VERSION", "KNOWN_UNITS", "SOURCES", "EstimateError",
+    "FORMAT_VERSION", "KNOWN_UNITS", "READABLE_VERSIONS", "SOURCES", "EstimateError",
     "ObjectEstimate", "ParamEstimate", "from_dict", "load", "save", "to_dict",
 ]
