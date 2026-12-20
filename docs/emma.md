@@ -6,13 +6,15 @@ Labeling", Standley, Gao, Chen, Wu & Savarese, ICLR 2023;
 mass, price, category & a 182-node material taxonomy. Tracker item B21 asks
 what it is worth to us, from the metadata only.
 
-This page covers the parts that do not depend on having the whole file:
-terms, format, safety & the record layout. The counts (how many listings have
-a seller-listed mass, a size, a material label; overlap with ABO; a
-recommendation on which images to fetch) are a separate write-up, because the
-6.7 GB metadata file was still downloading when this was written (the
-Stanford server delivers about 100 to 300 KB/s with frequent stalls, from
-this laptop & from a cloud machine alike).
+This page covers terms, format, safety & the record layout. The counts
+(how many listings have a seller-listed mass, a size, a material label;
+overlap with ABO; which images would be worth fetching) are in `RESULTS.md`
+under "B21", computed by `eval/emma/stats.py`.
+
+**Before training on EMMa:** use `emma.iter_training_records`, never
+`iter_records`. 13 of the 500 ABO-500 benchmark objects are in EMMa, & the 6
+that are ABO-500 *test* objects all sit in EMMa's Train split. The function
+skips all 500 & keeps to EMMa's Train split.
 
 ## Terms: non-commercial research only, nothing in this repo
 
