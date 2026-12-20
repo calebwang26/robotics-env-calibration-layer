@@ -54,6 +54,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B15 | Estimator, second version: family split, calibrated uncertainty (68% band now holds 73 to 74% on unfamiliar ABO products), saved head & `predict()` for one object. Honest ABO error unchanged (ALDE about 0.44). Outside ABO it fails: worse than a constant guess on Physics 101 & VisPhysQuant. Material-from-photo head: 63.5% top-1, not wired in | done | coding agent 1 | [#17](https://github.com/calebwang26/robotics-env-calibration-layer/pull/17), [#18](https://github.com/calebwang26/robotics-env-calibration-layer/pull/18) |
 | B17 | Estimator transfer. Diagnosis done: the failure outside ABO is mainly that the model does not tell density apart & a photo alone carries no size; weight range is not the main cause. Fixes (decline rule, density) running | in progress | coding agent 1 | [#21](https://github.com/calebwang26/robotics-env-calibration-layer/pull/21) |
 | B18 | Source open training datasets for mass that span grams to tens of kilograms (research only; reports before any large download or training) | in progress | research agent | |
+| B19 | Search chain: fix what the held-out run exposed (size-scaling sanity, second-reading guard, variant weights, data sanity check) & fall back to the learned estimator when search finds no mass | in progress | coding agent 4 | |
 | B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; judged with a leave-one-dataset-out view so it isn't tuned to the answers | in progress | coding agent 2 | |
 
 ## Part C: joining the two & showing the payoff
@@ -127,6 +128,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Waiting on the owner
 
+- Reverse image search: on the held-out test, 0 of 6 unbranded objects were found & the right page was never among the candidates, so only a search that starts from the image can help. That means a paid service (Google Cloud Vision web detection, a few dollars per 1,000 images) & a Google Cloud account the owner sets up. Go ahead?
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
 - Center of mass: the only answer key (XDen-1K) is computed from X-ray scans, not measured on a scale. Does that satisfy "numbers need to be based on ground truth", or should center of mass be scored only inside the simulator?
 - The only real pushing datasets (MIT Push, Omnipush) can't be downloaded. Emailing the MIT Push authors for a copy would be on the owner's behalf; want to do that?
@@ -153,7 +155,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $2.58 on the API, $0 on AWS. Allowed for work in progress: up to $4 for coding agent 4 & up to $3 for coding agent 5 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $2.58 on the API, $0 on AWS. Allowed for work in progress: up to $3 each for coding agents 4 & 5 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
