@@ -54,7 +54,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| C1 | Shared estimate format | done | coding agent | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3) |
+| C1 | Shared estimate format. Now version 2: optional note per value & a `similar_material` source; version 1 files still load | done | coding agents | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3), [#10](https://github.com/calebwang26/robotics-env-calibration-layer/pull/10) |
 | C2 | Scene builder | todo | unassigned | |
 | C3 | Payoff experiment | todo | unassigned | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
@@ -94,7 +94,6 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Search: model-written snippets are hints only; fetched page text is capped at about 5,000 tokens, so specs low on a page can be cut; some sites refuse fetches.
 
 - Extractor & matcher: no rule yet for product variants or with/without-battery weights (the same page gave 476 g & 557 g on different runs); "exact" needs both sets of dimensions; all match thresholds & uncertainty values are first guesses that need calibrating against truth.
-- The estimate format has no note field, so notes ride in `reference` as `URL | note`; worth a small format change later.
 
 - Material table after the wider search: 32 of 50 default friction answers still rest on a single evidence group (grade C); cork & the soft foams still fall back to the default; seven materials have no kinetic row. Grade-to-uncertainty multipliers are a judgement, not calibrated.
 - Most published friction measurements use loads far above a tabletop object, & real measurements for wood on steel (0.10 to 0.30) sit below the handbook range (0.2 to 0.6). Table values need scoring against the measured answer keys (B9).
