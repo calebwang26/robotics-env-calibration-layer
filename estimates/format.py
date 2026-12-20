@@ -1,0 +1,223 @@
+"""The shared estimate format: what we believe about one object's physics.
+
+Every part of the project passes physics around as "best guess +- uncertainty,
+& where it came from", never as a bare number. Part B (lookup & prediction)
+writes one of these per object; Part A (calibration by pushing) reads it as its
+starting point & writes a corrected one back. This file defines that record,
+checks that it is well formed, & saves / loads it as JSON.
+
+Two small classes:
+    ParamEstimate   one parameter: mean, std, units, source, optional reference
+    ObjectEstimate  one object: id, label, measured size, & its parameters
+
+Bad input (negative std, unknown source, missing units, ...) raises
+EstimateError with a message that names the offending field. The checks run
+when an object is created, so an invalid estimate can never exist in memory,
+whether it came from a file or from code.
+
+Only the standard library is used here on purpose: it keeps the format easy to
+read & lets any script import it without pulling in a simulator.
+"""
+
+import json
+import math
+from dataclasses import dataclass, field
+
+# Written into every file. Bump it when the format changes in a way old readers
+# would misread; `from_dict` refuses versions it does not know.
+FORMAT_VERSION = 1
+
+# Where a number came from. Later layers use this to decide how much to trust
+# it, & the write-up uses it to show which layer supplied each value.
+SOURCES = {
+    "exact_match": "specs of the exact product, found by search",
+    "near_match": "specs of a similar product, found by search",
+    "learned_estimator": "predicted by the trained estimator (Part B step 6)",
+    "material_table": "looked up in a material table (friction, density)",
+    "calibration": "calibrated by pushing (Part A)",
+    "measured": "measured by hand, e.g. on a kitchen scale",
+    "default": "a fallback value with no evidence behind it",
+}
+
+# Parameters every part agrees on must use exactly these units, so a mass in
+# grams can never be read as kilograms. Parameters not listed here (say, a
+# joint limit added later) are allowed with any non-empty units string.
+KNOWN_UNITS = {
+    "mass": "kg",                 # total mass of the object
+    "friction": "dimensionless",  # sliding friction coefficient with the table
+    "com_x": "m",                 # center-of-mass offset from the geometric center
+    "com_y": "m",
+}
+
+
+class EstimateError(ValueError):
+    """An estimate is malformed. The message says which field & why."""
+
+
+def _number(value, what):
+    """Return value as a float, or fail if it isn't a real, finite number."""
+    # bool is a subclass of int in Python, so True would otherwise pass as 1.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise EstimateError(f"{what} must be a number, got {value!r}")
+    if not math.isfinite(value):
+        raise EstimateError(f"{what} must be finite, got {value!r}")
+    return float(value)
+
+
+@dataclass(frozen=True)
+class ParamEstimate:
+    """One parameter as a Gaussian: mean +- std, in `units`, from `source`.
+
+    std is one standard deviation in the same units as mean. 0 means "known
+    exactly". reference is optional free text saying where to check the value,
+    usually a URL.
+    """
+
+    mean: float
+    std: float
+    units: str
+    source: str
+    reference: str | None = None
+
+    def __post_init__(self):
+        # frozen=True blocks normal assignment, so the cleaned-up floats are
+        # stored with object.__setattr__.
+        object.__setattr__(self, "mean", _number(self.mean, "mean"))
+        object.__setattr__(self, "std", _number(self.std, "std"))
+        if self.std < 0:
+            raise EstimateError(f"std must be >= 0, got {self.std}")
+        if not isinstance(self.units, str) or not self.units.strip():
+            raise EstimateError(
+                "units is missing: give a non-empty string such as 'kg' "
+                "(use 'dimensionless' for pure numbers)")
+        if self.source not in SOURCES:
+            raise EstimateError(
+                f"unknown source {self.source!r}; allowed: {', '.join(SOURCES)}")
+        if self.reference is not None and not isinstance(self.reference, str):
+            raise EstimateError(f"reference must be text or null, got {self.reference!r}")
+
+
+@dataclass(frozen=True)
+class ObjectEstimate:
+    """Everything we believe about one object.
+
+    id            short unique name used to join records across files
+    label         free-text description for humans ("blue ceramic mug")
+    dimensions_m  measured bounding box (x, y, z) in meters, or None if unknown
+    params        parameter name -> ParamEstimate. Any subset may be present:
+                  a layer writes only what it actually estimated.
+    """
+
+    id: str
+    label: str = ""
+    dimensions_m: tuple[float, float, float] | None = None
+    params: dict[str, ParamEstimate] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not isinstance(self.id, str) or not self.id.strip():
+            raise EstimateError("id must be a non-empty string")
+        if not isinstance(self.label, str):
+            raise EstimateError(f"label must be text, got {self.label!r}")
+        if self.dimensions_m is not None:
+            dims = self.dimensions_m
+            if not isinstance(dims, (list, tuple)) or len(dims) != 3:
+                raise EstimateError(
+                    f"dimensions_m must be 3 numbers (x, y, z) in meters, got {dims!r}")
+            dims = tuple(_number(d, "dimensions_m entry") for d in dims)
+            if min(dims) <= 0:
+                raise EstimateError(f"dimensions_m entries must be > 0, got {list(dims)}")
+            object.__setattr__(self, "dimensions_m", dims)
+        if not isinstance(self.params, dict):
+            raise EstimateError("params must map parameter names to estimates")
+        for name, p in self.params.items():
+            if not isinstance(name, str) or not name:
+                raise EstimateError(f"parameter name must be non-empty text, got {name!r}")
+            if not isinstance(p, ParamEstimate):
+                raise EstimateError(f"params[{name!r}] must be a ParamEstimate")
+            want = KNOWN_UNITS.get(name)
+            if want is not None and p.units != want:
+                raise EstimateError(
+                    f"params[{name!r}]: units must be {want!r}, got {p.units!r}")
+        # Copy, so later changes to the caller's dict can't sneak past the checks.
+        object.__setattr__(self, "params", dict(self.params))
+
+
+def to_dict(est):
+    """ObjectEstimate -> plain dict that json can write."""
+    return {
+        "version": FORMAT_VERSION,
+        "id": est.id,
+        "label": est.label,
+        "dimensions_m": None if est.dimensions_m is None else list(est.dimensions_m),
+        "params": {
+            name: {"mean": p.mean, "std": p.std, "units": p.units,
+                   "source": p.source, "reference": p.reference}
+            for name, p in est.params.items()
+        },
+    }
+
+
+_OBJECT_KEYS = {"version", "id", "label", "dimensions_m", "params"}
+_PARAM_REQUIRED = ("mean", "std", "units", "source")
+_PARAM_KEYS = {*_PARAM_REQUIRED, "reference"}
+
+
+def from_dict(d):
+    """Plain dict (as read from JSON) -> ObjectEstimate. Raises EstimateError."""
+    if not isinstance(d, dict):
+        raise EstimateError(f"an estimate must be a JSON object, got {type(d).__name__}")
+    if "version" not in d:
+        raise EstimateError("missing 'version'")
+    if d["version"] != FORMAT_VERSION:
+        raise EstimateError(
+            f"unsupported version {d['version']!r}; this code reads version {FORMAT_VERSION}")
+    # Unknown keys are refused rather than ignored: a typo like "lable" or
+    # "stdev" should fail loudly, not silently drop the value.
+    extra = set(d) - _OBJECT_KEYS
+    if extra:
+        raise EstimateError(f"unknown field(s): {', '.join(sorted(extra))}")
+    for key in ("id", "params"):
+        if key not in d:
+            raise EstimateError(f"missing '{key}'")
+    if not isinstance(d["params"], dict):
+        raise EstimateError("params must map parameter names to estimates")
+
+    params = {}
+    for name, p in d["params"].items():
+        where = f"params[{name!r}]"
+        if not isinstance(p, dict):
+            raise EstimateError(f"{where} must be a JSON object")
+        extra = set(p) - _PARAM_KEYS
+        if extra:
+            raise EstimateError(f"{where}: unknown field(s): {', '.join(sorted(extra))}")
+        for key in _PARAM_REQUIRED:
+            if key not in p:
+                hint = " (use 'dimensionless' for pure numbers)" if key == "units" else ""
+                raise EstimateError(f"{where}: {key} is missing{hint}")
+        try:
+            params[name] = ParamEstimate(**p)
+        except EstimateError as e:
+            raise EstimateError(f"{where}: {e}") from None
+    return ObjectEstimate(id=d["id"], label=d.get("label", ""),
+                          dimensions_m=d.get("dimensions_m"), params=params)
+
+
+def save(est, path):
+    """Write one object's estimates to a JSON file."""
+    # allow_nan=False: NaN isn't valid JSON, & the checks already forbid it.
+    text = json.dumps(to_dict(est), indent=2, allow_nan=False)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+
+
+def load(path):
+    """Read one object's estimates from a JSON file. Raises EstimateError."""
+    with open(path, encoding="utf-8") as f:
+        try:
+            d = json.load(f)
+        except json.JSONDecodeError as e:
+            raise EstimateError(f"{path}: not valid JSON ({e})") from None
+    try:
+        return from_dict(d)
+    except EstimateError as e:
+        raise EstimateError(f"{path}: {e}") from None
