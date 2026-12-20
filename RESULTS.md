@@ -2462,6 +2462,61 @@ What already arrived is useful without any images: titles, descriptions, listed 
 - "Seller-listed mass" is still a seller's number; the 1.0 lb spike shows how much of it is habit.
 - Terms: non-commercial research & education only. Nothing from EMMa is in this repository.
 
+### B27: the search chain uses B26's packaging allowance, & can take B24's support surface (2026-12-20)
+
+**Plain summary.** Three merged pieces were wired into the search chain (`physest/search/`). (1) When a page gives only a net weight, the packaging added on top is now B26's fitted allowance for that kind of package (glass jar, food can, plastic bottle, ...) instead of a flat +18%. (2) `eval/answer_keys/ycb_mass.py` now turns the learned-estimator fallback off, so its table scores search alone. (3) `run_pipeline` & `to_estimate` accept an optional recognised support surface (B24) for friction; nothing changes when none is given, & the chain never makes that vision call itself.
+
+**How the kind of package is chosen** (`to_estimate.package_kind`): B26's frozen word lists (`physest/containers/package_types.py`) read, in order, the photo description's category with its main material, then its features, then the page's title. First one that names a kind wins. The page's body text is not read. If nothing names a kind, B26's "unknown" line is used (shell about 6% of the contents, scatter a factor of 3.3). The std is B26's own scatter for that line (typical shell x sinh(sigma)), combined with the chain's other errors as before.
+
+**Before & after, on data the chain has already been tuned on. This is a replay, not a fresh score.** Both runs are replays from the B19 caches (0 API requests, $0). "Before" is `origin/main` at `15e46a8` with the estimator fallback off; "after" is this change. Nothing was adjusted after looking at these numbers, with one exception that is a bug fix: the first replay showed the object's material text being read for shape words ("... wrapper" in a material named a Mars bar's package); the material is now passed to B26's classifier as a material only.
+
+YCB, 18 weighed objects (mass for 15 of 18 both times). Only the 10 rows whose page gave a net weight alone can change:
+
+| object | measured | before (flat +18%) | error | after (B26 allowance) | error | kind read |
+|---|---|---|---|---|---|---|
+| Master chef can | 414 g | 351 ± 56 g | -15% | 350 ± 28 g | -16% | food can |
+| Cracker box | 411 g | 703 ± 367 g | +71% | 645 ± 324 g | +57% | carton box |
+| Sugar box | 514 g | 535 ± 85 g | +4% | 499 ± 38 g | -3% | carton box |
+| Tomato soup can | 349 g | 360 ± 188 g | +3% | 358 ± 180 g | +2% | food can |
+| Mustard bottle | 603 g | 669 ± 349 g | +11% | 596 ± 298 g | -1% | plastic bottle |
+| Tuna fish can | 171 g | 167 ± 87 g | -2% | 175 ± 88 g | +2% | food can |
+| Pudding box | 187 g | 130 ± 68 g | -30% | 136 ± 70 g | -27% | carton box |
+| Gelatin box | 97 g | 100 ± 52 g | +3% | 108 ± 56 g | +12% | carton box |
+| Potted meat can | 370 g | 401 ± 210 g | +8% | 397 ± 200 g | +7% | food can |
+| Bleach cleanser | 1131 g | 1204 ± 629 g | +6% | 1056 ± 528 g | -7% | plastic bottle |
+
+| YCB, all 15 objects with a mass | before | after |
+|---|---|---|
+| mean absolute error | 0.068 kg | 0.060 kg |
+| mean relative error | 21% | 19% |
+| bias | +0.011 kg | -0.009 kg |
+| within 30% of the scale | 12 of 15 | 13 of 15 |
+| inside 1 std / 2 std | 14 / 15 of 15 | 14 / 14 of 15 |
+
+"Held-out 3", 10 packaged goods (mass for 8 of 10, 7 inside 1 std & 8 inside 2 std, both times). 4 rows changed:
+
+| product | reference | before | error | after | error | kind read |
+|---|---|---|---|---|---|---|
+| Lindt Excellence 100 g | 111.6 g | 118.0 ± 61.6 g | +6% | 104.6 ± 52.4 g | -6% | flexible plastic ("black & gold wrapper") |
+| Mars bar 51 g | 51.5 g | 60.2 ± 31.4 g | +17% | 54.5 ± 27.3 g | +6% | flexible plastic |
+| Quaker Cruesli 450 g | 508.9 g | 531.0 ± 84.0 g | +4% | 494.8 ± 38.0 g | -3% | carton box |
+| LU Prince 300 g | 306.9 g | 354.0 ± 184.8 g | +15% | 317.8 ± 161.2 g | +4% | not recognised ("unknown" line) |
+
+**What it means.**
+
+- The change is small on these sets: of the 14 changed rows, 5 moved closer by more than 2 points, 1 moved away by more than 2 (the gelatin box), the rest moved by 2 points or less, & no count of "inside 1 std" changed. A flat 18% happened to suit YCB's cans & boxes, which is where it was set.
+- **The two glass jars did not move** (Nutella 1 kg -31%, Barilla pesto +44%). Their chosen pages state an "Item Weight", which the chain prefers to a net weight, so the allowance never ran. For Nutella that "item weight" (2.2 lb) is really the net contents. The per-kind allowance cannot help until that is caught; it is a separate failure.
+- **The std on an exact match is now about half as wide** (sugar box 85 to 38 g, Cruesli 84 to 38 g), because B26's scatter is narrower than the old 15%. One object pays for it: the Master Chef coffee can (414 g on the scale, 350 ± 28 g, 2.3 std out; it was 1.1 std out). Its shell is about 116 g against the food-can line's 52 g. B26 already reported that its stds are too small on real weighings; this is one more case. The std was not widened here, because doing so against YCB would be tuning on it.
+- Drinks are not covered: their pages give a volume, which the chain reads as capacity, not net weight (S.Pellegrino, still +1,082% from a case weight).
+- The support-surface input was only unit-tested with hand-built surfaces. It was not run on photos or scored.
+
+Reproduce (needs the B19 caches in `data/`; free from cache):
+
+```
+uv run --locked python -m eval.answer_keys.ycb_mass --run
+uv run --locked python -m physest.search.smoke_pipeline --set heldout3
+```
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)

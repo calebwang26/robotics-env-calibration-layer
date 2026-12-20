@@ -14,8 +14,9 @@ project's shared record, an `ObjectEstimate` (see estimates/README.md): mass as
                                         "near_match"; NOT scaled when the photo check
                                         confirmed the product
     near      shipping weight only      both adjustments, widest std
-    any       net weight only           contents + a packaging allowance, std widened
-              (a packaged consumable)   to cover the allowance
+    any       net weight only           contents + the typical shell for that KIND of
+              (a packaged consumable)   package (physest/containers/allowance.py), std
+                                        widened by that line's measured scatter
     any       a listing for N units     the weight divided by N if N is stated outright,
                                         no mass if it is not
     none      anything                  no mass: the caller uses the learned estimator
@@ -23,18 +24,24 @@ project's shared record, an `ObjectEstimate` (see estimates/README.md): mass as
     any       several item weights,     midpoint of them, std widened by half
               can't tell which is ours  their range (see extract.choose_item_weight)
 
-Only mass is written here. Friction & center of mass come from the material
-tables & defaults in the other half of B6.
+Only mass is written here by default. Friction & center of mass come from the
+material tables & defaults in the other half of B6 (pipeline.py); `to_estimate`
+adds a friction only when it is handed a recognised support surface.
 
-EVERY STD BELOW IS A FIRST GUESS. None has been measured against data yet. The
+EVERY STD BELOW IS A FIRST GUESS, except the packaging allowance's, which is
+the scatter measured on weighed packaging. None of the others has been
+measured against data yet. The
 plan is to calibrate them in the evaluation step (B9): collect (estimate, true
 mass) pairs per row of the table above & set each std to the spread actually
 observed. Until then, treat them as "the right order of magnitude".
 """
 
 import math
+import re
 
 from estimates.format import ObjectEstimate, ParamEstimate
+from physest.containers import allowance as shell_allowance
+from physest.containers.package_types import package_type
 from physest.search.extract import UNLABELLED_NOTE
 from physest.search.match import DIM_CLOSE_TOL
 from physest.search.types import MatchVerdict, ProductSpecs
@@ -106,14 +113,73 @@ SHIPPING_REL_STD_OF_PARCEL = 0.15
 
 # ---- Net weight: the contents of a packaged consumable -------------------------
 # A food or cleaner's page states the NET weight: what is inside. The object
-# on the table is contents + can, box or bottle. On three weighed YCB foods
-# the scale read 12 to 24% above the label's net weight (RESULTS.md, "B9,
-# part 2"). So: mass = net weight x (1 + 18%), the middle of that range, &
-# the allowance brings its own std of 15% of the mass. That is wider than the
-# 12-to-24% range itself on purpose, because three foods are thin evidence: a
-# film bag adds 2% (1 std below), a glass jar 50% (2 std above).
-PACKAGING_ALLOWANCE = 0.18
-PACKAGING_REL_STD = 0.15
+# on the table is contents + can, box or bottle. How much the shell adds
+# depends on the kind of package far more than on anything else: a glass jar
+# weighs about 68% of its contents, a plastic bottle about 4%. So:
+#
+#     mass = net weight + shell_mass(kind of package, net weight)
+#
+# where `shell_mass` is tracker item B26's line for that kind, fitted on
+# weighed packaging from Open Food Facts (physest/containers/allowance.py).
+# Its std is that line's own measured scatter, in kg, & is combined with the
+# other errors below. Nothing about the allowance is set in this file.
+#
+# The kind of package is read by `package_kind` below from the describer's
+# words & the page's title. When neither names one, B26's "unknown" line is
+# used: fitted on every kind together, so its shell is small (about 6% of the
+# contents) & its scatter is a factor of 3.3 either way.
+#
+# (Until B27 this was a flat +18% with a 15% std, which was far too little for
+# glass & too much for film.)
+
+# Label text such as "NET WT 12 OZ" is not a description of the packaging,
+# but B26's word lists count "net" as a kind of bag (a net of oranges).
+_NET_LABEL_RE = re.compile(r"\bnet\s*(wt|weight|contents?)\b", re.IGNORECASE)
+
+
+def _kind(text, material=""):
+    """B26's kind of package for one piece of free text, or None if it names
+    none. `material` only says what the named shape is made of (a "bottle" of
+    "plastic"); shape words inside it are not read. B26 answers "other" both
+    for "nothing recognised" & for an odd pairing (a metal bottle); either way
+    we do not know the kind."""
+    text = _NET_LABEL_RE.sub(" ", text or "")
+    # Cut into parts the way package_types.package_type_from_text does.
+    pieces = [p for p in re.split(r",|;|\bwith\b|\band\b|&|\+", text) if p.strip()]
+    kind = package_type([(piece, material) for piece in pieces])
+    return None if kind == "other" else kind
+
+
+def package_kind(description=None, page_title=""):
+    """(kind of package, where it was read from), or (None, "") if not known.
+
+    The kind is one of B26's names ("glass_jar", "food_can", ...; see
+    physest/containers/package_types.py, whose frozen word lists do the
+    reading). Sources, first one that names a kind wins:
+
+      1. the describer's category with its main material ("pasta sauce jar" +
+         "glass"): it looked at the object itself;
+      2. the describer's features ("tall plastic squeeze bottle");
+      3. the page's title ("... 12 oz Can"): last, because a near match's
+         page may sell the same contents in another package.
+
+    The page's body text is NOT read: running text is full of "can", "box" &
+    "case" used in other senses.
+    """
+    if description is not None:
+        material = description.materials[0] if description.materials else ""
+        kind = _kind(description.category, material)
+        if kind:
+            return kind, f"the photo description's '{description.category}'"
+        for feature in description.features:
+            kind = _kind(feature)
+            if kind:
+                return kind, f"the photo description's '{feature}'"
+    kind = _kind(page_title)
+    if kind:
+        return kind, "the page's title"
+    return None, ""
+
 
 # ---- A listing for several units ---------------------------------------------------
 # "Pack of 12" markers: the listed weight is for 12. It is divided by the
@@ -147,7 +213,8 @@ def scale_factor(ours, listed):
 
 
 def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=None,
-                    photo_check=None, identified=True, pack_count=1):
+                    photo_check=None, identified=True, pack_count=1, package_type=None,
+                    package_from=""):
     """The mass estimate for one page, or None if the page supports none.
 
     photo_check  the photo check's answer for this page ("same", "sibling",
@@ -160,6 +227,10 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
                  stated count (item & shipping weights are divided by it; a
                  net weight is per unit already), or None when the listing is
                  for several units but does not say how many: no mass.
+    package_type the kind of package (`package_kind`), used only when the page
+                 gives a net weight alone; None means not known, & the
+                 allowance's "unknown" line is used.
+    package_from where that kind was read from, for the note.
 
     Returns a ParamEstimate (mean & std in kg, source, reference, note). The
     reference is the page URL alone; `note` holds a plain-language remark
@@ -181,12 +252,18 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
     rel_stds = []
 
     if net_only:
-        # Net weight only: the contents. Add the packaging (see the constants).
-        mean = weight.value * (1 + PACKAGING_ALLOWANCE)
-        rel_stds.append(PACKAGING_REL_STD)
+        # Net weight only: the contents. Add the typical shell for this kind
+        # of package, with that line's own scatter (see the comment above).
+        shell, shell_std, how = shell_allowance.shell_mass(
+            package_type or shell_allowance.UNKNOWN, weight.value)
+        mean = weight.value + shell
+        rel_stds.append(shell_std / mean)
+        known = (f"kind of package read from {package_from}" if package_type and package_from
+                 else "kind of package given" if package_type
+                 else "kind of package not recognised, so the all-packages line is used")
         notes.append(f"page gives only the net weight of the contents, {weight.value:.3g} kg; "
-                     f"{PACKAGING_ALLOWANCE:.0%} added for the packaging, which is a guess "
-                     "(12 to 24% on three weighed foods), so the std is wide")
+                     f"{shell * 1000:.3g} +- {shell_std * 1000:.3g} g added for the packaging "
+                     f"({known}; {how})")
         exact_std = EXACT_REL_STD
     elif specs.item_weight is None:
         # Shipping weight only: an upper bound (see the constants above).
@@ -261,7 +338,8 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
 
 
 def to_estimate(object_id: str, verdict: MatchVerdict, specs: ProductSpecs,
-                dimensions_m=None, label: str = "") -> ObjectEstimate:
+                dimensions_m=None, label: str = "", package_type=None,
+                surface=None) -> ObjectEstimate:
     """Build the shared-format record for one object from one candidate page.
 
     object_id     the object's id (ObjectQuery.id)
@@ -270,13 +348,25 @@ def to_estimate(object_id: str, verdict: MatchVerdict, specs: ProductSpecs,
     dimensions_m  OUR measured size (x, y, z) in meters, if known. Stored on
                   the record & used to scale a near match's weight.
     label         free-text description for humans
+    package_type  the kind of package, if known (see `package_kind`); only
+                  matters when the page gives a net weight alone
+    surface       optional: what the object rests on, a `SurfaceEstimate`
+                  from `physest.surface.identify_surface`. When given, the
+                  record also gets "friction": the page's first material
+                  against that surface (`friction_with_surface`). When not
+                  given (the default) nothing is added & nothing is called.
 
     The result always validates against the shared format. `params` holds
-    "mass" when the page supports an estimate & is EMPTY otherwise (verdict
-    "none", or no weight on the page): an empty `params` is the signal for the
+    "mass" when the page supports an estimate & has no "mass" otherwise
+    (verdict "none", or no weight on the page): that is the signal for the
     caller to fall back to the learned estimator (B7). Check with
     `"mass" in estimate.params`.
     """
-    mass = mass_from_match(verdict, specs, dimensions_m)
-    return ObjectEstimate(id=object_id, label=label, dimensions_m=dimensions_m,
-                          params={"mass": mass} if mass is not None else {})
+    mass = mass_from_match(verdict, specs, dimensions_m, package_type=package_type)
+    params = {"mass": mass} if mass is not None else {}
+    if surface is not None:
+        # Imported here so that the default path never loads the surface code.
+        from physest.surface.friction import friction_with_surface
+        params["friction"] = friction_with_surface(
+            specs.materials[0] if specs.materials else None, surface)
+    return ObjectEstimate(id=object_id, label=label, dimensions_m=dimensions_m, params=params)

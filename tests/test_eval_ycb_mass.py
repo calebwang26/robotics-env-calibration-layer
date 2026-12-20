@@ -174,3 +174,23 @@ def test_result_row_without_a_mass_is_not_scored():
     row, case = ycb_mass.result_row(OBJ, estimate_with(None), FakeTrace(with_page=False))
     assert case is None
     assert "| (none) | 411 g |  | - | - |" in row and "search returned nothing readable" in row
+
+
+def test_run_scores_search_alone_with_the_estimator_fallback_off(tmp_path, monkeypatch):
+    # run_pipeline's default fills a missing mass from the learned estimator;
+    # scored here, that would count an estimator answer as a search result.
+    from physest.search import pipeline
+
+    monkeypatch.setattr(pipeline, "format_trace", lambda estimate, trace: "trace")
+    write(str(tmp_path / "photos" / OBJ["scan"] / "N1_0.jpg"), "")
+    seen = {}
+
+    def fake_pipeline(query, **kwargs):
+        seen.update(kwargs)
+        return estimate_with(None), FakeTrace(with_page=False)
+
+    rows, cases, _ = ycb_mass.run([OBJ], photo_dir=str(tmp_path / "photos"),
+                                  trace_dir=str(tmp_path / "traces"),
+                                  cache_dir=str(tmp_path / "cache"), pipeline_fn=fake_pipeline)
+    assert seen["estimator"] is False
+    assert cases == [] and "(none)" in rows[0]

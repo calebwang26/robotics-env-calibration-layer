@@ -304,7 +304,10 @@ def run(objects, photo_dir=DEFAULT_PHOTO_DIR, trace_dir=DEFAULT_TRACE_DIR,
             continue
         query = ObjectQuery(id=obj["scan"], image_paths=tuple(photos),
                             dimensions_m=obj["dimensions_m"])
-        estimate, trace = pipeline_fn(query, blocked_domains=BLOCKED_DOMAINS, cache=cache)
+        # estimator=False: this table scores SEARCH. Without it a missing mass
+        # would be filled in by the learned estimator & counted as a search hit.
+        estimate, trace = pipeline_fn(query, blocked_domains=BLOCKED_DOMAINS, cache=cache,
+                                      estimator=False)
         with open(os.path.join(trace_dir, obj["scan"] + ".txt"), "w", encoding="utf-8") as f:
             f.write(pipeline.format_trace(estimate, trace))
         row, case = result_row(obj, estimate, trace)
