@@ -36,6 +36,7 @@ from editor.model import load_editor, save_editor
 from editor.train import pick_device, train
 from envs.push_box import make_model, rollout
 from envs.setup import MASS, PART_B_CLOSE, PART_B_GUESSES
+from envs.shapes import from_row
 from eval.run_wide_friction import score
 from eval.run_wide_mass import MIN_MASS
 
@@ -76,15 +77,18 @@ def get_editor(name, a, editors=EDITORS, augment=None):
 
 def _simulate(job):
     """Worker: re-simulate the recorded pushes for a block of objects."""
-    thetas, starts, actions = job
-    model, data = make_model()
-    return np.array([rollout(model, data, t, s, act) for t, s, act in zip(thetas, starts, actions)],
+    thetas, starts, actions, shapes = job
+    worlds = [make_model()] * len(thetas) if shapes is None else [make_model(from_row(s)) for s in shapes]
+    return np.array([rollout(*w, t, s, act) for w, t, s, act in zip(worlds, thetas, starts, actions)],
                     dtype=np.float32)
 
 
 def simulate(pool, theta, test):
+    """The pushes of `test` with physics theta, on its nominal shapes if it has them."""
+    shapes = test.get("shape_nom")
     blocks = np.array_split(np.arange(len(theta)), min(64, len(theta)))
-    jobs = [(theta[b], test["obs_real"][b, :, 0, 4:6], test["actions"][b]) for b in blocks]
+    jobs = [(theta[b], test["obs_real"][b, :, 0, 4:6], test["actions"][b],
+             None if shapes is None else shapes[b]) for b in blocks]
     return np.concatenate(pool.map(_simulate, jobs))
 
 
@@ -97,7 +101,7 @@ def line(name, pred, true, fit_cm, n_push):
           + " |", flush=True)
 
 
-def self_correct(editor, test, pool, device, a):
+def self_correct(editor, test, pool, device, a, report=line):
     true = test["theta_real"]
     path = test.get("obs_clean", test["obs_real"])  # only for reporting the fit
     cur, best, best_loss = dict(test), None, np.full(len(true), np.inf)
@@ -112,7 +116,7 @@ def self_correct(editor, test, pool, device, a):
         best_fit = fit.copy() if r == 1 else np.where(better, fit, best_fit)
         best_loss = np.minimum(best_loss, loss)
         if r in a.rounds:
-            line(f"round {r}" + (", keep best" if r > 1 else ""), best, true, best_fit.mean(), a.n_push)
+            report(f"round {r}" + (", keep best" if r > 1 else ""), best, true, best_fit.mean(), a.n_push)
         cur = {**test, "theta_nom": pred.astype(np.float32), "obs_nom": obs}
 
 

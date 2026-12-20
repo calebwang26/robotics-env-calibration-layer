@@ -30,14 +30,24 @@ def make_pairs(args):
     split, seed, job, n, setup, real = args
     rng = np.random.default_rng([SPLITS[split], seed, job])
     model, data = make_model()
+    nominal = real_world = (model, data)
     out = {k: [] for k in ["theta_nom", "theta_real", "actions", "obs_nom", "obs_real"]}
+    if setup.shapes:
+        shape_rng = np.random.default_rng([SPLITS[split], seed, job, 1])
+        out.update(shape_nom=[], shape_real=[])
     for _ in range(n):
         theta_nom, theta_real, start, actions = setup.sample_pair(rng, real)
+        if setup.shapes:
+            shape_nom, shape_real = setup.sample_shapes(shape_rng)
+            out["shape_nom"].append(shape_nom.to_row())
+            out["shape_real"].append(shape_real.to_row())
+            real_world = make_model(shape_real)
+            nominal = real_world if shape_nom == shape_real else make_model(shape_nom)
         out["theta_nom"].append(theta_nom)
         out["theta_real"].append(theta_real)
         out["actions"].append(actions)
-        out["obs_nom"].append(rollout(model, data, theta_nom, start, actions))
-        out["obs_real"].append(rollout(model, data, theta_real, start, actions))
+        out["obs_nom"].append(rollout(*nominal, theta_nom, start, actions))
+        out["obs_real"].append(rollout(*real_world, theta_real, start, actions))
     return {k: np.array(v, dtype=np.float32) for k, v in out.items()}
 
 

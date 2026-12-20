@@ -447,6 +447,74 @@ Every level, round & column (com, new push error, path fit) is in `data/noise.tx
 2. Measure the real camera's noise when there is a setup to record pushes with, & test with that noise model.
 3. Make the simulator that plays reality differ from the one the editor learns from (e.g. a different contact model or time step), the next-biggest gap to a real robot.
 
+## More shapes (A6, 2026-12-20)
+
+**The editor works on shapes it never practiced on, as long as the simulator has the right shape: on unseen L-shapes its mass error is 2.0% to 2.5% (everyday guesses), against 1.6% on the box it was trained on. The real risk is a wrong shape in the simulator. Training with mistaken shapes in half the pairs makes the editor much more robust to that, also on the unseen L: with the L's outline box in the simulator, mass 6.5% becomes 4.1% & the worst tenth above 40% becomes above 21%.** It costs a little when the shape is right (box, mass 1.6% to 1.9%).
+
+### Setup
+
+Shapes (`envs/shapes.py`) are 6 cm tall: boxes 9 to 14 by 6 to 11 cm, cylinders 8 to 13 cm across standing on end, L-shapes 9 to 12 by 8 to 10 cm with 3 to 4.5 cm arms. Positions & the center of mass are measured from the center of the outline area. A wrong shape in the simulator keeps that point, so both recordings follow the same spot on the object.
+
+Three editors, each 300k pairs, a third close, 30 epochs, training noise, one seed:
+
+- **box only:** the noise-trained editor from the camera-noise section. Only ever saw the 12 x 8 cm box.
+- **varied:** boxes & cylinders of random sizes, always the right shape in the simulator (`--setup shapes`).
+- **varied+wrong:** the same objects & pushes, but in half the pairs the simulator's shape is mistaken (`--setup shapes_wrong`): each side off by about 10%, & half of those also the wrong kind (a box taken for a cylinder, a cylinder for its outline box).
+
+No editor saw an L-shape. Each is tested with the simulator given the **right shape**, a **size off** by about 10% per side, or the object's **outline box**, which is what `scenes/builder.py` uses for every object. 1,000 test objects per kind & guess, 2 mm & 1 degree of camera noise (Part C's level), 5 rounds of self-correction, CMA-ES (300 simulations) on the first 200.
+
+```
+uv run python -m eval.run_shapes   # ~1 h 10 min: training 57 min on the RTX 5060 Ti, then scoring
+```
+
+### Results
+
+Everyday-object guesses (B17). Each cell is mass median / mass, worst tenth above / friction median, in %:
+
+| real object | simulator has | box only | varied | **varied+wrong** | CMA-ES, 200 objects |
+|---|---|---|---|---|---|
+| 12 x 8 cm box | right shape | **1.6** / 12.3 / 3.3 | 1.7 / **12.1** / **3.1** | 1.8 / 13.6 / 3.3 | 6.4 / 45.4 / 7.4 |
+| | size off | 3.7 / 25.4 / 5.7 | 4.3 / 29.3 / 6.4 | **2.6** / **16.3** / **4.5** | 12.6 / 68.0 / 13.8 |
+| boxes | right shape | **1.6** / **12.1** / **3.1** | **1.6** / 12.6 / 3.4 | 1.9 / 14.6 / 3.5 | 7.1 / 45.4 / 7.3 |
+| | size off | 4.1 / 26.8 / 6.4 | 4.8 / 28.6 / 7.1 | **2.7** / **15.5** / **4.7** | 12.7 / 72.9 / 15.5 |
+| cylinders | right shape | 1.8 / 14.8 / 4.2 | **1.6** / **11.6** / **3.5** | 1.9 / 15.1 / 3.7 | 6.7 / 36.7 / 7.8 |
+| | size off | 4.6 / 33.6 / 8.2 | 5.3 / 34.4 / 8.4 | **2.5** / **16.6** / **4.8** | 11.9 / 53.0 / 11.4 |
+| | outline box | 7.3 / 35.7 / 13.1 | 6.8 / 33.9 / 12.3 | **4.2** / **19.9** / **7.7** | 28.2 / 69.2 / 36.0 |
+| **L-shapes (unseen)** | right shape | 2.3 / 16.0 / 4.2 | **2.0** / **14.0** / **4.0** | 2.5 / 15.2 / 4.5 | 6.7 / 40.1 / 7.8 |
+| | size off | 4.8 / 26.2 / 7.4 | 4.7 / 26.7 / 7.8 | **3.2** / **17.3** / **6.3** | 17.6 / 74.2 / 21.3 |
+| | outline box | 6.5 / 40.3 / 10.5 | 7.4 / 43.3 / 11.9 | **4.1** / **20.9** / **7.6** | 16.8 / 59.5 / 21.4 |
+
+Catalog guesses (B16) tell the same story at lower errors. L-shapes with the outline box: box only 5.6 / 24.2 / 8.3, varied 6.4 / 29.3 / 9.5, **varied+wrong 3.4 / 13.9 / 6.4**. Every kind, condition & column (round 1, center of mass, new-push error, path fit, worst tenth without tipped objects) is in `data/shapes.txt` (not committed; rerun to get it).
+
+How well the simulator then predicts new pushes (median cm, everyday guesses). "True numbers" puts the exact mass, friction & center of mass into the simulator's shape:
+
+| real object | simulator has | true numbers | box only | varied | varied+wrong |
+|---|---|---|---|---|---|
+| L-shapes | right shape | 0 | 1.01 | 1.01 | 1.11 |
+| | size off | 1.45 | 2.30 | 2.25 | 2.17 |
+| | outline box | 2.49 | 3.87 | 3.74 | 3.39 |
+| cylinders | outline box | 4.34 | 5.56 | 5.35 | 4.93 |
+
+- **Held-out shapes are not the problem.** With the right shape, all three editors' median mass error on L-shapes they never saw is within 0.7 points of their score on boxes. Practicing on varied shapes helped only the kind it practiced on (cylinders, worst tenth 14.8% to 11.6%).
+- **Practicing on the right shapes does not prepare the editor for wrong ones.** "Varied" is no better than "box only" when the shape is off.
+- **Practicing on mistaken shapes does.** It cuts the worst tenth by a third to a half for every kind & mistake, including the unseen L & the outline box, a mistake it practiced only on cylinders.
+- **A wrong shape limits prediction whatever the numbers.** With the outline box, even the exact mass, friction & center of mass mispredict a new push of an L by 2.5 cm & of a cylinder by 4.3 cm. The best editor adds about 1 cm to that. Getting the shape right is worth more here than better numbers.
+- **CMA-ES fits the recording better with a wrong shape** (path fit 3.3 cm against 5.8 cm on L-shapes with the outline box) **while getting the numbers 4 times worse.** It bends mass & friction to make up for the shape. A good fit is no proof of good numbers.
+- **Tipping is not what makes the worst tenth.** With everyday guesses 11% to 18% of objects tip by 15 degrees or more in some push (cylinders & L-shapes most), but leaving them out leaves the worst tenth about the same (`data/shapes.txt`, "same, never tipped").
+
+### Limits
+
+- One seed per editor. Only three kinds of shape, all 6 cm tall & lying flat, & only one L orientation. The test's size & kind mistakes are of the same form as the training's.
+- The editor isn't told the shape; it sees it only through the nominal recording.
+- An L's small x-y inertia cross term is left out (`envs/shapes.py`).
+- Still sim to sim.
+
+### What this suggests next
+
+1. Train with mistaken shapes from now on, as with noise: the cost on the right shape is small next to the gain on a wrong one.
+2. Collide each object with its scanned shape in `scenes/builder.py` instead of its outline box. No editor can recover what the outline box loses in prediction.
+3. Try telling the editor the nominal shape, & test taller objects & other L orientations.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
