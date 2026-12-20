@@ -98,6 +98,57 @@ Each object has `id`, `pos_m` (x, y of its center on the table), `yaw_rad`, opti
 
 A box whose center of mass sits near an edge, or whose friction is high, can tip over when pushed. That is real physics, not a bug.
 
+## Bounce (tracker item B25)
+
+`scenes/restitution.py` is a separate helper; **the builder does not use it yet**, so built scenes still have MuJoCo's default contact, which does not bounce.
+
+MuJoCo has no restitution coefficient. A contact is a spring & a damper acting on the body's acceleration while the two shapes overlap, & the bounce follows from how strong the damper is next to the spring. The helper turns a wanted restitution `e` (rebound speed / impact speed) into those two numbers:
+
+```python
+from scenes.restitution import bounce_contact, drop_test
+
+c = bounce_contact(0.5, timestep=0.002, impact_speed=1.4)   # e 0.5, for impacts near 1.4 m/s (a 10 cm drop)
+c.attributes()     # {'solref': '-stiffness -damping', 'solimp': '0.95 0.95 0.001 0.5 2'}: put on a <pair>, or on the object's geom with priority 1
+c.contact_time     # 0.02 s: the contact lasts 10 time steps
+c.max_penetration(1.4)      # how deep the object sinks during the impact, metres
+drop_test(c, drop_height=0.10, timestep=0.002)["e_height"]  # drop a ball in MuJoCo & measure it
+```
+
+How the mapping works:
+
+1. `solimp` is set to a constant `d`, & `solref` to MuJoCo's direct format `(-stiffness, -damping)`. The contact rule then reduces to `r'' = -stiffness·r - damping·r' - (1 - d)·g` while the contact pushes. Mass is not in it: one setting gives the same bounce for any mass (measured: identical to 3 digits for 1 g, 100 g & 10 kg).
+2. A contact can push but not pull, so the object leaves when the push reaches zero, before the spring is back to rest. The restitution of such a contact depends only on the damping ratio `zeta = damping / (2·sqrt(stiffness))`, by a known formula (Schwager & Pöschel 2007) that `damping_ratio_for(e)` inverts. The better-known half-cycle formula `exp(-pi·zeta / sqrt(1 - zeta²))` assumes the contact can pull & is wrong here: for a target of 0.10 it gives settings that bounce at 0.25.
+3. The stiffness is then chosen so that the contact lasts a set number of time steps (10 by default).
+4. A soft contact makes a dent, & climbing out of it against gravity costs speed. `impact_speed=` asks for slightly less damping so that the target is met at that speed.
+
+Measured by dropping a 4 cm ball (`uv run --locked python -m scenes.restitution` prints all of it):
+
+| Target e | 0.1 | 0.2 | 0.3 | 0.5 | 0.7 | 0.9 |
+|---|---|---|---|---|---|---|
+| achieved, 2 ms contact, 0.02 ms step, 30 cm drop, no speed correction | 0.085 | 0.190 | 0.291 | 0.494 | 0.696 | 0.899 |
+| achieved, same contact at a 0.1 ms step | 0.078 | 0.182 | 0.284 | 0.490 | 0.695 | 0.899 |
+
+At time steps a scene would actually use, with 10 steps per contact & the speed correction (mean error / worst error in e over 11 drop heights within 10% of the nominal one; dent = deepest overlap):
+
+| Step | Drop | target 0.2 | target 0.5 | target 0.8 | dent |
+|---|---|---|---|---|---|
+| 0.5 ms | 2 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 1 mm |
+| 0.5 ms | 30 cm | −0.01 / −0.05 | −0.00 / −0.04 | +0.00 / +0.02 | 3 mm |
+| 2 ms | 2 cm | −0.02 / −0.06 | −0.01 / −0.04 | −0.00 / +0.03 | 3 mm |
+| 2 ms | 30 cm | −0.02 / −0.05 | −0.01 / −0.04 | +0.00 / +0.02 | 10 to 15 mm |
+| 5 ms (the builder's step) | 2 cm | −0.05 / −0.12 | −0.02 / −0.05 | −0.01 / +0.06 | 7 to 9 mm |
+| 5 ms (the builder's step) | 30 cm | −0.03 / −0.06 | −0.02 / −0.04 | −0.01 / −0.02 | 27 to 36 mm |
+
+Where it breaks:
+
+- **Time step.** The contact has to last several steps. With 10 steps the achieved e is within about 0.06 of the target (it scatters by a few hundredths depending on where inside a step the impact lands); with 5 steps a 0.5 target gives 0.44, with 3 steps 0.40, with 2 steps 0.29. `bounce_contact` refuses under 2.
+- **Penetration.** A contact that lasts 10 steps of 5 ms is 50 ms long, & a ball arriving at 2.4 m/s sinks 3 cm into the table during it. At the builder's 5 ms step the bounce *height* can be right while the picture is wrong. A dent of about 1 mm needs a step near 0.2 ms.
+- **Low drops with a long contact.** Without the speed correction, a 0.2 target at a 5 ms step does not bounce at all from 30 cm (the dent is deeper than the rebound). The correction fixes one speed only; an object that arrives slower than planned still bounces less. Drops lower than the dent are noise.
+- **Low targets.** Below about 0.1 the answer is a few hundredths low even when converged, for the same gravity reason; targets under 0.02 are refused. For "does not bounce" MuJoCo's default contact already does that: its dampratio 1 corresponds to e = 0.135 without gravity (measured 0.134), but its 20 ms time constant makes a dent that swallows the rebound.
+- **Shape.** A box landing flat matches the ball (0.48 for a 0.5 target). A box tilted 20° & landing on an edge rebounds to 0.26: the hit turns falling speed into spin, as it would in life. A restitution value describes a square-on impact only.
+- **Mixing.** Use an explicit `<pair>`, or put the settings on the object's geom with `priority="1"` (both measured identical). With equal priorities against a default-contact floor, MuJoCo 4.2.0 kept the direct `solref` but averaged the `solimp` (0.925 to 0.95 instead of a constant); the bounce barely moved (0.492 for a 0.5 target) but that is one measured case, not a guarantee. Two objects that both carry bounce settings & the same priority get the larger stiffness & the larger damping of the two (per the MuJoCo documentation), which is neither object's own bounce; object-on-object bounce was not verified.
+- **Not checked:** stacks & resting contacts under these settings (a softer, less damped contact may jitter), friction during the impact, spinning objects, object-on-object impacts, & the `implicit` / `RK4` integrators (Euler & `implicitfast` gave the same result).
+
 ## Tests
 
 ```
@@ -105,3 +156,5 @@ uv run python -m pytest tests/test_scenes.py
 ```
 
 They check that the built mass, inertia, center of mass & contact friction are the requested ones, that the model equals one compiled with the numbers written straight into the XML, that a pushed box slides the textbook distance, that heavier boxes slide less, higher friction stops them sooner & an off-center mass makes them turn, that sampling is repeatable & has the estimates' spread, that scenes of 1, 3 & 10 boxes stay stable, that `update_scene` equals a rebuild, & that the demo runs.
+
+`tests/test_scene_restitution.py` covers the bounce helper: the formula & its inverse, refused inputs, & drops in MuJoCo for targets 0.1 to 0.9, three masses, both ways of attaching the settings, a flat & a tilted box, & the two documented failures (too few steps per contact; the 5 ms step without the speed correction).
