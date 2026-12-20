@@ -80,4 +80,22 @@ The paper's second test set ("423 images of 56 household objects", "manually wei
 | `checkpoints/physest_estimator_image2mass/` | image2mass only |
 | `checkpoints/physest_estimator_abo_image2mass/` | ABO + image2mass |
 
-Both, & the cached embeddings under `data/image2mass/embeddings/`, are derived from image2mass & so are **non-commercial research only & never committed or uploaded**. The restriction is written into each saved head's `info` & into the familiarity file. The default bundle (`checkpoints/physest_estimator/`, ABO only, CC BY 4.0 data) is unaffected & is still what `predict.py` loads.
+Both, & the cached embeddings under `data/image2mass/embeddings/`, are derived from image2mass & so are **non-commercial research only & never committed or uploaded**. The restriction is written into each saved head's `info` & into the familiarity file.
+
+## The default bundle is the ABO + image2mass one (owner's decision, 2026-12-20)
+
+`physest.estimator.predict.predict()` now loads `checkpoints/physest_estimator_abo_image2mass/` when it is on disk. What that means:
+
+- **Anything `predict()` returns from that bundle is non-commercial research output.** Every estimate says so: the mass note ends with `Bundle: ABO + image2mass, <folder> [trained on image2mass: non-commercial research use only; never commit or upload]`. The search chain's fallback (`physest/search/fallback.py`) passes that note through unchanged.
+- **A fresh clone does not have the bundle** (it is git-ignored & may not be shared). `predict()` then falls back to the ABO-only bundle in `checkpoints/physest_estimator/` & the mass note says `FALLBACK: the default bundle (ABO + image2mass) is not at ...`, with the command to build it. If neither bundle exists, the error names both build commands.
+- **Building it** needs the image2mass archive, which each user must request from the authors & accept the terms for:
+
+  ```
+  uv run python -m physest.estimator.run_v2 --save checkpoints/physest_estimator   # the ABO-only bundle, needed first
+  uv run python -m physest.datasets.image2mass --zip <amazon_data.zip>              # clean table
+  uv run python -m physest.estimator.embed_image2mass --zip <amazon_data.zip>       # about 40 minutes
+  uv run python -m physest.estimator.run_image2mass                                 # trains & saves both image2mass bundles
+  ```
+
+- **To stay clear of the restriction**, pass `checkpoint_dir="checkpoints/physest_estimator"` (or `--checkpoints` on the command line): that loads the ABO-only bundle (CC BY 4.0 data) by name, with no fallback notice.
+- **Known weakness, unchanged:** the default bundle's bands are too narrow for objects of unusual material. On Physics 101, 58 to 65% of true masses fell inside its 68% band & 80 to 86% inside its 95% band (RESULTS.md, B20 part 2). The decline rule was not retuned: every outside set we have has already been scored, so refitting against them would be fitting to the test. It should be refitted only on bare-object data not yet looked at.

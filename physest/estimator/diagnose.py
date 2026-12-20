@@ -38,7 +38,7 @@ from physest.datasets import phys101, visphysquant
 from physest.estimator import crops
 from physest.estimator.external import cube_dims, score
 from physest.estimator.head import HeadConfig, TrainedHead, train_head
-from physest.estimator.predict import DEFAULT_DIR, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
+from physest.estimator.predict import ABO_DIR, HEAD_WITH_SIZE, HEAD_WITHOUT_SIZE, Predictor
 
 MASS_BINS = [(0.0, 0.1, "under 100 g"), (0.1, 1.0, "100 g to 1 kg"),
              (1.0, 10.0, "1 to 10 kg"), (10.0, float("inf"), "over 10 kg")]
@@ -296,7 +296,7 @@ def main():
     from physest.estimator.families import build_families, split_by_family
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dir", default="data/abo")
-    ap.add_argument("--checkpoints", default=DEFAULT_DIR)
+    ap.add_argument("--checkpoints", default=ABO_DIR)
     a = ap.parse_args()
 
     # ABO, split exactly as in run_v2, so "validation" is what the saved heads never trained on.

@@ -1154,6 +1154,27 @@ The ABO head's guesses were about 2x too dense across the board; the new heads a
 
 **Not tested.** More than one seed. A head trained with a density-range prior or a material input. The paper's exact 924-item test set & its 8-rotation test-time averaging. HILO's other viewpoints (only one view per object was fetched). The 16 HILO objects without a scene photo.
 
+### B20, part 3: the ABO + image2mass bundle becomes the default (2026-12-20)
+
+**What changed.** By the owner's decision, `predict()` now loads the ABO + image2mass bundle when it is on disk & falls back to the ABO-only bundle when it is not (a fresh clone never has it: it is git-ignored & non-commercial). Every estimate's mass note now names the bundle, its restriction if any, &, on fallback, that the default was missing & how to build it. No head was retrained & no number in part 2 changes. Details: `docs/image2mass.md`.
+
+**Still true.** The default bundle is **non-commercial research only**, & its bands are overconfident on unusual materials (58 to 65% / 80 to 86% inside the 68% / 95% bands on Physics 101). The decline rule was not retuned.
+
+**The search chain picks it up.** `physest/search/fallback.py` names no folder, so it gets whatever `predict()` chooses; it was not edited. Before/after on the six old held-out objects search gives no mass for, rerun from the search cache in offline mode (no API call possible). **These six are seen data** (the list has been looked at many times, & they are shop photos, the kind both training sets are made of): an illustration of the switch, not a score.
+
+| Object | Published | Before: ABO-only bundle | After: default bundle |
+|---|---|---|---|
+| Klean Kanteen 18 oz bottle | 217 g | 2,047 ± 10,519 g (declined, source `default`), +842% | 259 ± 86 g, +19% |
+| stoneware bowl | 590 g | 3,067 ± 13,797 g, +420% | 760 ± 341 g, +29% |
+| steel & wood side table | 11,200 g | 9,741 ± 5,723 g, -13% | 9,679 ± 4,160 g, -14% |
+| wooden trivet | 330 g | 1,093 ± 5,318 g, +231% | 427 ± 243 g, +30% |
+| steel boot tray | 2,160 g | 1,627 ± 1,744 g, -25% | 1,639 ± 1,336 g, -24% |
+| rubber mallet (no size given) | 544 g | 1,982 ± 2,261 g, +264% | 894 ± 672 g, +64% |
+
+The "before" column reproduces PR #34's table. After the switch the four small objects move from 3 to 9 times too heavy to within about 30% (the mallet, with no size, 64%), the two furniture-like objects do not move, & all six published masses are still inside one std although the stds are 3 to 120 times smaller. None is declined now. This agrees with part 2 (the household set, also shop-like photos: ALDE 0.52 to 0.39); it says nothing new about foam or steel.
+
+**If the decline rule is to be refitted** (proposal, not done): fit it only on bare-object data that has not been scored yet, i.e. a newly obtained weighed set (EMMa's held-out objects or ARMBench, if the owner gets them), split in advance into a part for fitting the thresholds & a part for checking; fix the rule before looking at the check part; & report Physics 101, HILO & the household set only as before/after, since all three have been seen.
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
