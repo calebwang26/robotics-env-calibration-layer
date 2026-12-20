@@ -51,7 +51,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| C1 | Shared estimate format (do first) | in progress | coding agent drafts; both must agree | |
+| C1 | Shared estimate format (do first) | in review | coding agent; reviewed by master agent, waiting on Titanicspike's agreement | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3) |
 | C2 | Scene builder | todo | unassigned | |
 | C3 | Payoff experiment | todo | unassigned | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
