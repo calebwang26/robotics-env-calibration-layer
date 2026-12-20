@@ -365,6 +365,89 @@ Example, the same chest of drawers as in B7 (true weight 40.0 kg, a test object;
 - **780 training listings have a logo or "coming soon" card instead of a photo.** They are still in the training data; the image model can learn nothing from them. Dropping them is a possible small improvement, not tried.
 - Everything here is still ABO catalog photos with seller-entered weights. The first test on other data is the next part.
 
+### B15, part 2: first test outside ABO, & material from the photo (2026-12-19)
+
+#### First test outside ABO
+
+**The saved heads do not carry over to measured objects photographed outside a catalog. Photo only is worse than guessing one fixed mass for everything; photo + size is about level with that guess.** Read every ABO number above with this in mind.
+
+Two datasets with masses measured by their authors (see `docs/answer_keys.md`); neither states a licence, so they are used for scoring only & nothing from them is committed:
+
+- **Physics 101**: 101 small objects (blocks, rings, toys of foam, wood, metal & so on), measured mass & volume, one small photo each on a plain table. Median mass 22 g.
+- **VisPhysQuant**: 221 household objects weighed on a scale, filmed with a phone on desks & shelves. One frame per object was used. No size labels. Median mass 80 g.
+
+Neither gives a bounding box. So both are scored with the photo-only head, & Physics 101 also with the photo + size head, feeding it a cube of the object's measured volume as its "box". That stand-in is kind to the model: a real bounding box is larger than the object.
+
+The "constant guess" row answers the dataset's own median mass for every object. It needs the answers, so it is a yardstick, not a method: a model that can't beat it has learned nothing useful about that dataset. "Mean log error" is the average of ln(predicted / true): +0.69 means twice too heavy on average. "Correlation" is between predicted & true ln(mass): 1 means objects are put in the right order.
+
+**Physics 101 (101 objects)**
+
+| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band | mean log error | correlation |
+|---|---|---|---|---|---|---|---|---|
+| constant guess (needs the answers) | 0.029 | 1.128 | 5.74 | 0.444 | 69% | 96% | +0.25 | 0.00 |
+| photo only | 0.236 | 2.519 | 96.51 | 0.175 | 14% | 42% | +2.45 | -0.04 |
+| photo + size (cube of the measured volume) | 0.074 | 1.232 | 11.24 | 0.428 | 55% | 85% | +0.95 | 0.48 |
+
+**VisPhysQuant (221 objects)**
+
+| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band | mean log error | correlation |
+|---|---|---|---|---|---|---|---|---|
+| constant guess (needs the answers) | 0.162 | 1.205 | 3.49 | 0.409 | 67% | 94% | +0.18 | 0.00 |
+| photo only | 0.571 | 1.835 | 41.68 | 0.335 | 52% | 77% | +1.67 | 0.14 |
+
+How much worse than ABO, plainly:
+
+- **Photo + size:** ALDE 1.23 on Physics 101 against 0.46 to 0.49 on unfamiliar ABO products (Table 3, families or look-alikes removed). A typical error of a factor of 3.4 instead of 1.6. It guesses 2.6 times too heavy on average. It does keep some sense of order (correlation 0.48), which comes mostly from being told the volume.
+- **Photo only:** ALDE 2.52 & 1.84 against 0.55 to 0.64 on unfamiliar ABO products. It guesses 12 times too heavy on Physics 101 & 5 times too heavy on VisPhysQuant, & its ordering of objects is close to random (correlation -0.04 & 0.14).
+- **The uncertainty is not honest here either:** 14% / 42% & 52% / 77% inside the 68% / 95% bands for photo only, 55% / 85% for photo + size. The calibration from part 1 holds for unfamiliar ABO products, not for a different kind of photo & object.
+
+Likely reasons, none of them tested:
+
+- **Mass range.** These objects mostly weigh a few grams to a few hundred grams. ABO is furniture, home goods & groceries; the photo-only head has learned "things in photos weigh kilograms".
+- **The photos.** ABO photos are tight product shots on white. Here the object is a small part of a wider scene (a pen on a cabinet with a printer behind it), & nothing was cropped.
+- **Materials & shapes.** Solid blocks of wood, metal & foam are not what ABO sells. Packaged products have a lot of air in their bounding boxes.
+
+What this means for use: on a real scene, the learned estimator's mass should not be trusted without a measured size, & even with one it should be treated as a factor-of-3 guess until it is trained or tuned on something closer to real scenes. Cropping to the object, & checking whether a single shift fitted on a few measured objects removes most of the bias, are the cheap next things to try.
+
+How the images were obtained (the brief's 2 GB allowance): both archives accept HTTP range requests. Physics 101's 101 photos are ordinary members of its 4.8 GB zip (7.7 MB transferred). VisPhysQuant's 14 GB zip holds one phone recording per object, each itself a zip of about 800 frames; fetching the first 3 MB of each recording & unpacking from that beginning gives a frame for all 221 objects (663 MB transferred). Total about 0.67 GB.
+
+Reproduce (after `run_v2 --save`):
+
+```
+uv run python -m physest.estimator.external
+```
+
+#### Material from the photo
+
+Friction comes from the material table, which needs a material name; only about a third of ABO listings give one & a scanned object gives none. `physest/estimator/material.py` tests whether a small head on the photo embedding can name the material.
+
+- **Labels:** ABO's material text mapped with the material table's own `lookup`. Of 31,480 non-benchmark products, 4,150 (13%) have text that resolves to exactly one table material; 3,990 of those fall in the 24 materials with 30 or more examples. The most common texts that don't map are "metal", "polyester" & "plastic".
+- **Test:** 5-fold cross-validation with whole families kept in one fold, so every product is predicted by a model that saw neither it nor its variants.
+
+| | top-1 | top-3 |
+|---|---|---|
+| photo head | 63.5% | 86.8% |
+| always the most common material(s) | 25.1% | 49.3% |
+
+Averaged over materials with each counted equally, top-1 is 56.9%. Recall is uneven: cast iron 91%, stainless steel 83%, paper 81%, glass 78%, wood 73%; but polypropylene 7%, linen 9%, artificial leather 25%, brass 38%. The misses are what one would expect from a photo: one plastic for another, leather for artificial leather, pine for wood.
+
+Effect on friction: the mean gap between the table's friction for the guessed material & for the true material is 0.043; always guessing wood gives 0.076, & so does using the table's wide default for everything.
+
+**Good enough to feed `friction_estimate`? Not clearly, so it is not wired in.**
+
+- A first guess that is wrong 36% of the time would hand Part A a narrow, sourced-looking friction value for the wrong material more than a third of the time.
+- The labels cover 13% of listings, the ones with tidy single-material text. How it does on the other 87% is unknown.
+- B9 part 1 (below) found that the material table itself does not beat the wide default on measured friction. Until that changes, choosing the table row better cannot help much.
+- All of it is catalog photos; see the outside-ABO result above for how that travelled.
+
+If it is used later, the top-3 result suggests the right form: not one material, but a friction estimate that mixes the top few materials by their predicted probability, which would also widen the std when the head is unsure.
+
+Reproduce (about 1 minute):
+
+```
+uv run python -m physest.estimator.material
+```
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
