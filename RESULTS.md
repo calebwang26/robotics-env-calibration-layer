@@ -448,6 +448,157 @@ Reproduce (about 1 minute):
 uv run python -m physest.estimator.material
 ```
 
+### B17, part 1: why the estimator fails on small everyday objects (diagnosis, 2026-12-19)
+
+B15 found that the heads trained on ABO do badly on measured objects outside ABO. Before fixing anything, each suspected cause was tested on its own (`physest/estimator/diagnose.py`). Nothing in the estimator was changed in this part. The saved heads are the B15 ones.
+
+Reproduce (about 1 minute, after `run_v2 --save` & `external`):
+
+```
+uv run python -m physest.estimator.diagnose
+```
+
+In all tables: ALDE is the mean absolute error in ln(mass) (0.69 = a factor of 2). "Mean log error" is the average of ln(predicted / true): +2.3 means ten times too heavy. "Correlation" is between predicted & true ln(mass): 0 means the model can't even put the objects in order. The yardstick to beat is "always answer the dataset's own median": ALDE 1.13 on Physics 101 & 1.21 on VisPhysQuant.
+
+#### The short version
+
+| suspected cause | verdict | evidence |
+|---|---|---|
+| a. Too few light products in ABO | **No** for Physics 101, **partly** for VisPhysQuant | ABO has 3,634 training products under 100 g & the head is only mildly off on them. A head trained on light products alone still fails on Physics 101 (ALDE 2.26) but improves VisPhysQuant from 1.84 to 1.17 |
+| b. Uncropped scenes | **Partly** for VisPhysQuant, **no** for Physics 101 | A centre crop takes VisPhysQuant from 1.84 to 1.41 & the correlation from 0.14 to 0.38. Cropping makes Physics 101 slightly worse |
+| c. The cube stand-in for size | **No**; the size input is not the problem, the density is | Photo -> density x measured volume scores the same as the current path (1.14 to 1.22 against 1.23). Neither beats "one fixed density for everything" (1.12). The head predicts roughly the same density for foam as for steel |
+| d. No in-domain data | A little data helps **only for look-alikes** | Inside Physics 101, random folds give ALDE 0.44, but leaving a whole category out gives 1.25, no better than the yardstick. Across datasets almost nothing carries over |
+| e. A simpler prior would do better | **No** | The 10 nearest ABO products do worse than the head everywhere |
+
+The underlying reasons, as far as these tests show:
+
+1. **A photo alone does not say how big the object is.** In ABO the kind of product gives the size away (a sofa, a phone case). A 2 cm wooden block & an 8 cm one look the same. On Physics 101 the photo-only head's guesses have no relation to the truth at all (correlation -0.04), with or without cropping.
+2. **Given the size, what is left is density, & ABO teaches the wrong kind.** ABO's "density" is weight over bounding-box volume of packaged products (median 142 kg/m^3). The measured objects are solid pieces of material (median 651 kg/m^3, from 6 for foam to 7,800 for steel). The head has never had to tell materials apart by density.
+3. **These photos are far from anything in the training data, & the model does not know it.** 90% to 99% of the uncropped outside photos are less similar to their nearest ABO training photo than the least similar 5% of ABO validation photos. Yet the stated uncertainty stays narrow (14% / 42% coverage on Physics 101 photo only).
+
+#### a. Scale mismatch
+
+ABO is not short of light products: of 28,872 training products, 3,634 (12.6%) are under 100 g & 10,875 (37.7%) under 500 g; the median is 0.91 kg. The measured sets are much lighter: 90% of Physics 101 & 54% of VisPhysQuant are under 100 g.
+
+Photo-only head, by true mass:
+
+| true mass | ABO validation: objects | ALDE | mean log error | Physics 101: objects | ALDE | mean log error | VisPhysQuant: objects | ALDE | mean log error |
+|---|---|---|---|---|---|---|---|---|---|
+| under 100 g | 398 | 0.98 | +0.87 | 91 | 2.67 | +2.65 | 120 | 2.65 | +2.61 |
+| 100 g to 1 kg | 1,020 | 0.54 | +0.09 | 10 | 1.17 | +0.61 | 96 | 0.85 | +0.64 |
+| 1 to 10 kg | 781 | 0.60 | -0.26 | 0 | | | 5 | 1.10 | -1.06 |
+| over 10 kg | 409 | 0.46 | -0.34 | 0 | | | 0 | | |
+
+(The photo + size head on ABO validation: +0.63, +0.04, -0.10, -0.21 across the same bins, ALDE 0.76 under 100 g.)
+
+- **On ABO the head does pull light objects up & heavy ones down** (slope of predicted against true ln mass 0.82; 1 would be no pull). Some of that is unavoidable: grouping by the true answer makes any imperfect model look squeezed toward the middle. Grouped by what the model predicted instead, the errors are +0.27 for predictions under 100 g & within 0.04 elsewhere, so the real pull is small & only at the light end.
+- **That pull is far too small to explain the outside failure.** A light ABO product is guessed 2.4 times too heavy (+0.87); a light Physics 101 or VisPhysQuant object 14 times too heavy (+2.6).
+- **Direct test: a photo-only head trained only on the 15,143 ABO products under 1 kg.**
+
+| | saved head (all products) ALDE | mean log error | correlation | light-products-only head ALDE | mean log error | correlation |
+|---|---|---|---|---|---|---|
+| Physics 101 | 2.52 | +2.45 | -0.04 | 2.26 | +2.21 | -0.02 |
+| VisPhysQuant | 1.84 | +1.67 | 0.14 | 1.17 | +0.70 | 0.37 |
+
+  Physics 101 barely moves: the heavy products are not what is wrong there. VisPhysQuant improves a lot, to about the yardstick (1.21). Note what that head is being given: the knowledge that everything is under 1 kg. In the real pipeline the measured size plays that role.
+
+#### b. Framing
+
+Neither dataset gives a bounding box, so the crops are simple: the middle 60% or 40% of the frame (the object is near the centre in both sets), & for Physics 101's plain tabletop an "object" crop (box around the pixels that differ from the background colour, padded to a square). See `physest/estimator/crops.py`.
+
+| dataset, head | full frame | centre 60% | centre 40% | object crop |
+|---|---|---|---|---|
+| VisPhysQuant, photo only: ALDE (correlation) | 1.84 (0.14) | **1.41 (0.38)** | 1.51 (0.40) | n/a |
+| Physics 101, photo only | 2.52 (-0.04) | 2.73 (0.00) | 3.04 (0.06) | 2.67 (-0.10) |
+| Physics 101, photo + size (cube) | 1.23 (0.48) | 1.43 (0.50) | 1.50 (0.52) | 1.41 (0.44) |
+| median similarity to the nearest ABO training photo: VisPhysQuant | 0.69 | 0.72 | 0.74 | |
+| the same, Physics 101 | 0.66 | 0.70 | 0.71 | 0.70 |
+
+- **VisPhysQuant (cluttered desks & shelves): cropping helps**, 1.84 to 1.41, still worse than the yardstick. With the clutter gone the head recognises more of the objects.
+- **Physics 101 (plain tabletop): cropping makes it slightly worse.** There was no clutter to remove, & a tight crop makes every object fill the frame, which looks like a larger thing.
+- For scale: ABO validation photos have a median similarity of 0.90 to their nearest training photo, & only 5% are below 0.78. Cropping moves the outside photos a little closer (0.66 to 0.70) but 76% to 96% are still beyond that 5% mark.
+
+#### c. Size input (Physics 101, which has a measured volume)
+
+The objects are tiny by ABO's standards: the cube with the same volume has a median side of 3.1 cm (0.8 to 13.6 cm); only 1.5% of ABO training products are that small. So the photo + size head is being asked about sizes it has almost never seen.
+
+| method | ALDE | mean log error | correlation | in 68% / 95% band |
+|---|---|---|---|---|
+| photo + size head, cube as the box (full frame) | 1.23 | +0.95 | 0.48 | 55% / 85% |
+| photo -> density head, x measured volume (full frame) | 1.22 | -0.33 | 0.58 | 55% / 80% |
+| photo -> density head, x measured volume (object crop) | 1.14 | -0.31 | 0.60 | 67% / 82% |
+| no photo: ABO's median density x measured volume | 1.74 | -1.18 | 0.49 | 40% / 83% |
+| no photo: Physics 101's own median density x volume (needs the answers) | 1.12 | +0.34 | 0.49 | 74% / 93% |
+
+- **The two ways of using the size score the same.** Predicting density from the photo & multiplying by the volume removes most of the bias (+0.95 to -0.33) but not the error. On ABO itself the photo + size head is the better one (validation ALDE 0.52 against 0.65), so there is no case for switching on these numbers alone.
+- **With the volume known, all the remaining error is density, & the photo adds nothing to it yet.** One fixed density for every object (1.12) is as good as either head. The correlation of about 0.5 in every row comes from the volume, not the photo.
+- **Why:** median density by category, in kg/m^3.
+
+| category | true | photo + size head | photo -> density head |
+|---|---|---|---|
+| foam | 6 | 851 | 147 |
+| cardboard | 70 | 745 | 284 |
+| plastic ring | 154 | 500 | 134 |
+| wooden block | 684 | 2,011 | 600 |
+| plastic block | 863 | 1,882 | 307 |
+| porcelain | 1,060 | 1,967 | 244 |
+| metal coin | 5,833 | 12,946 | 403 |
+| metal pole | 7,763 | 1,474 | 740 |
+
+  The photo -> density head answers 130 to 740 for everything, the range of packaged goods, whether it is looking at foam or steel. The photo + size head is higher across the board (it has learned that small things are dense) but orders the materials no better.
+
+#### d. What a little in-domain data buys
+
+**These are cross-validated numbers from models that have seen the dataset they are tested on. They must never be quoted as "outside ABO" results.** Each object is predicted by a model fitted without it. Ways compared: one fitted shift on the ABO head; a fitted straight line on the ABO head; the ABO head fine-tuned (all weights, 60 small steps, settings fixed in advance); a new linear head (ridge regression) on the frozen embeddings. Full-frame photos; ALDE, with correlation in brackets.
+
+| method | Physics 101 photo only, random folds | Physics 101 photo only, leave a category out | Physics 101 with volume, random folds | Physics 101 with volume, leave a category out | VisPhysQuant photo only, random folds |
+|---|---|---|---|---|---|
+| constant: median of the training folds | 1.16 | 1.20 | 1.13 | 1.19 | 1.21 |
+| per-category median | 0.67 | n/a | 0.27 | n/a | n/a |
+| ABO head as it is | 2.52 (-0.04) | 2.52 | 1.23 (0.48) | 1.23 | 1.84 (0.14) |
+| ABO head + one fitted shift | 1.31 | 1.36 | 0.95 | 0.99 | 1.41 |
+| ABO head + a fitted straight line | 1.21 | 1.32 | 0.90 | 0.96 | 1.21 |
+| ABO head, fine-tuned | 0.54 (0.92) | 1.31 (0.03) | 0.45 (0.80) | 1.13 (0.37) | 0.83 (0.65) |
+| new linear head (ridge) | 0.44 (0.92) | 1.25 (0.15) | 0.39 (0.94) | 1.31 (0.37) | 0.91 (0.60) |
+
+- **Random folds look excellent & mean little for Physics 101.** Its 101 objects come in 15 series of near-identical items (ten wooden blocks, seven foam pieces). With random folds a model has seen an object's siblings; simply answering the series' median density gets ALDE 0.27 with volume. **Leave a whole series out & fine-tuning & the new head fall back to the yardstick** (1.1 to 1.3). The model has learned these objects, not how to weigh a new kind of object.
+- **VisPhysQuant's objects are all different**, so its random-fold numbers are more believable: fine-tuning or a new linear head reaches 0.83 to 0.91 from about 100 to 180 training objects, clearly better than the yardstick (1.21). They share rooms & tabletops, so some scene memory may be in there. With the centre-60% crop the same table gives 0.77 & 0.89.
+- **Fixing the average alone (the shift) recovers little**: photo only, the head has no ordering to keep, so a shifted head is just a constant. With the volume, a shift gets to 0.95 to 0.99, a modest gain over the yardstick that survives leaving a category out.
+- **Fine-tuned heads are badly overconfident** (17% to 63% of truths inside the 68% band); ridge with a held-out error bar is honest on random folds (68% to 78%) & not when a category is left out (21% to 35%).
+
+Trained on one dataset, tested on the other (photo only, full frame):
+
+| method | fitted on Physics 101, tested on VisPhysQuant | fitted on VisPhysQuant, tested on Physics 101 |
+|---|---|---|
+| yardstick: the test set's own median | 1.21 | 1.13 |
+| constant: the other dataset's median | 1.56 | 1.67 |
+| ABO head as it is | 1.84 | 2.52 |
+| ABO head + one fitted shift | 1.65 | 1.31 |
+| ABO head, fine-tuned | **1.14** (0.43) | 1.62 (0.50) |
+| new linear head (ridge) | 1.98 | 1.62 |
+
+Almost nothing carries over. The one result that beats the yardstick, & only just, is the ABO head fine-tuned on Physics 101 & tested on VisPhysQuant (1.14 against 1.21). A hundred or two hundred objects of one kind are not enough to teach weighing in general.
+
+#### e. Simpler priors
+
+"Look up the 10 most similar ABO training photos & answer their median" (mass, or density x volume) is worse than the head in every case: Physics 101 photo only 3.02 against 2.52, with volume 1.71 against 1.23; VisPhysQuant 2.36 against 1.84 (2.01 against 1.41 cropped). The head is not the weak link; the training data is. A per-category median works very well inside Physics 101 (0.27 with volume) but that needs the category & measured examples of it, which is the material-table route, not a learned one.
+
+#### What this supports for the fixes
+
+- **Decline when far from the training data.** Similarity to the nearest ABO training photo separates these objects cleanly (90% to 99% beyond ABO's 5% mark). Below a threshold the estimator should hand back a wide, clearly labelled prior instead of a confident number. This is the fix with the strongest evidence.
+- **Never use the photo-only head for small tabletop objects.** Without a size it has no ordering at all. The pipeline has dimensions from the scan; require them.
+- **Make the fallback a density prior x measured volume**, with a spread as wide as real materials (the Physics 101 yardstick, a single density with honest spread, already covers 74% / 93%).
+- **Crop to the object when the scene is cluttered** (helps VisPhysQuant; needs a mask or box from the scan, since a centre guess is crude).
+- **Not supported:** re-balancing training across mass (ABO already has thousands of light products; the direct test did nothing for Physics 101), switching to a nearest-neighbour lookup, or switching to photo -> density on its own.
+- **What would actually fix accuracy** is training data of solid everyday objects with measured mass & size, or routing through material (recognise the material, look up its density, multiply by volume). Neither exists in the repo yet; finding candidate datasets is part of the next step.
+
+#### Caveats
+
+- Small sets: 101 & 221 objects, & Physics 101 is 15 series. Differences under about 0.15 ALDE between rows should not be read into.
+- One frame per VisPhysQuant object (the first of each recording), crude crops, one seed for every head trained here.
+- Physics 101's "size" is a cube of its measured volume; a real bounding box is larger than the object, which ABO's densities assume. Part of the density gap is that difference in definition, not only the materials.
+- The fine-tuning & ridge settings were fixed in advance, not tuned; better settings might do somewhat better on random folds. That would not change the leave-a-category-out result.
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
