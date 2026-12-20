@@ -1,0 +1,277 @@
+"""Scene builder: a scene description -> a MuJoCo model (tracker item C2).
+
+Three steps, each its own function:
+
+    choose_params   pick the physics numbers for every object: the estimates'
+                    means, or a random draw from mean +- std, with optional
+                    hand-given values on top
+    scene_xml       write the layout (table, boxes, poses) as MuJoCo XML
+    apply_params    write the physics numbers into the compiled model
+
+`build_scene` runs all three. The split is the point: the layout never
+changes between builds, so the same scene can be built with true, estimated
+or default numbers & differ in nothing else.
+
+Physics choices. Mass, inertia & center of mass are handled exactly as in
+`envs/push_box.py`, so numbers calibrated there (Part A) mean the same here:
+
+Mass & inertia. Four numbers (mass, friction, com_x, com_y) do not say how
+    the mass is spread inside the object, so one assumption is needed: the
+    object turns about its center of mass like a uniform box of the same size
+    & mass. The center of mass is then moved sideways by (com_x, com_y) in
+    the box's own frame; it stays at mid-height because the format has no
+    com_z.
+
+Friction. The estimate's `friction` is "this object against the table". Each
+    object's geom carries that value & has priority 1; the table has priority
+    0. MuJoCo uses the friction of the higher-priority geom, so object-table
+    contact gets exactly the estimate's value. Two objects touching have equal
+    priority, & MuJoCo then uses the LARGER of their two values. That is a
+    stand-in: the estimates say nothing about object-on-object friction.
+    Careful: an explicit <contact><pair> added later overrides all of this.
+
+Friction cone. The scene uses MuJoCo's "elliptic" friction cone, unlike
+    push_box, which uses the default "pyramidal" one. With the default,
+    contacts get softer as friction grows: a resting box sank 0.1 mm into the
+    table at friction 1, 0.6 mm at 2 & 16 mm at 5. Estimates are not limited
+    to the 0.2 to 1.0 range Part A trains on, so the scene must cope with any
+    value. With the elliptic cone the sinking is 0.1 mm whatever the friction.
+
+Cached constants. MuJoCo keeps numbers derived from mass (used to scale
+    contact forces). `apply_params` recomputes them with mj_setConst; without
+    that a changed mass only half takes effect.
+"""
+
+import xml.etree.ElementTree as ET
+
+import mujoco
+import numpy as np
+
+from envs.push_box import PARAM_NAMES  # ["friction", "mass", "com_x", "com_y"]
+from scenes.description import SceneError
+
+# Same integrator & step as envs/push_box.py (Euler: implicitfast was unstable
+# there for light boxes with a shifted center of mass).
+TIMESTEP = 0.005
+INTEGRATOR = "Euler"
+CONE = "elliptic"  # see "Friction cone" above
+
+TABLE_THICKNESS = 0.04  # m; the slab hangs below z = 0
+
+# Physically valid ranges. A random draw outside them is clipped to the edge.
+MIN_MASS = 1e-3      # kg. Mass must be > 0; 1 gram is the floor.
+MIN_FRICTION = 0.01  # friction must be > 0
+# The center of mass must be inside the body. It is kept within this fraction
+# of the half-width, because a box balanced on its very edge is degenerate.
+COM_MAX_FRACTION = 0.9
+
+MODES = ("mean", "sample")
+
+
+def box_inertia(mass, size_m):
+    """Rotational inertia of a uniform box about its center: [Ixx, Iyy, Izz].
+
+    size_m is the full (x, y, z) edge lengths. Textbook formula: about the x
+    axis it is mass * (y^2 + z^2) / 12, & likewise for the others.
+    """
+    sx, sy, sz = size_m
+    return mass / 12.0 * np.array([sy**2 + sz**2, sx**2 + sz**2, sx**2 + sy**2])
+
+
+def param_limits(size_m):
+    """Valid (low, high) range of each parameter for a box of this size."""
+    return {
+        "friction": (MIN_FRICTION, np.inf),
+        "mass": (MIN_MASS, np.inf),
+        "com_x": (-COM_MAX_FRACTION * size_m[0] / 2, COM_MAX_FRACTION * size_m[0] / 2),
+        "com_y": (-COM_MAX_FRACTION * size_m[1] / 2, COM_MAX_FRACTION * size_m[1] / 2),
+    }
+
+
+def _as_rng(rng):
+    """Accept a numpy Generator or an integer seed."""
+    if isinstance(rng, np.random.Generator):
+        return rng
+    if isinstance(rng, (int, np.integer)) and not isinstance(rng, bool):
+        return np.random.default_rng(rng)
+    raise SceneError("mode='sample' needs rng: a numpy Generator or an integer seed")
+
+
+def choose_params(scene, mode="mean", rng=None, overrides=None):
+    """Pick mass, friction, com_x & com_y for every object in the scene.
+
+    mode="mean"    use each estimate's best guess.
+    mode="sample"  draw each parameter from a Gaussian with the estimate's
+                   mean & std. This is domain randomisation whose width comes
+                   from how unsure the estimate is: a mass read off a product
+                   page barely moves, a guessed friction moves a lot.
+    overrides      {object id: {parameter name: value}}. A value given here is
+                   used as it is, whatever the mode. Any subset of objects &
+                   parameters may be given; the rest follow `mode`.
+
+    Returns (params, clipped):
+        params   {object id: {"friction":, "mass":, "com_x":, "com_y":}}
+        clipped  one record per value that fell outside its valid range & was
+                 moved to the edge: {"object", "param", "requested", "used"}.
+
+    Overrides are never clipped: an invalid one raises SceneError, because a
+    hand-given number that is impossible is a mistake, not noise.
+    """
+    if mode not in MODES:
+        raise SceneError(f"unknown mode {mode!r}; allowed: {', '.join(MODES)}")
+    if mode == "sample":
+        rng = _as_rng(rng)
+    overrides = overrides or {}
+    unknown = set(overrides) - set(scene.ids)
+    if unknown:
+        raise SceneError(f"overrides name object(s) not in the scene: {', '.join(sorted(unknown))}")
+
+    params, clipped = {}, []
+    for obj in scene.objects:
+        limits = param_limits(obj.size_m)
+        given = overrides.get(obj.id, {})
+        bad = set(given) - set(PARAM_NAMES)
+        if bad:
+            raise SceneError(
+                f"object {obj.id!r}: unknown override parameter(s): {', '.join(sorted(bad))}")
+        # Always take 4 random numbers per object, used or not. Overriding one
+        # value, or adding an object at the end, then leaves every other draw
+        # unchanged for the same seed.
+        noise = rng.standard_normal(len(PARAM_NAMES)) if mode == "sample" else None
+        values = {}
+        for i, name in enumerate(PARAM_NAMES):
+            low, high = limits[name]
+            if name in given:
+                value = float(given[name])
+                if not low <= value <= high:  # also catches NaN
+                    raise SceneError(
+                        f"object {obj.id!r}: override {name} = {value} is outside "
+                        f"the valid range [{low}, {high}]")
+            else:
+                if name not in obj.estimate.params:
+                    raise SceneError(
+                        f"object {obj.id!r}: its estimate has no {name!r}; "
+                        f"add it to the estimate or pass it in overrides")
+                p = obj.estimate.params[name]
+                requested = p.mean if noise is None else p.mean + p.std * float(noise[i])
+                value = float(np.clip(requested, low, high))
+                if value != requested:
+                    clipped.append({"object": obj.id, "param": name,
+                                    "requested": float(requested), "used": value})
+            values[name] = value
+        params[obj.id] = values
+    return params, clipped
+
+
+def _fmt(numbers):
+    """Numbers -> the space-separated text MuJoCo XML wants (full precision)."""
+    return " ".join(repr(float(v)) for v in numbers)
+
+
+def scene_xml(scene):
+    """The scene's layout as a MuJoCo XML string.
+
+    It holds shapes & poses only. Mass, inertia, center of mass & friction are
+    placeholders here (1 kg, friction 0.5); `apply_params` writes the real
+    ones after compiling. One code path for the physics numbers means a fresh
+    build & an in-place update cannot disagree.
+    """
+    root = ET.Element("mujoco", model="scene")
+    ET.SubElement(root, "option", timestep=repr(TIMESTEP), integrator=INTEGRATOR, cone=CONE)
+    world = ET.SubElement(root, "worldbody")
+    ET.SubElement(world, "light", pos="0 0 2", dir="0 0 -1")
+    tx, ty = scene.table.size_m
+    # The slab's top face is at z = 0, so heights read as "above the table".
+    ET.SubElement(world, "geom", name="table", type="box",
+                  size=_fmt([tx / 2, ty / 2, TABLE_THICKNESS / 2]),
+                  pos=_fmt([0, 0, -TABLE_THICKNESS / 2]), rgba="0.6 0.5 0.4 1")
+    for obj in scene.objects:
+        sx, sy, sz = obj.size_m
+        half_yaw = obj.yaw_rad / 2
+        body = ET.SubElement(world, "body", name=obj.id,
+                             pos=_fmt([obj.pos_m[0], obj.pos_m[1], sz / 2]),
+                             quat=_fmt([np.cos(half_yaw), 0, 0, np.sin(half_yaw)]))
+        # A free joint lets the box move & turn in every direction.
+        ET.SubElement(body, "freejoint", name=obj.id)
+        # pos is nonzero on purpose. With "0 0 0" MuJoCo compiles the body as
+        # "simple" & a later center-of-mass change is ignored (old versions)
+        # or refused (new ones). apply_params overwrites this placeholder.
+        ET.SubElement(body, "inertial", pos="0.001 0 0", mass="1",
+                      diaginertia=_fmt(box_inertia(1.0, obj.size_m)))
+        # MuJoCo box sizes are half-lengths. priority=1 beats the table's 0,
+        # so this geom's friction is the one used against the table.
+        ET.SubElement(body, "geom", name=obj.id, type="box",
+                      size=_fmt([sx / 2, sy / 2, sz / 2]), priority="1",
+                      friction="0.5 0.005 0.0001")
+    return ET.tostring(root, encoding="unicode")
+
+
+def apply_params(model, data, params):
+    """Write physics numbers into a compiled scene model.
+
+    params is {object id: {"friction":, "mass":, "com_x":, "com_y":}}, as
+    returned by `choose_params`. Objects not named are left alone. Values
+    outside the valid ranges raise SceneError (nothing is clipped here).
+
+    `data` is used as scratch space: mj_setConst puts it in the model's
+    starting pose. Reset it before simulating.
+    """
+    for object_id, values in params.items():
+        try:
+            body, geom = model.body(object_id).id, model.geom(object_id).id
+        except KeyError:
+            raise SceneError(f"the model has no object {object_id!r}") from None
+        missing = [n for n in PARAM_NAMES if n not in values]
+        if missing:
+            raise SceneError(f"object {object_id!r}: missing {', '.join(missing)}")
+        size_m = 2 * model.geom_size[geom]  # geom_size holds half-lengths
+        for name, (low, high) in param_limits(size_m).items():
+            if not low <= values[name] <= high:
+                raise SceneError(
+                    f"object {object_id!r}: {name} = {values[name]} is outside "
+                    f"the valid range [{low}, {high}]")
+        model.body_mass[body] = values["mass"]
+        model.body_inertia[body] = box_inertia(values["mass"], size_m)
+        model.body_ipos[body] = [values["com_x"], values["com_y"], 0.0]
+        # Entry 0 is sliding friction; 1 & 2 (spinning, rolling) stay default.
+        model.geom_friction[geom, 0] = values["friction"]
+    # Recompute the constants MuJoCo derives from mass & inertia.
+    mujoco.mj_setConst(model, data)
+    # Two summary numbers are only set by the compiler, so redo them by hand.
+    # meaninertia scales the contact solver's stopping tolerance; meanmass is
+    # used for drawing only.
+    model.stat.meaninertia = model.dof_M0.mean()
+    model.stat.meanmass = model.body_mass[1:].mean()
+
+
+def build_scene(scene, mode="mean", rng=None, overrides=None):
+    """Build a MuJoCo model of the scene. Returns (model, info).
+
+    mode, rng & overrides choose the physics numbers; see `choose_params`.
+    To build one layout with several sets of numbers, call this several times
+    with different `overrides` (or different estimates in the description).
+
+    info is a dict:
+        "mode"     the mode used
+        "params"   {object id: {"friction", "mass", "com_x", "com_y"}} as built
+        "clipped"  values moved into their valid range (see `choose_params`)
+        "objects"  {object id: {"body_id", "geom_id", "qpos_adr", "dof_adr"}}:
+                   where each object lives in the model. qpos_adr is the start
+                   of its 7 position numbers (x, y, z, then a quaternion) in
+                   data.qpos; dof_adr the start of its 6 velocities in data.qvel.
+
+    Make the simulation state with `mujoco.MjData(model)`.
+    """
+    params, clipped = choose_params(scene, mode=mode, rng=rng, overrides=overrides)
+    model = mujoco.MjModel.from_xml_string(scene_xml(scene))
+    apply_params(model, mujoco.MjData(model), params)
+    objects = {}
+    for obj in scene.objects:
+        joint = model.joint(obj.id).id
+        objects[obj.id] = {
+            "body_id": int(model.body(obj.id).id),
+            "geom_id": int(model.geom(obj.id).id),
+            "qpos_adr": int(model.jnt_qposadr[joint]),
+            "dof_adr": int(model.jnt_dofadr[joint]),
+        }
+    return model, {"mode": mode, "params": params, "clipped": clipped, "objects": objects}
