@@ -45,7 +45,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned mass estimator (frozen SigLIP 2 image encoder + small head, trained on 28k ABO listings). ABO-500 test: ALDE 0.297 on the standard split, 0.428 with training look-alikes removed. Also writes friction & center-of-mass fields | done (first version) | coding agent 1 | [#14](https://github.com/calebwang26/robotics-env-calibration-layer/pull/14) |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
-| B9 | Evaluation against answer keys. Part 1 done: the material table does NOT beat its own wide default on 32 measured friction values, & its uncertainty is too narrow. Part 2 (search chain on weighed YCB products) running | in progress | coding agent 5 | [#16](https://github.com/calebwang26/robotics-env-calibration-layer/pull/16) |
+| B9 | Evaluation against answer keys. Friction table scored on measured values (see B16). Search chain on 18 weighed YCB products: a mass for 11, only 5 within 30% of measured, 5 off by more than 2x, 0 "exact" | done (first round) | coding agent 5 | [#16](https://github.com/calebwang26/robotics-env-calibration-layer/pull/16), [#26](https://github.com/calebwang26/robotics-env-calibration-layer/pull/26) |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
 | B12 | Answer-key datasets verified & loaders built: friction (IDPP 28 pairs, NeRF2Physics 6, SMDRA 8 materials), mass (Physics 101, VisPhysQuant, YCB), center of mass (XDen-1K, derived not measured). See `docs/answer_keys.md` | done | coding agent 5 | [#13](https://github.com/calebwang26/robotics-env-calibration-layer/pull/13) |
@@ -128,6 +128,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Friction table after B16: registered but NOT applied rule, to be judged on fresh measured pairs only: "counter-surface unknown -> return the wide default". The 42 measured friction values have now been looked at twice & are no longer a clean test. Friction stds roughly doubled; nothing downstream (search chain, payoff experiment) has been re-run with them. `eval/answer_keys/README.md` & `docs/answer_keys.md` still list carpet, brick & concrete as unmapped. Grade A still worse than grade C.
 
+- Search chain on YCB (measured weights): net weight in a title or size line ("NET WT 12 OZ") is usually not extracted; pack & case listings are read as one item (markers +1120% & +2500%, padlock +795%); grocery pages list no dimensions so nothing is "exact" & the 50% std makes coverage meaningless; the density flag does not stop a bad mass being returned; second reading made 3 objects worse. Pages give net weight while the scale saw the package (12 to 24% low). YCB's own table has at least one wrong size (power drill) & old packaging (Windex, Master Chef can).
+
 ## Waiting on the owner
 
 - Reverse image search: on the held-out test, 0 of 6 unbranded objects were found & the right page was never among the candidates, so only a search that starts from the image can help. That means a paid service (Google Cloud Vision web detection, a few dollars per 1,000 images) & a Google Cloud account the owner sets up. Go ahead?
@@ -157,7 +159,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $2.58 on the API, $0 on AWS. Allowed for work in progress: up to $3 each for coding agents 4 & 5 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $4.24 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -167,3 +169,4 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-19 | B13 search chain: development & a 12-product end-to-end run, twice (108 requests, 24 web searches) | up to $3 | about $0.44 |
 | 2026-12-19 | B14 part 1: search hardening development & dev-set runs (223 requests, 36 web searches) | up to $4 (shared with part 2) | about $0.69 |
 | 2026-12-19 | B14 part 2: held-out 20-product run (B14 total 443 requests, 80 web searches, about $1.50) | up to $4 (shared with part 1) | about $0.81 |
+| 2026-12-19 | B9 part 2: search chain on 18 weighed YCB products, two chain versions (370 requests, 88 web searches) | up to $3 | about $1.66 |
