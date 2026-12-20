@@ -1,0 +1,288 @@
+"""The match checker (physest/search/match.py) & the estimate builder
+(physest/search/to_estimate.py), on hand-written records. No network."""
+
+import math
+
+import pytest
+
+from estimates import format as est_format
+from physest.search import extract, match, to_estimate
+from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
+                                  ObjectQuery, ProductSpecs, SpecValue)
+
+# Our object: a kettle measured at 24.1 x 21.0 x 17.8 cm.
+OURS = (0.241, 0.210, 0.178)
+QUERY = ObjectQuery(id="kettle_01", image_paths=("kettle.jpg",), dimensions_m=OURS)
+DESCRIPTION = ObjectDescription(category="kettle", brand="Acme", model_text="KT-200")
+PAGE = Candidate(url="https://shop.example/acme-kettle",
+                 title="Acme Stovetop Kettle KT200, 2 qt",
+                 page_text="Acme Stovetop Kettle. Model KT-200. Brushed stainless steel.")
+OTHER_PAGE = Candidate(url="https://shop.example/other",
+                       title="Borealis Whistling Kettle", page_text="A classic kettle.")
+UNRELATED_PAGE = Candidate(url="https://shop.example/x", title="Garden hose reel",
+                           page_text="Holds 30 m of hose.")
+
+
+def specs_with(dims=None, item_kg=None, shipping_kg=None, url=PAGE.url, note=""):
+    return ProductSpecs(
+        url=url, dimensions_m=dims,
+        item_weight=SpecValue(item_kg, "kg", "Item Weight: ...", note) if item_kg else None,
+        shipping_weight=(SpecValue(shipping_kg, "kg", "Shipping Weight: ...",
+                                   extract.SHIPPING_NOTE) if shipping_kg else None))
+
+
+def scaled(dims, factor):
+    return tuple(d * factor for d in dims)
+
+
+# ---- dimension agreement --------------------------------------------------------
+def test_dimension_error_is_zero_for_the_same_box_in_any_axis_order():
+    for listed in [(0.241, 0.210, 0.178), (0.178, 0.241, 0.210), (0.210, 0.178, 0.241)]:
+        assert match.dimension_error(OURS, listed) == pytest.approx(0.0)
+
+
+def test_dimension_error_is_the_worst_side():
+    # Sorted ours: 17.8, 21.0, 24.1. Listed sorted: 17.8, 21.0, 26.51 (+10%).
+    assert match.dimension_error(OURS, (0.2651, 0.178, 0.210)) == pytest.approx(0.10)
+    assert match.dimension_error(OURS, scaled(OURS, 1.03)) == pytest.approx(0.03)
+
+
+def test_axis_order_does_not_change_the_verdict():
+    a = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=(0.241, 0.210, 0.178)))
+    b = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=(0.178, 0.241, 0.210)))
+    assert a.level == b.level == "exact"
+    assert a.dimension_error == pytest.approx(b.dimension_error)
+
+
+def test_small_absolute_differences_do_not_count_against_thin_objects():
+    # A 9 mm-thick phone listed as 7 mm: "22% off" but only 2 mm, inside the slack.
+    phone = ObjectQuery(id="p", image_paths=(), dimensions_m=(0.150, 0.072, 0.009))
+    desc = ObjectDescription(category="phone", brand="Acme")
+    page = Candidate(url="u", title="Acme phone")
+    v = match.check_match(phone, desc, page, specs_with(dims=(0.150, 0.072, 0.007)))
+    assert v.level == "exact"
+    assert v.dimension_error == pytest.approx(2 / 9)   # the raw number is still reported
+
+
+# ---- each verdict level ---------------------------------------------------------
+def test_exact_size_agrees_and_page_names_the_product():
+    v = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=scaled(OURS, 1.02)))
+    assert v.level == "exact"
+    assert v.dimension_error == pytest.approx(0.02)
+    assert 0.0 <= v.score <= 1.0
+    assert any("dimensions agree" in r for r in v.reasons)
+    assert any("KT-200" in r and "found" in r for r in v.reasons)
+    assert v.reasons[-1].startswith("verdict exact")
+
+
+def test_exact_with_brand_only():
+    desc = ObjectDescription(category="kettle", brand="Acme")
+    v = match.check_match(QUERY, desc, PAGE, specs_with(dims=OURS))
+    assert v.level == "exact"
+
+
+def test_near_same_size_but_nothing_identifies_the_product():
+    # Same bounding box, different brand: a similar kettle, not ours.
+    v = match.check_match(QUERY, DESCRIPTION, OTHER_PAGE, specs_with(dims=OURS, url=OTHER_PAGE.url))
+    assert v.level == "near"
+
+
+def test_near_similar_size_same_kind():
+    v = match.check_match(QUERY, DESCRIPTION, OTHER_PAGE,
+                          specs_with(dims=scaled(OURS, 1.15), url=OTHER_PAGE.url))
+    assert v.level == "near"
+    assert v.dimension_error == pytest.approx(0.15)
+
+
+def test_near_model_matches_but_size_does_not():
+    # Same model number, 40% bigger: the larger variant of the same product.
+    v = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=scaled(OURS, 1.4)))
+    assert v.level == "near"
+    assert "variant" in v.reasons[-1]
+
+
+def test_near_at_best_without_a_size_check():
+    v = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=None))
+    assert v.level == "near"
+    assert v.dimension_error is None
+    no_size = ObjectQuery(id="k", image_paths=())
+    assert match.check_match(no_size, DESCRIPTION, PAGE, specs_with(dims=OURS)).level == "near"
+
+
+def test_none_size_contradicts_and_no_model_number_ties_them():
+    v = match.check_match(QUERY, DESCRIPTION, OTHER_PAGE,
+                          specs_with(dims=scaled(OURS, 2.0), url=OTHER_PAGE.url))
+    assert v.level == "none"
+
+
+def test_none_similar_size_but_unrelated_product():
+    v = match.check_match(QUERY, DESCRIPTION, UNRELATED_PAGE,
+                          specs_with(dims=scaled(OURS, 1.1), url=UNRELATED_PAGE.url))
+    assert v.level == "none"
+
+
+def test_none_no_size_and_only_a_category_match():
+    v = match.check_match(QUERY, DESCRIPTION, OTHER_PAGE, specs_with(url=OTHER_PAGE.url))
+    assert v.level == "none"
+
+
+def test_levels_and_scores_are_ordered():
+    exact = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=OURS))
+    near = match.check_match(QUERY, DESCRIPTION, OTHER_PAGE, specs_with(dims=scaled(OURS, 1.15)))
+    none = match.check_match(QUERY, DESCRIPTION, UNRELATED_PAGE, specs_with())
+    assert (exact.level, near.level, none.level) == ("exact", "near", "none")
+    assert exact.score > near.score > none.score
+    from physest.search.types import MATCH_LEVELS
+    assert {exact.level, near.level, none.level} <= set(MATCH_LEVELS)
+
+
+# ---- text evidence --------------------------------------------------------------
+def test_model_text_matching_ignores_punctuation_and_needs_a_digit():
+    assert match.model_text_found("KT-200", "the kt 200 kettle") is True
+    assert match.model_text_found("KT-200", "the kt-300 kettle") is False
+    assert match.model_text_found("PRO", "pro pro pro") is None      # no digit: not a model number
+    assert match.model_text_found("X1", "x1") is None                # too short
+    assert match.model_text_found(None, "anything") is None
+
+
+def test_brand_and_category_matching():
+    assert match.brand_found("Acme", "ACME kettle") is True
+    assert match.brand_found("Le Creuset", "le creuset dutch oven") is True
+    assert match.brand_found("Le Creuset", "creuset le") is False     # words must be in order
+    assert match.brand_found(None, "x") is None
+    assert match.category_found("office chair", "ergonomic office chairs") is True
+    assert match.category_found("office chair", "office desk") is False
+    assert match.category_found("", "x") is None
+
+
+# ---- the image hook -------------------------------------------------------------
+def test_image_hook_is_optional_and_off_by_default():
+    with_none = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=OURS))
+    assert not any("image" in r for r in with_none.reasons)
+
+
+def test_image_hook_can_confirm_or_veto_an_exact_match():
+    # Same size, no text identity, but the photos match: upgraded to exact.
+    v = match.check_match(QUERY, DESCRIPTION, OTHER_PAGE, specs_with(dims=OURS),
+                          image_similarity=0.95)
+    assert v.level == "exact"
+    # Size & text agree, but the photos clearly differ: held back to near.
+    v = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=OURS), image_similarity=0.2)
+    assert v.level == "near"
+    assert any("image similarity 0.20: different" in r for r in v.reasons)
+    # An inconclusive score changes nothing.
+    v = match.check_match(QUERY, DESCRIPTION, PAGE, specs_with(dims=OURS), image_similarity=0.7)
+    assert v.level == "exact"
+
+
+# ---- estimate construction ------------------------------------------------------
+EXACT = MatchVerdict(level="exact", score=0.9, dimension_error=0.01)
+NEAR = MatchVerdict(level="near", score=0.5, dimension_error=0.15)
+NONE = MatchVerdict(level="none", score=0.1)
+
+
+def roundtrip(est):
+    """Passing through the shared format's own dict checks proves it is valid."""
+    return est_format.from_dict(est_format.to_dict(est))
+
+
+def test_exact_match_with_item_weight_gives_a_tight_mass():
+    est = to_estimate.to_estimate("kettle_01", EXACT, specs_with(dims=OURS, item_kg=0.86),
+                                  dimensions_m=OURS, label="steel kettle")
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(0.86)
+    assert mass.std == pytest.approx(0.86 * to_estimate.EXACT_REL_STD)
+    assert (mass.units, mass.source, mass.reference) == ("kg", "exact_match", PAGE.url)
+    assert est.dimensions_m == OURS and est.label == "steel kettle"
+    assert roundtrip(est) == est
+
+
+def test_near_match_scales_by_volume_and_is_wider():
+    theirs = scaled(OURS, 1.1)                      # 10% bigger on every side
+    est = to_estimate.to_estimate("kettle_01", NEAR, specs_with(dims=theirs, item_kg=1.0),
+                                  dimensions_m=OURS)
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(1.0 / 1.1 ** 3)   # same density, smaller box
+    assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_REL_STD)
+    assert mass.source == "near_match"
+    assert mass.reference.startswith(PAGE.url) and "volume ratio" in mass.reference
+    assert roundtrip(est) == est
+
+
+def test_near_match_without_sizes_is_unscaled_and_widest():
+    est = to_estimate.to_estimate("k", NEAR, specs_with(item_kg=1.0))
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(1.0)
+    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert est.dimensions_m is None
+    assert roundtrip(est) == est
+
+
+def test_shipping_weight_only_is_an_upper_bound_with_a_note():
+    est = to_estimate.to_estimate("k", EXACT, specs_with(dims=OURS, shipping_kg=2.0),
+                                  dimensions_m=OURS)
+    mass = est.params["mass"]
+    assert mass.mean == pytest.approx(2.0 * to_estimate.SHIPPING_ITEM_FRACTION)
+    assert mass.mean < 2.0
+    # The listed shipping weight sits exactly one std above the mean.
+    assert mass.mean + mass.std == pytest.approx(2.0)
+    assert mass.source == "exact_match"
+    assert "upper bound" in mass.reference and "shipping weight" in mass.reference
+    assert roundtrip(est) == est
+
+
+def test_item_weight_is_used_in_preference_to_shipping_weight():
+    est = to_estimate.to_estimate("k", EXACT, specs_with(item_kg=0.86, shipping_kg=1.27))
+    assert est.params["mass"].mean == pytest.approx(0.86)
+    assert "shipping" not in est.params["mass"].reference
+
+
+def test_stds_are_ordered_tight_to_wide():
+    exact = to_estimate.to_estimate("k", EXACT, specs_with(dims=OURS, item_kg=1.0), OURS)
+    vague = to_estimate.to_estimate(
+        "k", EXACT, specs_with(dims=OURS, item_kg=1.0, note=extract.UNLABELLED_NOTE), OURS)
+    ship = to_estimate.to_estimate("k", EXACT, specs_with(dims=OURS, shipping_kg=1.0), OURS)
+    near = to_estimate.to_estimate("k", NEAR, specs_with(dims=OURS, item_kg=1.0), OURS)
+    near_ship = to_estimate.to_estimate("k", NEAR, specs_with(dims=OURS, shipping_kg=1.0), OURS)
+
+    def rel(e):
+        return e.params["mass"].std / e.params["mass"].mean
+    assert rel(exact) < rel(vague) < rel(ship) < rel(near) < rel(near_ship)
+    # Near + shipping: the two uncertainties combine as independent errors.
+    assert rel(near_ship) == pytest.approx(math.hypot(
+        to_estimate.NEAR_REL_STD,
+        to_estimate.SHIPPING_REL_STD_OF_PARCEL / to_estimate.SHIPPING_ITEM_FRACTION))
+    assert "taken as the item weight" in vague.params["mass"].reference
+
+
+def test_no_match_gives_no_mass():
+    est = to_estimate.to_estimate("k", NONE, specs_with(dims=OURS, item_kg=0.86), OURS)
+    assert est.params == {}
+    assert "mass" not in est.params
+    assert roundtrip(est) == est
+
+
+def test_a_match_with_no_weight_on_the_page_gives_no_mass():
+    assert to_estimate.to_estimate("k", EXACT, specs_with(dims=OURS), OURS).params == {}
+
+
+def test_tiny_objects_get_the_std_floor():
+    est = to_estimate.to_estimate("k", EXACT, specs_with(item_kg=0.010))
+    assert est.params["mass"].std == pytest.approx(to_estimate.MIN_MASS_STD_KG)
+
+
+def test_end_to_end_page_to_saved_estimate(tmp_path):
+    # extract (regex, no model) -> match -> estimate -> save -> load.
+    page = Candidate(url="https://shop.example/acme-kettle", title="Acme Kettle KT-200",
+                     page_text='Item Weight: 1.9 lb\nShipping Weight: 2.8 lb\n'
+                               'Product Dimensions: 9.5" x 8.25" x 7"\n')
+    specs = extract.extract_specs_regex(page)
+    verdict = match.check_match(QUERY, DESCRIPTION, page, specs)
+    assert verdict.level == "exact"
+    est = to_estimate.to_estimate(QUERY.id, verdict, specs, QUERY.dimensions_m, "kettle")
+    path = tmp_path / "kettle_01.json"
+    est_format.save(est, path)
+    loaded = est_format.load(path)
+    assert loaded == est
+    assert loaded.params["mass"].mean == pytest.approx(1.9 * 0.45359237)
+    assert loaded.params["mass"].source == "exact_match"
