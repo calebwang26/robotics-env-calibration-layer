@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from envs.push_box import PARAM_NAMES
-from estimates import (FORMAT_VERSION, KNOWN_UNITS, SOURCES, EstimateError,
+from estimates import (FORMAT_VERSION, KNOWN_UNITS, READABLE_VERSIONS, SOURCES, EstimateError,
                        ObjectEstimate, ParamEstimate, from_dict, load, save, to_dict)
 from estimates.theta import from_theta, to_theta
 
@@ -101,6 +101,10 @@ BAD_CASES = [
      r"params\['mass'\] must be a JSON object"),
     ("missing version", lambda d: d.pop("version"), r"missing 'version'"),
     ("unsupported version", lambda d: d.__setitem__("version", 99), r"unsupported version 99"),
+    ("version 0", lambda d: d.__setitem__("version", 0), r"unsupported version 0"),
+    ("version as text", lambda d: d.__setitem__("version", "2"), r"unsupported version '2'"),
+    ("version true", lambda d: d.__setitem__("version", True), r"unsupported version True"),
+    ("note not text", lambda d: d["params"]["mass"].__setitem__("note", 5), r"params\['mass'\]: note must be text"),
     ("missing id", lambda d: d.pop("id"), r"missing 'id'"),
     ("empty id", lambda d: d.__setitem__("id", ""), r"id must be a non-empty string"),
     ("missing params", lambda d: d.pop("params"), r"missing 'params'"),
@@ -150,6 +154,82 @@ def test_load_reports_the_file_name(tmp_path):
 def test_every_source_is_accepted_and_zero_std_is_allowed():
     for source in SOURCES:
         assert ParamEstimate(1.0, 0.0, "kg", source).source == source
+
+
+# ---- format version 2: note, similar_material, & reading version 1 ---------
+
+
+def test_files_are_written_as_version_2():
+    assert FORMAT_VERSION == 2 and READABLE_VERSIONS == (1, 2)
+    d = to_dict(example())
+    assert d["version"] == 2
+    assert all("note" in p for p in d["params"].values())
+
+
+def test_note_round_trips(tmp_path):
+    est = ObjectEstimate(id="x", params={
+        "friction": ParamEstimate(0.4, 0.1, "dimensionless", "material_table",
+                                  reference="https://example.com/table",
+                                  note="kinetic, dry, any counter-surface; grade C"),
+        "mass": ParamEstimate(1.0, 0.1, "kg", "measured"),   # no note
+    })
+    path = tmp_path / "x.json"
+    save(est, path)
+    back = load(path)
+    assert back == est
+    assert back.params["friction"].note == "kinetic, dry, any counter-surface; grade C"
+    assert back.params["mass"].note is None
+    assert json.loads(path.read_text())["params"]["mass"]["note"] is None
+
+
+def test_note_defaults_to_none_and_must_be_text():
+    assert ParamEstimate(1.0, 0.1, "kg", "measured").note is None
+    # Positional use from before version 2 (mean, std, units, source, reference) still works.
+    assert ParamEstimate(1.0, 0.1, "kg", "measured", "https://example.com").note is None
+    with pytest.raises(EstimateError, match="note must be text"):
+        ParamEstimate(1.0, 0.1, "kg", "measured", note=3)
+
+
+def test_similar_material_source_is_accepted():
+    assert "similar_material" in SOURCES
+    p = ParamEstimate(0.5, 0.2, "dimensionless", "similar_material", note="from plywood & MDF")
+    est = ObjectEstimate(id="x", params={"friction": p})
+    assert from_dict(to_dict(est)) == est
+
+
+def version_1_dict():
+    """A file exactly as version 1 code wrote it: version 1, no note keys."""
+    d = to_dict(example())
+    d["version"] = 1
+    for p in d["params"].values():
+        del p["note"]
+    return d
+
+
+def test_version_1_file_still_loads(tmp_path):
+    d = version_1_dict()
+    est = from_dict(d)
+    # Same content as the version 2 object; every note is simply absent.
+    assert est == example()
+    assert all(p.note is None for p in est.params.values())
+    # From disk too, & saving it again upgrades the file to version 2.
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text(json.dumps(d))
+    save(load(old), new)
+    assert json.loads(new.read_text())["version"] == 2
+    assert load(new) == est
+
+
+def test_version_1_file_is_still_checked():
+    d = version_1_dict()
+    d["params"]["mass"]["std"] = -1
+    with pytest.raises(EstimateError, match="std must be >= 0"):
+        from_dict(d)
+    # `note` did not exist in version 1, so there it is an unknown field.
+    d = version_1_dict()
+    d["params"]["mass"]["note"] = "hello"
+    with pytest.raises(EstimateError, match=r"unknown field\(s\): note"):
+        from_dict(d)
 
 
 # ---- theta conversion -----------------------------------------------------

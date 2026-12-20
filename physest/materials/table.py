@@ -34,7 +34,8 @@ Friction depends on context, so the lookup takes the context
     friction_lookup(...) returns the full story (tier, pair rows used, grade,
     how the independent sources differ). friction_estimate(...) returns just
     the ParamEstimate from `estimates/`, with that story summarised in its
-    reference text so it stays visible downstream.
+    `note` text so it stays visible downstream. Its `reference` holds only
+    the source URL(s).
 
 The files are checked when they are loaded (see `load_table`). A row with a
 number but no source, a range with low > high, a duplicate alias & similar
@@ -299,7 +300,7 @@ class Evidence:
 class FrictionResult:
     """The answer to one friction lookup, with everything needed to explain it.
 
-    estimate      the ParamEstimate to hand on (mean, std, source, reference)
+    estimate      the ParamEstimate to hand on (mean, std, source, reference, note)
     tier          1 to 5: how specific the evidence was (see TIER_NAMES)
     material      canonical name of the material, or None if it was unknown
     against       canonical name of the counter-surface asked for, or None
@@ -843,8 +844,9 @@ def _default(midpoints, envelope, units, why):
     return ParamEstimate(
         mean=statistics.median(midpoints), std=(high - low) / (2 * RANGE_Z),
         units=units, source="default",
-        reference=f"tier 5 of 5 (wide default, no evidence): {why}; median & envelope of "
-                  f"physest/materials/materials.csv")
+        # No reference: there is no publication behind a default.
+        note=f"tier 5 of 5 (wide default, no evidence): {why}; median & envelope of "
+             f"physest/materials/materials.csv")
 
 
 def default_friction(table=None, why="material not given", state="kinetic"):
@@ -877,16 +879,19 @@ def _sourced_result(table, rows, tier, m, a, state, state_used, condition, note,
     """Build the FrictionResult for tiers 1 to 3 from the pair rows used."""
     ev = summarise(rows)
     spread = f", their midpoints {ev.spread:.2f} apart" if ev.n_independent > 1 else ""
-    reference = (
+    # The human-readable story goes in the estimate's note; its reference
+    # holds only the URLs, so a reader can follow them.
+    text = (
         f"tier {tier} of 5 ({TIER_NAMES[tier]}): {_STATE_LABEL[state_used]} friction of {what}, "
         f"{condition}, {ev.low:g} to {ev.high:g} from {ev.n_rows} pair row{'s' if ev.n_rows != 1 else ''}; "
         f"grade {ev.grade}, {ev.n_independent} independent source{'s' if ev.n_independent != 1 else ''}"
         f" [{_groups_text(ev)}]{spread}"
-        f"{'; ' + note if note else ''}; sources: {_urls(ev.sources)}")
+        f"{'; ' + note if note else ''}")
     estimate = ParamEstimate(
         mean=(ev.low + ev.high) / 2,
         std=_std(ev.low, ev.high, FRICTION_MIN_REL_STD, ev.grade),
-        units=FRICTION_UNITS, source="material_table", reference=reference)
+        units=FRICTION_UNITS, source="material_table",
+        reference=_urls(ev.sources), note=text)
     return FrictionResult(
         estimate=estimate, tier=tier, material=m.name, against=a.name if a else None,
         state_asked=state, state_used=state_used, condition=condition,
@@ -915,8 +920,9 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
     default is a dry one.
 
     Returns a FrictionResult. Its `estimate` is the ParamEstimate to pass on;
-    the reference text of that estimate repeats the tier, state, range, grade
-    & sources so the reasoning survives being saved to JSON.
+    the note of that estimate repeats the tier, state, range & grade, & its
+    reference lists the source URLs, so the reasoning survives being saved to
+    JSON.
     """
     table = table or default_table()
     _check_state(state)
@@ -986,18 +992,20 @@ def _family_result(table, m, a, state, note):
     rows = tuple(dict.fromkeys(p for member_rows in by_member.values() for p in member_rows))
     ev = replace(summarise(rows), grade="D")
     members = tuple(by_member)
-    reference = (
+    text = (
         f"tier 4 of 5 ({TIER_NAMES[4]}): DERIVED, not sourced. No friction source for {m.name}; "
         f"this is the {_STATE_LABEL[state_used]} envelope {ev.low:g} to {ev.high:g} of the sourced "
         f"members of family '{family.name}' ({', '.join(members)}), std doubled; grade D. "
         f"Why they are grouped: {family.justification}"
-        f"{' ' + note + '.' if note else ''} Members' sources: {_urls(ev.sources)}")
+        f"{' ' + note + '.' if note else ''} The reference lists the members' sources.")
     estimate = ParamEstimate(
         mean=(ev.low + ev.high) / 2,
         std=_std(ev.low, ev.high, FRICTION_MIN_REL_STD, "D"),
-        # The shared format has no "derived" source value. "material_table" is
-        # the nearest, & the reference text above says plainly that it is derived.
-        units=FRICTION_UNITS, source="material_table", reference=reference)
+        # "similar_material" is the shared format's source value for a number
+        # derived from similar materials. The reference points at the MEMBERS'
+        # sources: nothing was published for this material itself.
+        units=FRICTION_UNITS, source="similar_material",
+        reference=_urls(ev.sources), note=text)
     return FrictionResult(
         estimate=estimate, tier=4, material=m.name, against=a.name if a else None,
         state_asked=state, state_used=state_used, condition="dry",
@@ -1010,13 +1018,15 @@ def friction_estimate(material_name, against=None, state="kinetic", condition="d
 
     The same lookup as friction_lookup (read its docstring for the tiers),
     returning only the estimate. By default: kinetic, dry, counter-surface
-    unknown. The estimate's reference text starts with the tier used, e.g.
+    unknown. The estimate's note starts with the tier used, e.g.
         "tier 2 of 5 (this material in this state, any counter-surface):
          kinetic friction of cast_iron, dry, 0.15 to 0.56 from 6 pair rows;
-         grade C, 1 independent source [...]; sources: https://..."
+         grade C, 1 independent source [...]"
+    & its reference holds the source URL(s), joined with "; ".
 
-    source is "material_table" for tiers 1 to 4 (tier 4 is marked DERIVED in
-    the reference) & "default" for tier 5.
+    source is "material_table" for tiers 1 to 3, "similar_material" for tier
+    4 (derived from the material's family; the reference then lists the
+    family members' sources) & "default" for tier 5 (no reference).
 
     The value is meant to be used directly as the object-table pair friction
     (what Part A calls `friction`); see README.md for why.
@@ -1029,8 +1039,8 @@ def density_estimate(material_name, table=None):
 
     Known material with a sourced range: mean = midpoint, std from the range
     (RANGE_Z & DENSITY_MIN_REL_STD) widened by the grade factor, source
-    "material_table"; the reference gives the grade, the number of
-    independent sources & the URLs. Otherwise the wide default.
+    "material_table"; the note gives the range, the grade & the number of
+    independent sources, & the reference the URLs. Otherwise the wide default.
 
     This is the density of the material itself: a hollow or mixed-material
     object weighs less than volume x this. No density is derived from a
@@ -1047,6 +1057,6 @@ def density_estimate(material_name, table=None):
         mean=(m.density_low + m.density_high) / 2,
         std=_std(m.density_low, m.density_high, DENSITY_MIN_REL_STD, ev.grade),
         units=DENSITY_UNITS, source="material_table",
-        reference=f"density of {m.name}, {m.density_low:g} to {m.density_high:g}; grade {ev.grade}, "
-                  f"{ev.n_independent} independent source{'s' if ev.n_independent != 1 else ''}; "
-                  f"sources: {_urls(m.density_sources)}")
+        reference=_urls(m.density_sources),
+        note=f"density of {m.name}, {m.density_low:g} to {m.density_high:g}; grade {ev.grade}, "
+             f"{ev.n_independent} independent source{'s' if ev.n_independent != 1 else ''}")
