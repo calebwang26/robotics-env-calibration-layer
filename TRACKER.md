@@ -87,6 +87,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Waiting on the owner
 
+- AWS setup (owner): $200 budget alert, a dedicated limited user saved as the `recl` profile, & a GPU quota request.
 - Should B11 (joints from manuals) move ahead of the search layer, & should Part A gain a "calibrate a drawer or door" item?
 
 ## Owner decisions
@@ -97,6 +98,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
 | 2026-12-19 | Tracker lives in `TRACKER.md` | |
+| 2026-12-19 | AWS: up to $200 of rented compute at the master agent's discretion, when it speeds work up; needs a dedicated limited AWS user first | rented compute only; separate from the $300 API budget |
 | 2026-12-19 | Every number used as a right answer must come from measured ground truth | Part B evaluation; choice of datasets |
 | 2026-12-19 | Part B predicts every quantity Part A covers (mass, friction, center of mass), not mass alone | B6, B7 & later Part B outputs |
 | 2026-12-19 | Budget of $300 for the Anthropic API, spent at the master agent's discretion ("don't spend unwisely"). Read as a one-time total, not monthly | Anthropic API calls only (not AWS or other services); coding agents still ask the master agent first |
@@ -108,7 +110,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budget: $300 total, Anthropic API only. Spent so far: $0.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: $0 on each.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
