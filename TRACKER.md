@@ -41,7 +41,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B3 | Web search with on-disk cache & a usage ledger; about 3 cents per object. No reverse image search | done | coding agent 3 | [#7](https://github.com/calebwang26/robotics-env-calibration-layer/pull/7) |
 | B4 | Match checker (dimension & brand agreement; exact, near or none). Thresholds are uncalibrated first guesses | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
 | B5 | Spec extractor: a value is kept only if its quote is on the page; item & shipping weight kept apart. Correct on 12 of 12 live pages in a sanity check | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
-| B6 | Material table: 50 materials, 39 with a sourced friction range & 41 with density ([#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), done). Still open: split static & kinetic friction (coding agent 2); turn search results into estimates (coding agent 4) | in progress | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6) |
+| B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent 1 | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
@@ -95,6 +95,9 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Extractor & matcher: no rule yet for product variants or with/without-battery weights (the same page gave 476 g & 557 g on different runs); "exact" needs both sets of dimensions; all match thresholds & uncertainty values are first guesses that need calibrating against truth.
 - The estimate format has no note field, so notes ride in `reference` as `URL | note`; worth a small format change later.
+
+- Material table after the wider search: 32 of 50 default friction answers still rest on a single evidence group (grade C); cork & the soft foams still fall back to the default; seven materials have no kinetic row. Grade-to-uncertainty multipliers are a judgement, not calibrated.
+- Most published friction measurements use loads far above a tabletop object, & real measurements for wood on steel (0.10 to 0.30) sit below the handbook range (0.2 to 0.6). Table values need scoring against the measured answer keys (B9).
 
 ## Waiting on the owner
 
