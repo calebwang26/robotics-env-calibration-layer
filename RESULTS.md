@@ -1307,3 +1307,162 @@ Two things about the answer key matter as much as age:
 3. Stop the second reading from overriding a size that is printed on the object.
 4. Make the std of a near match depend on why it is near. "Same product, no size on the page" & "a different size of the product" should not both be 50%.
 5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.
+
+
+## Part C
+
+### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
+
+**Yes, strongly, on this task: every step up in estimate quality cuts the final error, & nothing short of near-exact numbers gets the box within 2 cm.** Planning with the true parameters ends 1.3 cm from the target. Planning with defaults ends 31 cm away, which is worse than not pushing at all (25 cm). An estimate of the quality a search hit gives (mass within x1.1, friction within 0.05) ends 12 cm away open-loop & 5 cm with one look & re-plan.
+
+Three warnings before the numbers:
+
+- **"Real" here is a simulation.** The "real" world is the same MuJoCo scene built with the true parameters. Nothing was measured on a physical object. The only gap between planning & reality is the four physics numbers; a real robot has many more.
+- **The task was built to be sensitive.** The pusher applies a force for 0.2 s & the box then coasts, so speed depends on mass & stopping distance on friction. A hand that moves along a fixed path would drag the box along & care far less. These numbers say what is at stake when the physics matters; they do not say it always matters this much.
+- **No policy was trained.** A planner searches in simulation & its plan is executed. A trained policy could be more or less forgiving than this planner.
+
+Reproduce with `uv run python -m payoff.run` (17.9 minutes on an M1 Pro, 7 processes; seeds fixed). Code & design notes: `payoff/README.md`.
+
+#### Setup
+
+- **Box:** 12 x 8 x 6 cm. True mass log-uniform in 0.1 to 2 kg, friction uniform in 0.2 to 0.8, center of mass uniform within +-3 cm (x) & +-2 cm (y) of the middle.
+- **Task:** slide the box to a target 15 to 35 cm away in a random direction, without turning it. Two pushes. Success = within 2 cm.
+- **Planner:** cross-entropy search, 4 rounds of 64 candidate two-push plans, each simulated in the planning world. Cost = distance to target + 0.05 m per radian of turn.
+- **Open-loop:** both pushes planned up front & executed blind. **Closed-loop:** the second push is re-planned from the box's true position after the first. The planning world's physics is never corrected.
+- **Estimates:** "mass x1.5" means a mean absolute log error of ln 1.5, the definition behind Part B's "within a factor of F". Levels: x1.1 = search hit on the exact product, x1.5 = the learned estimator on unfamiliar objects, x3 = a constant guess. Mass is stored the way Part B stores it (the lognormal's mean & std). Friction +-0.05 or +-0.2 is the error's standard deviation. The center of mass is the default (centered) in every estimate row, as Part B has nothing to estimate it from.
+- **Defaults only:** mass 0.45 kg median (the middle of the prior, so a generous default; stored mean 0.65 kg), Part B's default friction 0.38, centered mass.
+- **Uncertainty-aware:** each candidate plan is scored by its average cost over 4 worlds drawn from the estimate's mean +- std with the scene builder's `mode="sample"`.
+- **Lost:** a box that ends over 1 m away, tips over, or whose simulation blows up is recorded as a 1 m error.
+- 200 episodes per row; every row sees the same boxes, targets & planner randomness. Brackets are 95% bootstrap confidence intervals.
+
+#### Open-loop
+
+| planning world built from | mean error, cm | median error, cm | within 2 cm | lost | median turn error, deg |
+|---|---|---|---|---|---|
+| true parameters (upper bound) | 1.3 [1.2, 1.5] | 1.1 [1.0, 1.3] | 81% [76, 86] | 0% | 5.7 |
+| defaults only | 30.9 [27.6, 34.7] | 21.6 [19.7, 23.4] | 0% [0, 2] | 8% | 51.5 |
+| estimate: mass x1.1, friction +-0.05 | 11.7 [10.8, 12.6] | 10.6 [9.7, 11.9] | 2% [0, 4] | 0% | 66.7 |
+| estimate: mass x1.5, friction +-0.2 | 22.2 [19.5, 24.9] | 16.2 [14.9, 18.0] | 0% [0, 2] | 3% | 68.8 |
+| estimate: mass x3, friction +-0.2 | 41.0 [36.3, 45.9] | 23.9 [21.1, 26.5] | 0% [0, 0] | 19% | 101.5 |
+| only mass wrong, x1.1 | 9.5 [8.3, 10.8] | 7.5 [6.1, 8.9] | 12% [8, 18] | 0% | 22.8 |
+| only mass wrong, x1.5 | 20.9 [18.4, 23.5] | 15.9 [13.8, 18.8] | 2% [0, 5] | 2% | 31.1 |
+| only mass wrong, x3 | 48.2 [43.2, 53.3] | 31.0 [24.9, 45.4] | 0% [0, 0] | 27% | 120.3 |
+| only friction wrong, +-0.05 | 8.5 [7.2, 9.9] | 6.2 [5.2, 7.3] | 22% [16, 28] | 0% | 21.4 |
+| only friction wrong, +-0.2 | 14.0 [12.7, 15.4] | 12.7 [11.4, 14.4] | 6% [4, 10] | 0% | 26.8 |
+| only center of mass wrong (assumed centered) | 10.1 [9.1, 11.3] | 8.3 [6.9, 9.4] | 11% [7, 15] | 0% | 57.6 |
+| only mass wrong, x3, planned with the median | 30.0 [26.5, 33.9] | 21.4 [19.7, 23.3] | 2% [0, 4] | 7% | 25.0 |
+| uncertainty-aware: defaults only | 21.6 [19.3, 24.0] | 18.4 [16.0, 20.0] | 1% [0, 2] | 2% | 27.5 |
+| uncertainty-aware: mass x1.1, friction +-0.05 | 9.9 [9.1, 10.7] | 8.4 [7.6, 9.2] | 4% [1, 6] | 0% | 49.6 |
+| uncertainty-aware: mass x1.5, friction +-0.2 | 18.9 [16.8, 21.3] | 16.4 [14.3, 17.9] | 2% [0, 3] | 2% | 27.8 |
+| uncertainty-aware: mass x3, friction +-0.2 | 32.0 [28.4, 36.1] | 20.4 [18.0, 23.2] | 2% [0, 4] | 10% | 58.9 |
+| uncertainty-aware, log-scale mass: mass x3, friction +-0.2 | 26.5 [23.2, 30.0] | 18.0 [16.6, 20.8] | 0% [0, 0] | 8% | 37.3 |
+| (not pushing at all) | 25.4 | 26.0 | 0% | 0% | 0.0 |
+
+#### Closed-loop
+
+| planning world built from | mean error, cm | median error, cm | within 2 cm | lost | median turn error, deg |
+|---|---|---|---|---|---|
+| true parameters (upper bound) | 0.8 [0.6, 0.9] | 0.4 [0.3, 0.5] | 93% [90, 96] | 0% | 1.9 |
+| defaults only | 29.0 [25.0, 33.5] | 17.8 [15.6, 20.5] | 2% [0, 5] | 12% | 27.0 |
+| estimate: mass x1.1, friction +-0.05 | 5.3 [4.4, 6.6] | 3.8 [3.4, 4.3] | 28% [22, 34] | 0% | 28.2 |
+| estimate: mass x1.5, friction +-0.2 | 17.4 [14.5, 20.7] | 10.3 [9.0, 12.4] | 8% [4, 12] | 4% | 30.4 |
+| estimate: mass x3, friction +-0.2 | 40.8 [35.4, 46.0] | 22.9 [17.8, 28.3] | 4% [2, 7] | 25% | 51.2 |
+| only mass wrong, x1.1 | 3.1 [2.4, 4.3] | 1.8 [1.5, 2.1] | 54% [48, 61] | 0% | 7.2 |
+| only mass wrong, x1.5 | 16.1 [13.2, 19.0] | 7.6 [6.4, 9.6] | 14% [10, 19] | 2% | 14.3 |
+| only mass wrong, x3 | 44.3 [38.8, 50.1] | 24.2 [19.1, 30.1] | 4% [2, 7] | 28% | 57.8 |
+| only friction wrong, +-0.05 | 2.5 [1.8, 3.7] | 1.4 [1.1, 1.7] | 63% [56, 70] | 0% | 4.9 |
+| only friction wrong, +-0.2 | 7.5 [6.2, 8.9] | 4.8 [3.5, 5.8] | 26% [20, 32] | 0% | 7.6 |
+| only center of mass wrong (assumed centered) | 3.7 [3.0, 4.6] | 2.3 [1.8, 2.8] | 48% [40, 55] | 0% | 24.6 |
+| only mass wrong, x3, planned with the median | 27.8 [23.8, 32.0] | 17.6 [14.3, 20.3] | 8% [4, 12] | 10% | 15.9 |
+| uncertainty-aware: defaults only | 22.4 [19.9, 25.0] | 19.3 [17.9, 21.2] | 3% [1, 6] | 4% | 7.0 |
+| uncertainty-aware: mass x1.1, friction +-0.05 | 5.4 [4.8, 6.0] | 4.1 [3.5, 5.2] | 20% [14, 26] | 0% | 23.1 |
+| uncertainty-aware: mass x1.5, friction +-0.2 | 17.4 [15.4, 19.8] | 14.3 [12.2, 16.2] | 3% [1, 6] | 2% | 15.7 |
+| uncertainty-aware: mass x3, friction +-0.2 | 29.2 [25.3, 33.2] | 18.4 [16.8, 21.9] | 0% [0, 2] | 10% | 25.4 |
+| uncertainty-aware, log-scale mass: mass x3, friction +-0.2 | 21.7 [19.0, 24.7] | 16.7 [14.4, 18.2] | 0% [0, 2] | 5% | 14.9 |
+| (not pushing at all) | 25.4 | 26.0 | 0% | 0% | 0.0 |
+
+#### Differences, episode by episode
+
+Mean error of the first row minus the second, over the same 200 episodes. An interval that excludes 0 is a real difference.
+
+| first | second | open-loop: first minus second, cm | closed-loop: first minus second, cm |
+|---|---|---|---|
+| defaults only | true parameters (upper bound) | 29.6 [26.4, 33.3] | 28.2 [24.2, 32.7] |
+| defaults only | estimate: mass x3, friction +-0.2 | -10.1 [-15.8, -4.4] | -11.8 [-18.3, -4.9] |
+| defaults only | estimate: mass x1.5, friction +-0.2 | 8.7 [4.2, 13.5] | 11.6 [6.2, 17.0] |
+| defaults only | estimate: mass x1.1, friction +-0.05 | 19.2 [15.7, 23.4] | 23.7 [19.4, 28.4] |
+| estimate: mass x3, friction +-0.2 | estimate: mass x1.5, friction +-0.2 | 18.8 [14.2, 23.3] | 23.3 [18.1, 28.6] |
+| estimate: mass x1.5, friction +-0.2 | estimate: mass x1.1, friction +-0.05 | 10.5 [7.7, 13.3] | 12.1 [9.2, 15.2] |
+| estimate: mass x1.1, friction +-0.05 | true parameters (upper bound) | 10.3 [9.4, 11.3] | 4.5 [3.6, 5.8] |
+| defaults only | uncertainty-aware: defaults only | 9.3 [5.7, 13.2] | 6.6 [1.8, 11.5] |
+| estimate: mass x1.1, friction +-0.05 | uncertainty-aware: mass x1.1, friction +-0.05 | 1.8 [0.7, 3.0] | -0.1 [-1.1, 1.3] |
+| estimate: mass x1.5, friction +-0.2 | uncertainty-aware: mass x1.5, friction +-0.2 | 3.3 [0.3, 6.3] | 0.0 [-3.3, 3.3] |
+| estimate: mass x3, friction +-0.2 | uncertainty-aware: mass x3, friction +-0.2 | 9.0 [4.2, 14.1] | 11.6 [6.2, 17.3] |
+| uncertainty-aware: mass x3, friction +-0.2 | uncertainty-aware, log-scale mass: mass x3, friction +-0.2 | 5.5 [1.1, 10.0] | 7.4 [3.3, 11.5] |
+| only mass wrong, x3 | only mass wrong, x3, planned with the median | 18.3 [13.0, 23.6] | 16.5 [10.3, 22.6] |
+| only mass wrong, x1.1 | true parameters (upper bound) | 8.1 [7.0, 9.5] | 2.4 [1.6, 3.5] |
+| only mass wrong, x1.5 | true parameters (upper bound) | 19.6 [17.1, 22.2] | 15.3 [12.5, 18.2] |
+| only mass wrong, x3 | true parameters (upper bound) | 46.9 [41.8, 52.0] | 43.5 [37.9, 49.3] |
+| only friction wrong, +-0.05 | true parameters (upper bound) | 7.2 [5.9, 8.6] | 1.7 [1.0, 2.9] |
+| only friction wrong, +-0.2 | true parameters (upper bound) | 12.7 [11.4, 14.0] | 6.7 [5.4, 8.2] |
+| only center of mass wrong (assumed centered) | true parameters (upper bound) | 8.8 [7.8, 9.9] | 2.9 [2.3, 3.8] |
+
+#### What each comparison says
+
+- **True parameters vs defaults:** 1.3 cm against 31 cm open-loop. Defaults are 5.5 cm worse than doing nothing, because a push sized for the wrong mass overshoots; 8% of boxes are knocked out of the workspace.
+- **Search-quality estimate (x1.1, +-0.05) vs defaults:** 19 cm better open-loop, 24 cm better closed-loop. This is the clearest payoff in the table.
+- **Estimator-quality (x1.5, +-0.2) vs defaults:** 9 cm better open-loop, 12 cm closed-loop. Better, but at 22 cm open-loop it is barely ahead of not pushing.
+- **Constant-guess quality (x3, +-0.2) vs defaults:** 10 cm WORSE than defaults. See "the stored mean" below.
+- **Each quality step:** x3 to x1.5 gains 19 cm, x1.5 to x1.1 gains 10.5 cm, x1.1 to true gains another 10 cm open-loop. Quality pays at every level; there is no plateau.
+- **Success at 2 cm:** 81% with true parameters, 2% or less with any estimate, open-loop. With one re-plan: 93% against 28% for the best estimate & 8% for the middle one. On this task Part B alone does not get to "works"; it gets to "much closer".
+- **Closed-loop vs open-loop:** one look helps most where the model is nearly right (12 cm to 5 cm for the best estimate) & not at all where it is badly wrong (41 cm both ways at x3). Feedback hides small model errors, not large ones. With only two pushes there is a single correction; more pushes would hide more.
+- **Planning under uncertainty, open-loop:** helps at every level: 1.8, 3.3 & 9.0 cm for the three estimate levels, 9.3 cm for defaults. The wider the uncertainty, the more it helps.
+- **Planning under uncertainty, closed-loop:** no measurable gain for the two better estimates (-0.1 & 0.0 cm, intervals straddle 0); it still helps for x3 (11.6 cm) & defaults (6.6 cm). It lowers the mean by avoiding disasters; it does not measurably raise the 2 cm success rate in any row.
+
+#### Which parameter's error hurts most
+
+One parameter wrong, the other three true (open-loop / closed-loop mean error, against 1.3 / 0.8 cm with all four true):
+
+| what is wrong | open-loop, cm | closed-loop, cm |
+|---|---|---|
+| mass, x3 | 48.2 | 44.3 |
+| mass, x1.5 | 20.9 | 16.1 |
+| friction, +-0.2 | 14.0 | 7.5 |
+| center of mass assumed centered | 10.1 | 3.7 |
+| mass, x1.1 | 9.5 | 3.1 |
+| friction, +-0.05 | 8.5 | 2.5 |
+
+- **Mass dominates.** At the accuracy Part B has today for unfamiliar objects (x1.5), mass alone costs more than a wrong-material friction guess (+-0.2) & twice as much as knowing nothing about the center of mass.
+- **Nothing is harmless.** Even the smallest errors tested (mass x1.1 or friction +-0.05, alone) take open-loop success from 81% to 12% & 22%.
+- **The center of mass matters about as much as a 10% mass error.** Part B never estimates it, so this cost (10 cm open-loop, 3.7 cm closed-loop) is the floor for any Part B-only estimate. Only calibration by pushing (Part A) can remove it.
+- The center-of-mass & friction errors are the ones a single look corrects well; a large mass error is not.
+
+#### Two findings about the estimate format
+
+- **The stored mean is the wrong number to plan with when mass is very uncertain.** The format stores a lognormal's mean, which sits above its median: 2.6 times above at x3. Planning with that mean pushes far too hard. Planning with the median instead cuts the mass-only x3 error from 48 to 30 cm (18.3 cm [13.0, 23.6]). This is also why the x3 estimate loses to defaults: both have a poor mass, but the x3 one is inflated more. At x1.5 the inflation is 1.14 times, at x1.1 1.007.
+- **A bell curve is the wrong shape to sample a very uncertain mass from.** `mode="sample"` draws mass from mean +- std. At x3 the std is larger than the mean, so many draws are negative & get clipped to the 1 g floor (1.6 of 16 draws per episode). Drawing mass on a log scale instead is 5.5 cm better open-loop & 7.4 cm closed-loop. Clipped draws per episode:
+
+- uncertainty-aware: defaults only: 0.92 clipped draws per episode (of 16 drawn)
+- uncertainty-aware: mass x1.1, friction +-0.05: 0.01 clipped draws per episode (of 16 drawn)
+- uncertainty-aware: mass x1.5, friction +-0.2: 0.34 clipped draws per episode (of 16 drawn)
+- uncertainty-aware: mass x3, friction +-0.2: 1.57 clipped draws per episode (of 16 drawn)
+- uncertainty-aware, log-scale mass: mass x3, friction +-0.2: 0.14 clipped draws per episode (of 16 drawn)
+
+Neither is a bug in the scene builder, which does what the format says. Both say the format should carry the median, or say that mass is lognormal, once mass uncertainty is wide. Not changed here; it is a decision for whoever owns `estimates/`.
+
+#### What this does not show
+
+- Nothing about real objects or a real robot.
+- Nothing about tasks where the hand moves along a fixed path, grasping, or lifting. A position-controlled pusher was not run for comparison, so "how much of this sensitivity is the force-driven pusher" is unanswered.
+- One box size, one target range, two pushes, one planner setting. The planner's own floor is 1.3 cm; a stronger search would lower every row a little.
+- Estimate errors were drawn from bell curves at set levels, not taken from Part B's actual outputs on actual objects. Part B reports that its real mass errors have heavier tails than a bell curve.
+- The closed-loop planner sees the box's exact pose. A camera would add noise.
+- "Lost" boxes are capped at 1 m, which decides the means of the worst rows. Medians & success rates do not depend on the cap.
+- Turn errors are large in every row but the first (median 20 to 120 degrees open-loop): the cost weights turning lightly, & a wrong model spins the box. They were reported, not optimised hard.
+
+#### Next
+
+1. A position-controlled pusher on the same episodes, to see how much of the payoff survives when the task is less sensitive.
+2. Feed Part B's actual estimates (with their real error tails) instead of synthetic errors.
+3. Add Part A's calibrated estimates as a condition: they are the only source of a center of mass.
+4. Train a policy with randomisation centred on each estimate, the experiment the tracker's C3 describes in full.

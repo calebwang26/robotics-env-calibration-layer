@@ -62,6 +62,8 @@ class Revision:
     model_text: str | None = None  # corrected product name / model / variant
     query: str = ""                # one new search query
     reason: str = ""               # what evidence led to the change
+    support_page: int = 0          # number (from 1) of the page whose stated size backs it
+    rejected: str = ""             # set by the pipeline when it refuses the correction
 
 
 # ---- shared helpers ------------------------------------------------------------------
@@ -186,8 +188,12 @@ REVISE_SCHEMA = {
                        "description": "Corrected product name with model, size or variant."},
         "query": {"type": "string",
                   "description": "One web search query for that exact product's page."},
+        "supporting_page": {"type": "integer",
+                            "description": "The number of the page above whose stated size "
+                                           "fits the measured size & so supports a changed "
+                                           "size or variant; 0 if there is none."},
     },
-    "required": ["reason", "changed", "brand", "model_text", "query"],
+    "required": ["reason", "changed", "brand", "model_text", "query", "supporting_page"],
     "additionalProperties": False,
 }
 
@@ -210,7 +216,14 @@ to a specific sibling (for example the measured size fits the next size up, \
 not the one searched for), set changed to true & give the corrected brand, \
 model_text & one search query that would find that exact product. If you \
 cannot do better than the first reading, set changed to false & leave the \
-other fields empty. Do not put a shop name in the query."""
+other fields empty. Do not put a shop name in the query.
+
+Two limits. Text printed on the object is a fact: keep any size, capacity or \
+model number the first reading read off the object. And name a different size, \
+capacity or variant only when a page's stated size fits the measured size: \
+give that page's number as supporting_page. A size that merely lies between \
+two listed ones is not evidence; in that case leave the size out or set \
+changed to false."""
 
 
 def revise_description(query: ObjectQuery, description: ObjectDescription, pages,
@@ -233,6 +246,9 @@ def revise_description(query: ObjectQuery, description: ObjectDescription, pages
     new_query = _text(answer.get("query"))
     if answer.get("changed") is not True or not new_query:
         return Revision(changed=False, reason=_text(answer.get("reason")))
+    support = answer.get("supporting_page")
+    support = support if isinstance(support, int) and not isinstance(support, bool) else 0
     return Revision(changed=True, brand=_text(answer.get("brand")) or description.brand,
                     model_text=_text(answer.get("model_text")) or description.model_text,
-                    query=new_query, reason=_text(answer.get("reason")))
+                    query=new_query, reason=_text(answer.get("reason")),
+                    support_page=support if 1 <= support <= len(pages) else 0)
