@@ -57,6 +57,9 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B19 | Search chain: fix what the held-out run exposed (size-scaling sanity, second-reading guard, variant weights, data sanity check) & fall back to the learned estimator when search finds no mass | in progress | coding agent 4 | |
 | B20 | image2mass (obtained by the owner via its form; non-commercial research terms; 149,914 records): safe loader, what its weights & sizes really are, then train & test whether it fixes the estimator's failure on small everyday objects | in progress | coding agent 1 | |
 | B21 | EMMa (access obtained by the owner; 2.88M listings with mass & 182 material types): metadata only (6.8 GB), what it contains, material label coverage, overlap, & which images would be worth fetching | in progress | coding agent 5 | |
+| B22 | Stiffness & hardness in the material table (Young's modulus, Shore hardness), scored once against NeRF2Physics' 31 measured hardness values | in progress | coding agent 2 | |
+| B23 | Rotational inertia & a shape-based center of mass computed from the scan's real shape plus the predicted mass | in progress | coding agent 6 | |
+| B24 | Recognise what the object is sitting on (table or floor material) & pass it to the friction table | todo, after B19 | coding agent 4 | |
 | B16 | Friction table fix pass. Uncertainty now honest (truth inside 1 std 68%, 2 std 97% over 37 measured values, up from 23% & 65% on IDPP). Best guess beats the default only when the counter-surface is known (0.107 vs 0.159); with it unknown the table is no better than the default | done | coding agent 2 | [#25](https://github.com/calebwang26/robotics-env-calibration-layer/pull/25) |
 
 ## Part C: joining the two & showing the payoff
@@ -65,7 +68,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 |---|---|---|---|---|
 | C1 | Shared estimate format. Now version 2: optional note per value & a `similar_material` source; version 1 files still load | done | coding agents | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3), [#10](https://github.com/calebwang26/robotics-env-calibration-layer/pull/10) |
 | C2 | Scene builder: object estimates to a MuJoCo scene (boxes on a table), built from means, from draws of each estimate's uncertainty, or from injected values; overlap check, floor, center-of-mass default | done | coding agent 6 | [#19](https://github.com/calebwang26/robotics-env-calibration-layer/pull/19), [#20](https://github.com/calebwang26/robotics-env-calibration-layer/pull/20), [#24](https://github.com/calebwang26/robotics-env-calibration-layer/pull/24) |
-| C3 | Payoff experiment. First slice: plan pushes in a scene built from estimates of varying quality, execute in a scene with the true values, & measure how much estimate quality & honest uncertainty help (no policy training yet) | in progress | coding agent 6 | |
+| C3 | Payoff experiment, first slice (planning, no policy training; simulated "real"): mean error 1.3 cm with true parameters, 11.7 cm with the best estimate level, 22.2 cm at predictor level, 30.9 cm with defaults. Mass error hurts most; a centred-mass assumption alone costs about 10 cm | done (first slice) | coding agent 6 | [#28](https://github.com/calebwang26/robotics-env-calibration-layer/pull/28) |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
 
@@ -137,6 +140,9 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Dataset survey leftovers: ARMBench stow (72k real overhead photos with manifest weight & dims, CC BY 4.0, 40 GB, packaged items) is the fallback if real photos matter; AKB-48 (2,037 weighed objects) has a dead link & needs an email to its authors; four 2026 mass-estimation papers found by title only. About 555 MB of label files sit in `_sourcing/data/` outside the repo.
 
+- Estimate format (from C3): for very uncertain mass the stored lognormal mean is the wrong number to plan with (2.6x the median at a 3x error; using the median cut error by 18 cm), & Gaussian sampling goes negative; the format should carry the median or a distribution type & `mode="sample"` should draw mass on a log scale. C3 caveats: force-driven shove chosen to be sensitive (position-controlled pusher not run), synthetic estimate errors, planner settings chosen once.
+- Later ideas for wider coverage, not started: bounciness, joint limits & stiffness by interaction, container contents & fill level, rated load limits. True-size correction dropped (owner: scans & splats are already at real scale).
+
 ## Waiting on the owner
 
 - Reverse image search: on the held-out test, 0 of 6 unbranded objects were found & the right page was never among the candidates, so only a search that starts from the image can help. That means a paid service (Google Cloud Vision web detection, a few dollars per 1,000 images) & a Google Cloud account the owner sets up. Go ahead?
@@ -148,6 +154,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 | Date | Decision | Covers |
 |---|---|---|
+| 2026-12-19 | Widen what Part B covers: rotational inertia, stiffness & hardness, & the support surface make sense; true-size correction is not needed because "our scans and our splats will have exactly the true size" | B22, B23, B24 |
 | 2026-12-19 | Request forms are now OK: the owner fills them in himself for any gated dataset we want ("forms are now ok... I can just do that for you"). He has submitted the image2mass form. Agents still never fill in forms or sign up | B18, datasets |
 | 2026-12-19 | Find & train on more open datasets covering a wider range of size & weight, high quality & accurate ("go find and source more open source datasets that you can train on") | B17, B18 |
 | 2026-12-19 | Repo is public; private planning notes (`HANDOFF.md`, `CLAUDE.md`) stay out of it | first push of `main` & the Phase 1 scaffold PR |
