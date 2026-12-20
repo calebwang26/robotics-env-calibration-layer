@@ -1,18 +1,27 @@
 """Material lookup table (tracker item B6). See physest/materials/README.md.
 
-Turns a material name into density & sliding-friction estimates in the shared
+Turns a material name, & optionally the context (counter-surface, static or
+kinetic, dry or lubricated), into density & friction estimates in the shared
 estimate format, from data files saved in this folder. Standard library only.
 """
 
 from physest.materials.table import (
+    CONDITIONS,
     DENSITY_MIN_REL_STD,
     DENSITY_UNITS,
-    ESTIMATE_KINDS,
     FRICTION_MIN_REL_STD,
     FRICTION_UNITS,
-    PAIR_KINDS,
+    GRADE_STD_FACTOR,
+    GRADES,
+    PAIR_STATES,
     RANGE_Z,
+    SOURCE_TYPES,
+    STATES,
+    TIER_NAMES,
+    Evidence,
+    Family,
     FrictionPair,
+    FrictionResult,
     Material,
     MaterialTable,
     MaterialTableError,
@@ -22,14 +31,19 @@ from physest.materials.table import (
     default_table,
     density_estimate,
     friction_estimate,
+    friction_lookup,
     load_table,
     lookup,
     normalise,
+    summarise,
 )
 
 __all__ = [
-    "DENSITY_MIN_REL_STD", "DENSITY_UNITS", "ESTIMATE_KINDS", "FRICTION_MIN_REL_STD",
-    "FRICTION_UNITS", "PAIR_KINDS", "RANGE_Z", "FrictionPair", "Material", "MaterialTable", "MaterialTableError",
-    "Source", "default_density", "default_friction", "default_table",
-    "density_estimate", "friction_estimate", "load_table", "lookup", "normalise",
+    "CONDITIONS", "DENSITY_MIN_REL_STD", "DENSITY_UNITS", "FRICTION_MIN_REL_STD",
+    "FRICTION_UNITS", "GRADE_STD_FACTOR", "GRADES", "PAIR_STATES", "RANGE_Z",
+    "SOURCE_TYPES", "STATES", "TIER_NAMES", "Evidence", "Family", "FrictionPair",
+    "FrictionResult", "Material", "MaterialTable", "MaterialTableError", "Source",
+    "default_density", "default_friction", "default_table", "density_estimate",
+    "friction_estimate", "friction_lookup", "load_table", "lookup", "normalise",
+    "summarise",
 ]
