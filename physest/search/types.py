@@ -32,6 +32,9 @@ class ObjectDescription:
     brand: str | None = None
     model_text: str | None = None  # printed text or model number seen on the object
     materials: tuple[str, ...] = ()  # e.g. ("steel", "polypropylene"); best guess first
+    # The material of the outer surface the object rests on (feet, base,
+    # underside): what friction depends on. "" if the describer gave none.
+    contact_material: str = ""
     features: tuple[str, ...] = ()  # short distinguishing details
     search_queries: tuple[str, ...] = ()  # text queries worth trying, best first
     confidence: float = 0.0  # 0 to 1: how sure the model is of the identification
