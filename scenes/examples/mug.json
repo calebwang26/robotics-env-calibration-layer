@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "id": "example_mug",
+  "label": "ceramic coffee mug (made-up example values)",
+  "dimensions_m": [0.09, 0.09, 0.1],
+  "params": {
+    "mass": {"mean": 0.34, "std": 0.02, "units": "kg", "source": "exact_match", "reference": "https://example.com/products/mug", "note": "example: as if read off the exact product's listing, so it is tight"},
+    "friction": {"mean": 0.45, "std": 0.15, "units": "dimensionless", "source": "material_table", "reference": "https://example.com/friction-table", "note": "example: as if from a material table, so it is loose"},
+    "com_x": {"mean": 0.0, "std": 0.005, "units": "m", "source": "default", "reference": null, "note": null},
+    "com_y": {"mean": 0.0, "std": 0.005, "units": "m", "source": "default", "reference": null, "note": null}
+  }
+}

@@ -10,7 +10,8 @@ import time
 import numpy as np
 import torch
 
-from editor.model import Editor, gaussian_nll, normalize_delta
+from editor.model import Editor, gaussian_nll, save_editor
+from envs.setup import NARROW, PRESETS
 
 
 def pick_device():
@@ -21,42 +22,36 @@ def pick_device():
     return "cpu"
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/train.npz")
-    ap.add_argument("--out", default="checkpoints/editor.pt")
-    ap.add_argument("--epochs", type=int, default=30)
-    ap.add_argument("--batch", type=int, default=256)
-    ap.add_argument("--lr", type=float, default=3e-4)
-    a = ap.parse_args()
-
+def train(raw, setup=NARROW, epochs=30, batch=256, lr=3e-4, seed=0, verbose=True):
+    """Train an editor on a dict of arrays from datagen.generate. Returns it."""
     device = pick_device()
-    raw = np.load(a.data)
-    ds = {k: torch.as_tensor(raw[k], dtype=torch.float32, device=device) for k in raw.files}
+    ds = {k: torch.as_tensor(v, dtype=torch.float32, device=device) for k, v in raw.items()}
     n = len(ds["theta_nom"])
     n_val = max(n // 20, 1)  # hold out 5% to watch for overfitting
     n_train = n - n_val
-    assert n_train >= a.batch, "dataset is smaller than one batch"
-    print(f"device={device}  train={n_train}  val={n_val}")
+    assert n_train >= batch, "dataset is smaller than one batch"
+    if verbose:
+        print(f"device={device}  train={n_train}  val={n_val}")
 
-    torch.manual_seed(0)
-    model = Editor().to(device)
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.01)
-    total_steps = a.epochs * (n_train // a.batch)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=total_steps, pct_start=0.05)
+    torch.manual_seed(seed)
+    model = Editor(setup).to(device)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    total_steps = epochs * (n_train // batch)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=total_steps, pct_start=0.05)
+    target_all = model.normalize_delta(ds["theta_nom"], ds["theta_real"])
 
     def run(idx):
         mean, logvar = model(ds["obs_nom"][idx], ds["obs_real"][idx],
                              ds["actions"][idx], ds["theta_nom"][idx])
-        target = normalize_delta(ds["theta_nom"][idx], ds["theta_real"][idx])
+        target = target_all[idx]
         return gaussian_nll(mean, logvar, target), (mean - target).abs().mean(0)
 
     t0 = time.time()
-    for epoch in range(a.epochs):
+    for epoch in range(epochs):
         model.train()
         perm = torch.randperm(n_train, device=device)
-        for i in range(0, n_train - a.batch + 1, a.batch):
-            loss, _ = run(perm[i:i + a.batch])
+        for i in range(0, n_train - batch + 1, batch):
+            loss, _ = run(perm[i:i + batch])
             opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -64,13 +59,31 @@ def main():
             sched.step()
         model.eval()
         with torch.no_grad():
-            val_loss, val_mae = run(torch.arange(n_train, n, device=device))
+            parts = [run(i) for i in torch.arange(n_train, n, device=device).split(1000)]
+        val_loss = torch.stack([p[0] for p in parts]).mean()
+        val_mae = torch.stack([p[1] for p in parts]).mean(0)
         mae = " ".join(f"{100 * v:5.1f}" for v in val_mae.tolist())
-        print(f"epoch {epoch + 1:3d}  train_nll {loss.item():6.3f}  val_nll {val_loss.item():6.3f}"
-              f"  val_err %range [fric mass comx comy] {mae}  {time.time() - t0:5.0f}s", flush=True)
+        if verbose:
+            print(f"epoch {epoch + 1:3d}  train_nll {loss.item():6.3f}  val_nll {val_loss.item():6.3f}"
+                  f"  val_err %range [fric mass comx comy] {mae}  {time.time() - t0:5.0f}s", flush=True)
+    return model
 
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default="data/train.npz")
+    ap.add_argument("--out", default="checkpoints/editor.pt")
+    ap.add_argument("--epochs", type=int, default=30)
+    ap.add_argument("--batch", type=int, default=256)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+
+    raw = dict(np.load(a.data))
+    setup = PRESETS[str(raw.pop("setup"))]
+    model = train(raw, setup, a.epochs, a.batch, a.lr, a.seed)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
-    torch.save(model.state_dict(), a.out)
+    save_editor(model, a.out)
     print(f"saved {a.out}")
 
 

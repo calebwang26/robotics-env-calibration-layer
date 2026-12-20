@@ -78,6 +78,142 @@ These came from one-off scripts that are not in the repo.
 3. Choose more informative pushes (A8), mainly for friction.
 4. Train on more pairs. At this speed, 100k pairs should take roughly 75 s to generate on CPU, so A7 (GPU generation) isn't needed for this scene.
 
+## Wider mass range: 0.05 to 10 kg (2026-12-19)
+
+**With every change applied, one editor gets mass to within about 4 to 6% of the object's own weight across 0.05 to 10 kg,** & beats a 300-simulation CMA-ES search on mass & friction. The changes that matter, in order: log-scale mass, pushes scaled to the object's weight, & 100k training pairs. Self-correction also helps, but much less than data.
+
+The mass range was picked from Caleb's ABO data (B1): product weights have a 5th percentile of 0.03 kg, a median of 0.9 kg & a 75th percentile of 5.9 kg. About 5% are above 44 kg, which this still doesn't cover.
+
+### Setup
+
+| | |
+|---|---|
+| Code | branch `wide-mass-range`; the narrow setup's data & results are unchanged (checked bit for bit, & a retrain gives 13.9% again) |
+| Objects | masses spread evenly on a log scale from 0.05 to 10 kg; friction & center of mass as before |
+| Nominal mass | a rough guess, usually within a factor of 1.6 of the truth (std 0.5 in log mass), standing in for Part B's estimate |
+| Test | 3,000 new objects, identical for every method |
+| Metrics | mass: median error as % of the object's own mass. Friction & com: mean error as % of range. New push: box-path error (cm) when the predicted parameters are re-simulated under pushes the editor never saw, the same for every method |
+| Seeds | 3 training seeds per variant; ± is half the spread between them |
+| Hardware & versions | as for A5 |
+
+```
+uv run python -m eval.run_wide_mass      # one change at a time, ~45 min
+uv run python -m eval.run_data_vs_steps  # more data vs longer training, ~17 min
+uv run python -m eval.run_self_correct --ckpt checkpoints/narrow.pt
+```
+
+`checkpoints/narrow.pt` comes from the A5 commands; train it with `--out checkpoints/narrow.pt`. The default `eval.run_phase1` command expects `checkpoints/editor.pt`.
+
+### One change at a time
+
+Each row adds one change to the row above, & trains on 20k pairs for 30 epochs unless stated.
+
+| variant | mass 0.05-0.2 kg | mass 0.2-2 kg | mass 2-10 kg | friction (3 bands) | com (3 bands) | new push cm (3 bands) |
+|---|---|---|---|---|---|---|
+| current editor (0.2 to 2 kg, fixed pushes) | 70 ±5 | 15 ±1 | 58 ±0 | 17 / 16 / 37 | 15 / 15 / 24 | 3.7 / 3.7 / 16.8 |
+| + rough mass guess | 40 ±3 | 13 ±1 | 57 ±1 | 19 / 15 / 33 | 14 / 15 / 23 | 3.4 / 3.4 / 15.7 |
+| + range 0.05 to 10 kg | 40 ±2 | 22 ±1 | 24 ±0 | 18 / 18 / 24 | 18 / 19 / 24 | 3.8 / 4.6 / 6.7 |
+| + log-scale mass | 16 ±0 | 17 ±1 | 22 ±0 | 16 / 17 / 23 | 15 / 17 / 23 | 3.1 / 4.1 / 6.4 |
+| + pushes scaled to the guessed weight | 19 ±1 | 16 ±1 | 14 ±1 | 15 / 17 / 21 | 15 / 15 / 17 | 2.8 / 3.5 / 4.1 |
+| + 100k pairs (30 epochs) | **6 ±0** | **4 ±0** | **6 ±0** | 8 / 8 / 12 | 7 / 7 / 9 | 1.5 / 1.7 / 2.3 |
+| the rough guess alone | 30 | 33 | 29 | 33 / 34 / 34 | 33 / 34 / 33 | 6.3 / 9.5 / 9.9 |
+
+- **Widening the range alone trades accuracy:** heavy objects improve, but the original 0.2 to 2 kg band gets worse (13% to 22%).
+- **Log-scale mass** fixes light objects (40% to 16%).
+- **Scaled pushes** fix heavy ones. With the old 5 to 20 N pushes, 68% of pushes on a 2 to 10 kg box moved it less than 1 cm; scaled, 10% did.
+- **Uncertainty is honest from log-scale mass on.** The truth fell within 1 std 60 to 65% of the time in every band (ideal 68%); the current editor managed 31% on heavy objects, so it was wrong without knowing it.
+
+### More data, or just longer training?
+
+The 100k run also took 5 times as many training steps. Same steps, single seed:
+
+| | mass (3 bands) | friction | com | new push cm |
+|---|---|---|---|---|
+| 20k pairs, 150 epochs | 14 / 9 / 12 | 14 / 14 / 18 | 11 / 12 / 15 | 2.3 / 2.6 / 3.3 |
+| 100k pairs, 30 epochs | 6 / 4 / 6 | 8 / 8 / 12 | 7 / 7 / 9 | 1.5 / 1.8 / 2.3 |
+
+Longer training helps (compare 19 / 16 / 14 for mass at 30 epochs), but **most of the gain is from data**, more than A5's small gap between training & validation error suggested.
+
+### Against CMA-ES, on the same 60 objects per band
+
+| | mass (3 bands) | friction | com | new push cm |
+|---|---|---|---|---|
+| editor, 100k pairs | 6 / 3 / 7 | 8 / 7 / 11 | 7 / 6 / 10 | 1.6 / 1.7 / 2.3 |
+| CMA-ES, ~300 simulations | 11 / 6 / 12 | 10 / 12 / 21 | 6 / 5 / 11 | 1.4 / 1.3 / 2.5 |
+
+The editor is now more accurate on mass & friction; CMA-ES is still slightly better on center of mass & on re-simulated paths for light & medium objects. CMA-ES searches the whole wide range from scratch with the same ~300-simulation budget as in A5.
+
+### Self-correction (on the narrow A5 editor)
+
+Predict, re-simulate with the prediction, give the editor the new comparison, repeat. "Keep best" keeps the round whose simulation best matches the recording, which needs no ground truth. 200 test objects, one trained editor:
+
+| method | simulations | mean parameter error % | new push cm |
+|---|---|---|---|
+| editor, one shot | 1 | 14.1 | 3.92 |
+| editor, 3 rounds, keep best | 4 | 11.5 | 3.14 |
+| editor, 10 rounds, keep best | 11 | 11.1 | 3.08 |
+| CMA-ES from the middle of the range | 104 | 10.9 | 2.63 |
+| CMA-ES from the editor's answer | 104 | 8.0 | 1.89 |
+| CMA-ES from the middle of the range | 304 | 6.3 | 1.45 |
+| CMA-ES from the editor's answer | 304 | 5.9 | 1.25 |
+
+It levels off after about 3 rounds, probably because the editor rarely saw close pairs in training. Starting a search from the editor's answer helps most when simulations are limited.
+
+### Limits
+
+- Still sim to sim, noise-free, one box shape & size, inertia of a uniform box.
+- The rough guess has the same quality for every object; Part B's real error will vary by object.
+- 2 of 100,000 training pairs went unstable in simulation & were kept. CMA-ES occasionally tries combinations that blow up (a 0.05 kg box under pushes sized for a heavy guess); they score badly & aren't chosen.
+- Friction is still 0.2 to 1.0; Part B's material table has values below that (ABS plastic 0.14).
+
+### What this suggests next
+
+1. Make the wide setup the default once this is reviewed, & train on more than 100k pairs: the curve hasn't flattened.
+2. Widen friction to cover the material table (about 0.05 to 1.2).
+3. Retrain with close pairs mixed in, so self-correction can keep improving past round 3.
+4. Add observation noise. Testing on real pushes (A12) is blocked: both public datasets are gone, so it would need our own recordings.
+
+## Wider friction range: 0.1 to 1.2 (2026-12-19)
+
+**Widening friction works: with log-scale friction & a rough friction guess, friction error is 7 to 9% for slippery & ordinary objects, & mass stays at 4 to 5%.** Objects with friction above 1.0 remain the weak spot, at about 15%.
+
+The range comes from Part B's material table (B6): its dry sliding (kinetic) values run from 0.12 to 1.0, & most starting (static) values stay below 1.1. MuJoCo uses one friction value, so 0.1 to 1.2 covers almost all of it. It leaves out metal on metal & rubber (up to 1.6 & beyond).
+
+### Setup
+
+As for the wide mass range, plus: test friction spread evenly on a log scale from 0.1 to 1.2. Every editor trains on 100k pairs for 30 epochs, **one seed each** (three 100k seeds differed by under 1 point before). The rough friction guess has the same quality as the mass guess (usually within a factor of 1.6), standing in for Part B's material-table estimate. Scores are by friction band: 823 slippery (0.1 to 0.2), 1,959 middle (0.2 to 1.0) & 218 grippy (1.0 to 1.2) objects. Friction & mass errors are medians as % of the object's own value.
+
+```
+uv run python -m eval.run_wide_friction   # ~35 min
+```
+
+### Results
+
+| variant | friction (slippery / middle / grippy) | mass | com % of range | new push cm |
+|---|---|---|---|---|
+| wide mass only (friction 0.2 to 1.0) | 23 / 11 / 19 | 6 / 5 / 13 | 8 / 7 / 8 | 5.0 / 2.2 / 1.4 |
+| + friction 0.1 to 1.2 | 9 / 10 / 14 | 5 / 6 / 11 | 7 / 8 / 9 | 3.7 / 2.1 / 1.3 |
+| + log-scale friction | 8 / 9 / 16 | 4 / 6 / 10 | 7 / 8 / 9 | 3.6 / 1.9 / 1.4 |
+| **+ rough friction guess** (`--setup wide_friction`) | **7 / 9 / 15** | 4 / 5 / 11 | 6 / 7 / 9 | 3.0 / 1.9 / 1.4 |
+| the rough guesses alone | 26 / 32 / 11 | 32 / 31 / 34 | 33 / 34 / 35 | 15.0 / 9.4 / 5.2 |
+| CMA-ES, ~300 simulations, 30 objects per band | 4 / 6 / 19 | 3 / 7 / 20 | 5 / 6 / 10 | 2.1 / 1.6 / 1.7 |
+
+- **The old editor failed outside its range without knowing it.** For grippy objects the true friction fell within 1 std 20% of the time (ideal 68%). Every widened editor gets 55 to 68% for friction in every band, though mass is still overconfident for grippy objects (50 to 53%).
+- **Slippery objects are not the hard case.** Their friction error is the lowest. Their box paths are less accurate (3 to 4 cm) because they slide further, & 35% of their pushes are still sliding when the recording ends.
+- **Grippy objects are the hard case**, for friction & mass alike. The box slides less, & tips more often: 7% of grippy objects tilted more than 20 degrees, against 4% in the middle band; the observations don't include tilt.
+- **Log scale is a trade-off:** better for slippery & middle objects, about 2 points worse for grippy ones. With one seed, 1-point differences may be noise.
+- **The rough guess alone beats every editor on grippy friction (11%).** Partly an artifact: guesses above the 1.2 ceiling are capped there, close to these objects' true values. But the editor also moves away from a good guess for these objects, which needs a closer look.
+
+### Limits
+
+All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES on only 30 objects per band; static & kinetic friction are not distinguished.
+
+### What this suggests next
+
+1. Look at grippy objects: record tilt, or weaken pushes when friction is high, so the box slides rather than tips.
+2. Lengthen the recording for slippery objects, so the box comes to rest.
+3. Mixing in close pairs, more data & observation noise, as suggested for the wide mass range, still apply.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
@@ -221,6 +357,383 @@ Choices behind the defaults:
 - Deduplicate product families before splitting (group by photo similarity or shared name), so validation & early stopping see genuinely new products. This should also repair most of the overconfidence.
 - Re-check calibration on that split, & widen sigma after the fact if it is still too narrow.
 - Test on objects outside ABO before trusting the numbers for real scenes.
+
+### B15: estimator second version, part 1: family split, calibration, saved head (2026-12-19)
+
+B7 found that copies of benchmark objects sit in the training data & that the model's uncertainty was too narrow for objects it had not seen the like of. This part fixes the split, checks the uncertainty again, & makes the model usable on one object at a time. The B7 tables above are kept as they were; nothing in them was re-run.
+
+#### What changed
+
+1. **Product families.** Before splitting, products are grouped into families (`physest/estimator/families.py`). Two products are in the same family if any of these holds, & links are followed transitively (A~B & B~C puts all three together):
+   - they use the same main photo (same ABO image id);
+   - their photo embeddings have cosine similarity of 0.95 or more;
+   - their titles start with the same 6 words after lower-casing & dropping punctuation (ABO titles lead with brand & product line & end with colour or size).
+
+   ABO has no field naming a product's variants or parent listing (checked), so the grouping has to be inferred. Placeholder photos are excluded from the two photo rules: 780 listings show a brand logo or an "Image Coming Soon" card instead of the product (one logo is the main photo of 569 products of 65 product types), & linking on those would weld unrelated products together. A photo counts as a placeholder when 10 or more products of 4 or more product types share it, or when it is 0.95-similar to one that does (20 distinct images in all).
+
+   Result: **31,980 products fall into 12,260 families**; 7,817 are single products, the largest has 1,751 members, & 5,994 products sit in families of 50 or more. The largest families are loose mixtures (the 1,751 are sofas & chairs chained together by similar photos). That errs in the safe direction: merging too much can only make held-out data less like training data.
+2. **Train / validation split by family** (10% of families to validation, by a hash of the family id): 28,872 training & 2,608 validation products, with no family on both sides. Early stopping & calibration now see products the model has no copy of.
+3. **Three training sets, side by side**, each scored on the same ABO-500 objects:
+   - *standard*: all 28,872 (comparable to B7 & to published numbers, but copies of benchmark objects are in training);
+   - *families removed*: minus every family that contains any of the 500 benchmark objects (25,226 left);
+   - *look-alikes 0.9*: minus every product whose photo is 0.9-similar to a benchmark object's, the stricter B7 test (25,746 left).
+
+   The same removal is applied to validation.
+4. **Calibration** (`physest/estimator/calibration.py`): one number that multiplies every sigma, fitted on the family-held-out validation set so that errors divided by sigma have spread 1. The best guess is not changed.
+
+Reproduce (about 6 minutes on the M1 Pro, CPU, after B7's `embed` step):
+
+```
+uv run python -m physest.estimator.run_v2 --save checkpoints/physest_estimator
+```
+
+#### Table 3: ABO-500 test split (100 objects), family-split training
+
+Mean of 3 seeds. "As trained" & "calibrated" are the share of true masses inside the model's 68% / 95% bands before & after the sigma scale.
+
+| method | training data | ADE (kg) | ALDE | APE | MnRE | as trained | sigma scale | calibrated |
+|---|---|---|---|---|---|---|---|---|
+| per-type median density | standard | 193.00 | 1.065 | 12.57 | 0.528 | 66% / 91% | 1.32 | 80% / 93% |
+|  | families removed | 220.13 | 1.178 | 14.18 | 0.480 | 66% / 85% | 1.33 | 77% / 91% |
+|  | look-alikes 0.9 | 213.84 | 1.166 | 13.78 | 0.482 | 64% / 86% | 1.31 | 77% / 93% |
+| MLP: dims + type | standard | 9.53 | 0.557 | 0.80 | 0.636 | 68% / 95% | 1.19 | 78% / 96% |
+|  | families removed | 8.23 | 0.644 | 0.68 | 0.601 | 67% / 93% | 1.12 | 74% / 95% |
+|  | look-alikes 0.9 | 10.05 | 0.655 | 0.81 | 0.601 | 64% / 92% | 1.16 | 70% / 96% |
+| MLP: image only, no sizes | standard | 4.86 | 0.482 | 0.53 | 0.672 | 73% / 91% | 1.08 | 76% / 93% |
+|  | families removed | 5.32 | 0.548 | 0.58 | 0.634 | 61% / 90% | 1.10 | 66% / 92% |
+|  | look-alikes 0.9 | 5.90 | 0.639 | 0.63 | 0.602 | 59% / 83% | 1.12 | 62% / 86% |
+| MLP: image + dims | standard | 4.27 | 0.374 | 0.41 | 0.716 | 74% / 99% | 1.16 | 81% / 99% |
+|  | families removed | 5.03 | 0.462 | 0.46 | 0.664 | 56% / 89% | 1.19 | 65% / 96% |
+|  | look-alikes 0.9 | 5.81 | 0.485 | 0.50 | 0.655 | 60% / 90% | 1.14 | 65% / 93% |
+| **MLP: image + dims + type** | standard | 4.73 | 0.357 | 0.41 | 0.729 | 78% / 98% | 1.17 | 83% / 99% |
+|  | families removed | 4.66 | 0.437 | 0.46 | 0.678 | 67% / 93% | 1.16 | 74% / 96% |
+|  | look-alikes 0.9 | 5.41 | 0.443 | 0.45 | 0.676 | 65% / 91% | 1.14 | 73% / 95% |
+
+For reference, from B7's tables: NeRF2Physics reports ALDE 0.771 & MnRE 0.552 on this split; the B7 full model scored ALDE 0.297 (standard) & 0.428 (look-alikes 0.9, coverage 52% / 79%).
+
+#### Table 4: all 500 ABO-500 objects
+
+| method | training data | ADE (kg) | ALDE | APE | MnRE | as trained | sigma scale | calibrated |
+|---|---|---|---|---|---|---|---|---|
+| per-type median density | standard | 105.61 | 1.133 | 8.66 | 0.521 | 65% / 91% | 1.32 | 79% / 94% |
+|  | families removed | 119.09 | 1.221 | 9.73 | 0.486 | 63% / 87% | 1.33 | 75% / 93% |
+|  | look-alikes 0.9 | 116.20 | 1.218 | 9.47 | 0.486 | 62% / 87% | 1.31 | 73% / 94% |
+| MLP: dims + type | standard | 9.07 | 0.683 | 0.86 | 0.622 | 68% / 94% | 1.19 | 76% / 96% |
+|  | families removed | 9.29 | 0.777 | 0.76 | 0.582 | 64% / 90% | 1.12 | 70% / 93% |
+|  | look-alikes 0.9 | 10.05 | 0.778 | 0.86 | 0.580 | 62% / 90% | 1.16 | 69% / 93% |
+| MLP: image only, no sizes | standard | 4.98 | 0.427 | 0.43 | 0.696 | 78% / 96% | 1.08 | 80% / 97% |
+|  | families removed | 5.92 | 0.492 | 0.52 | 0.662 | 67% / 92% | 1.10 | 70% / 95% |
+|  | look-alikes 0.9 | 6.73 | 0.574 | 0.54 | 0.628 | 63% / 89% | 1.12 | 69% / 92% |
+| MLP: image + dims | standard | 4.29 | 0.434 | 0.46 | 0.734 | 77% / 96% | 1.16 | 82% / 97% |
+|  | families removed | 5.15 | 0.507 | 0.51 | 0.688 | 65% / 90% | 1.19 | 72% / 93% |
+|  | look-alikes 0.9 | 5.83 | 0.533 | 0.54 | 0.677 | 67% / 91% | 1.14 | 72% / 93% |
+| **MLP: image + dims + type** | standard | 4.52 | 0.431 | 0.45 | 0.738 | 79% / 96% | 1.17 | 84% / 98% |
+|  | families removed | 5.16 | 0.498 | 0.50 | 0.694 | 69% / 92% | 1.16 | 74% / 94% |
+|  | look-alikes 0.9 | 5.43 | 0.509 | 0.51 | 0.689 | 68% / 92% | 1.14 | 74% / 94% |
+
+For reference: PUGS reports ALDE 0.661 & MnRE 0.576 on all 500 (see B7 for the caveat that their numbers come from a different pipeline with different inputs).
+
+#### Family-held-out validation (our own data, products with no relative in training)
+
+| method (standard training data) | objects | ALDE | MnRE | as trained | sigma scale | calibrated |
+|---|---|---|---|---|---|---|
+| per-type median density | 2,608 | 0.861 | 0.548 | 72% / 93% | 1.32 | 82% / 96% |
+| MLP: dims + type | 2,608 | 0.646 | 0.613 | 67% / 91% | 1.19 | 75% / 95% |
+| MLP: image only, no sizes | 2,608 | 0.600 | 0.626 | 69% / 93% | 1.08 | 73% / 95% |
+| MLP: image + dims | 2,608 | 0.537 | 0.656 | 69% / 92% | 1.16 | 75% / 95% |
+| MLP: image + dims + type | 2,608 | 0.553 | 0.649 | 69% / 92% | 1.17 | 76% / 94% |
+
+#### What the numbers say
+
+- **The honest accuracy on a product the model has no copy of is ALDE of about 0.44 to 0.55**, not B7's 0.30. The two removal protocols agree with each other (0.437 & 0.443 on the test split; 0.498 & 0.509 on all 500), & our own family-held-out validation says 0.55. B7's validation score of about 0.31 was inflated by variants on both sides of the split.
+- **The model still beats the published baselines with every copy removed** (ALDE 0.44 against 0.771 on the test split, 0.50 against 0.661 on all 500), with the same caveat as B7: we are given measured dimensions, they are not.
+- **The "standard" number got worse, 0.297 to 0.357, & that is expected.** The training data is nearly the same; what changed is that early stopping now watches unfamiliar products, so training stops before the model has finished memorising variants. Part of B7's 0.297 was memory.
+- **Under the look-alike test the model is no better than B7** (0.443 against 0.428; seed-to-seed spread is about 0.03). The family split makes the evaluation honest; it does not make the model more accurate on new objects.
+- **Sizes still matter most, type still adds little.** Image + dims beats image only at every protocol; adding type changes ALDE by 0.02 to 0.04, about the seed noise.
+
+#### Is the uncertainty honest now?
+
+Mostly, & much more than in B7.
+
+- **As trained, on family-held-out validation**, the 68% band holds (66% to 69% for the image models) & the 95% band is slightly narrow (91% to 93%).
+- **On the benchmark with look-alikes removed**, the full model as trained covers 65% / 91% on the test split & 68% / 92% on all 500. B7 had 52% / 79% on the same test. So the family split alone repaired most of the overconfidence, as B7 guessed it would.
+- **After the single sigma scale** (about 1.15, so sigmas grow by 15%): 73% / 95% on the look-alike-removed test split, 74% / 94% on all 500, 76% / 94% on validation. The 95% band is now right; the 68% band is now a little too wide.
+- **Why one number can't fix both bands:** the errors have heavier tails than a bell curve. Most errors are smaller than sigma suggests & a few are much larger. The scale that gives unit spread is pulled up by the few large ones (1.14 to 1.19); the scale that puts exactly 68% in the band would be 0.93 to 1.09. We use the first, because for Part A a band that is slightly too wide is the safer mistake.
+- **Still not honest: image + dims & image only without type**, on the 100-object test split with look-alikes removed (60% / 90% & 59% / 83% as trained; 65% / 93% & 62% / 86% calibrated). On all 500 the same models are fine (72% / 93% & 69% / 92% calibrated), so some of this is the small test split, but the photo-only model's bands should be read as somewhat too narrow for unfamiliar objects.
+- **Widening sigma with distance from the training data: checked, not added.** Splitting validation into quarters by distance to the nearest training photo, the error does rise in the farthest quarter (mean absolute log error 0.49, 0.48, 0.50, 0.62) but the model's own sigma already rises with it (0.68, 0.61, 0.63, 0.73), so the spread of error / sigma is nearly flat (1.08, 1.09, 1.07, 1.13). There is nothing substantial left for a distance term to correct.
+
+This replaces B7's advice ("treat the mass std as too small by a factor of about 1.5"): the saved heads below already include their fitted scale.
+
+#### Saved heads & predicting one object
+
+`run_v2 --save` writes two heads into `checkpoints/physest_estimator/` (git-ignored, about 1 MB each: a torch state dict plus a JSON file with settings, normalisation numbers & the sigma scale). Both are trained on the standard set, seed 0:
+
+| file | inputs | used when | validation ALDE | sigma scale (this seed) |
+|---|---|---|---|---|
+| `image_dims` | photo + measured size | size is known | 0.54 | 1.09 |
+| `image_only` | photo | size is not known | 0.60 | 1.00 |
+
+The shipped head leaves product type out: it adds about the seed noise, & a caller outside ABO has no ABO product type to give.
+
+```python
+from physest.estimator.predict import predict
+est = predict(image_path, dimensions_m, product_type=None)   # -> ObjectEstimate
+```
+
+- `dimensions_m` is (length, width, height) in meters, or `None`. With sizes the estimate has mass, friction, com_x & com_y; without, mass & friction only (the center-of-mass default is a fraction of the size, & there is no size).
+- `product_type` is accepted & currently ignored.
+- Keyword extras: `item_id`, `label`, `material` (used for the friction lookup), `embedding` (skip the encoder), `checkpoint_dir`.
+- First call loads the image encoder (about 5 s here); later calls reuse it.
+
+From the command line:
+
+```
+uv run python -m physest.estimator.predict --image chair.jpg --dims 0.5 0.5 0.9 --material Wood
+```
+
+Example, the same chest of drawers as in B7 (true weight 40.0 kg, a test object; note the standard training set contains its look-alikes): with sizes, mass 39.1 ± 11.1 kg (median 37.6); photo only, 38.5 ± 16.3 kg (median 35.4).
+
+#### Caveats added by this part
+
+- **The family rule is a heuristic.** It over-merges (safe) & can still miss a variant whose title & photo both differ. The look-alike test is kept alongside it for that reason.
+- **The saved heads are trained on the standard set**, so they have seen copies of benchmark objects. That is right for use (more data) but means they must not be re-scored on ABO-500 as if they were clean; use the tables above.
+- **One seed is saved**, & its sigma scale differs from the 3-seed mean in the tables (1.09 & 1.00 against 1.16 & 1.08).
+- **780 training listings have a logo or "coming soon" card instead of a photo.** They are still in the training data; the image model can learn nothing from them. Dropping them is a possible small improvement, not tried.
+- Everything here is still ABO catalog photos with seller-entered weights. The first test on other data is the next part.
+
+### B15, part 2: first test outside ABO, & material from the photo (2026-12-19)
+
+#### First test outside ABO
+
+**The saved heads do not carry over to measured objects photographed outside a catalog. Photo only is worse than guessing one fixed mass for everything; photo + size is about level with that guess.** Read every ABO number above with this in mind.
+
+Two datasets with masses measured by their authors (see `docs/answer_keys.md`); neither states a licence, so they are used for scoring only & nothing from them is committed:
+
+- **Physics 101**: 101 small objects (blocks, rings, toys of foam, wood, metal & so on), measured mass & volume, one small photo each on a plain table. Median mass 22 g.
+- **VisPhysQuant**: 221 household objects weighed on a scale, filmed with a phone on desks & shelves. One frame per object was used. No size labels. Median mass 80 g.
+
+Neither gives a bounding box. So both are scored with the photo-only head, & Physics 101 also with the photo + size head, feeding it a cube of the object's measured volume as its "box". That stand-in is kind to the model: a real bounding box is larger than the object.
+
+The "constant guess" row answers the dataset's own median mass for every object. It needs the answers, so it is a yardstick, not a method: a model that can't beat it has learned nothing useful about that dataset. "Mean log error" is the average of ln(predicted / true): +0.69 means twice too heavy on average. "Correlation" is between predicted & true ln(mass): 1 means objects are put in the right order.
+
+**Physics 101 (101 objects)**
+
+| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band | mean log error | correlation |
+|---|---|---|---|---|---|---|---|---|
+| constant guess (needs the answers) | 0.029 | 1.128 | 5.74 | 0.444 | 69% | 96% | +0.25 | 0.00 |
+| photo only | 0.236 | 2.519 | 96.51 | 0.175 | 14% | 42% | +2.45 | -0.04 |
+| photo + size (cube of the measured volume) | 0.074 | 1.232 | 11.24 | 0.428 | 55% | 85% | +0.95 | 0.48 |
+
+**VisPhysQuant (221 objects)**
+
+| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band | mean log error | correlation |
+|---|---|---|---|---|---|---|---|---|
+| constant guess (needs the answers) | 0.162 | 1.205 | 3.49 | 0.409 | 67% | 94% | +0.18 | 0.00 |
+| photo only | 0.571 | 1.835 | 41.68 | 0.335 | 52% | 77% | +1.67 | 0.14 |
+
+How much worse than ABO, plainly:
+
+- **Photo + size:** ALDE 1.23 on Physics 101 against 0.46 to 0.49 on unfamiliar ABO products (Table 3, families or look-alikes removed). A typical error of a factor of 3.4 instead of 1.6. It guesses 2.6 times too heavy on average. It does keep some sense of order (correlation 0.48), which comes mostly from being told the volume.
+- **Photo only:** ALDE 2.52 & 1.84 against 0.55 to 0.64 on unfamiliar ABO products. It guesses 12 times too heavy on Physics 101 & 5 times too heavy on VisPhysQuant, & its ordering of objects is close to random (correlation -0.04 & 0.14).
+- **The uncertainty is not honest here either:** 14% / 42% & 52% / 77% inside the 68% / 95% bands for photo only, 55% / 85% for photo + size. The calibration from part 1 holds for unfamiliar ABO products, not for a different kind of photo & object.
+
+Likely reasons, none of them tested:
+
+- **Mass range.** These objects mostly weigh a few grams to a few hundred grams. ABO is furniture, home goods & groceries; the photo-only head has learned "things in photos weigh kilograms".
+- **The photos.** ABO photos are tight product shots on white. Here the object is a small part of a wider scene (a pen on a cabinet with a printer behind it), & nothing was cropped.
+- **Materials & shapes.** Solid blocks of wood, metal & foam are not what ABO sells. Packaged products have a lot of air in their bounding boxes.
+
+What this means for use: on a real scene, the learned estimator's mass should not be trusted without a measured size, & even with one it should be treated as a factor-of-3 guess until it is trained or tuned on something closer to real scenes. Cropping to the object, & checking whether a single shift fitted on a few measured objects removes most of the bias, are the cheap next things to try.
+
+How the images were obtained (the brief's 2 GB allowance): both archives accept HTTP range requests. Physics 101's 101 photos are ordinary members of its 4.8 GB zip (7.7 MB transferred). VisPhysQuant's 14 GB zip holds one phone recording per object, each itself a zip of about 800 frames; fetching the first 3 MB of each recording & unpacking from that beginning gives a frame for all 221 objects (663 MB transferred). Total about 0.67 GB.
+
+Reproduce (after `run_v2 --save`):
+
+```
+uv run python -m physest.estimator.external
+```
+
+#### Material from the photo
+
+Friction comes from the material table, which needs a material name; only about a third of ABO listings give one & a scanned object gives none. `physest/estimator/material.py` tests whether a small head on the photo embedding can name the material.
+
+- **Labels:** ABO's material text mapped with the material table's own `lookup`. Of 31,480 non-benchmark products, 4,150 (13%) have text that resolves to exactly one table material; 3,990 of those fall in the 24 materials with 30 or more examples. The most common texts that don't map are "metal", "polyester" & "plastic".
+- **Test:** 5-fold cross-validation with whole families kept in one fold, so every product is predicted by a model that saw neither it nor its variants.
+
+| | top-1 | top-3 |
+|---|---|---|
+| photo head | 63.5% | 86.8% |
+| always the most common material(s) | 25.1% | 49.3% |
+
+Averaged over materials with each counted equally, top-1 is 56.9%. Recall is uneven: cast iron 91%, stainless steel 83%, paper 81%, glass 78%, wood 73%; but polypropylene 7%, linen 9%, artificial leather 25%, brass 38%. The misses are what one would expect from a photo: one plastic for another, leather for artificial leather, pine for wood.
+
+Effect on friction: the mean gap between the table's friction for the guessed material & for the true material is 0.043; always guessing wood gives 0.076, & so does using the table's wide default for everything.
+
+**Good enough to feed `friction_estimate`? Not clearly, so it is not wired in.**
+
+- A first guess that is wrong 36% of the time would hand Part A a narrow, sourced-looking friction value for the wrong material more than a third of the time.
+- The labels cover 13% of listings, the ones with tidy single-material text. How it does on the other 87% is unknown.
+- B9 part 1 (below) found that the material table itself does not beat the wide default on measured friction. Until that changes, choosing the table row better cannot help much.
+- All of it is catalog photos; see the outside-ABO result above for how that travelled.
+
+If it is used later, the top-3 result suggests the right form: not one material, but a friction estimate that mixes the top few materials by their predicted probability, which would also widen the std when the head is unsure.
+
+Reproduce (about 1 minute):
+
+```
+uv run python -m physest.estimator.material
+```
+
+### B17, part 1: why the estimator fails on small everyday objects (diagnosis, 2026-12-19)
+
+B15 found that the heads trained on ABO do badly on measured objects outside ABO. Before fixing anything, each suspected cause was tested on its own (`physest/estimator/diagnose.py`). Nothing in the estimator was changed in this part. The saved heads are the B15 ones.
+
+Reproduce (about 1 minute, after `run_v2 --save` & `external`):
+
+```
+uv run python -m physest.estimator.diagnose
+```
+
+In all tables: ALDE is the mean absolute error in ln(mass) (0.69 = a factor of 2). "Mean log error" is the average of ln(predicted / true): +2.3 means ten times too heavy. "Correlation" is between predicted & true ln(mass): 0 means the model can't even put the objects in order. The yardstick to beat is "always answer the dataset's own median": ALDE 1.13 on Physics 101 & 1.21 on VisPhysQuant.
+
+#### The short version
+
+| suspected cause | verdict | evidence |
+|---|---|---|
+| a. Too few light products in ABO | **No** for Physics 101, **partly** for VisPhysQuant | ABO has 3,634 training products under 100 g & the head is only mildly off on them. A head trained on light products alone still fails on Physics 101 (ALDE 2.26) but improves VisPhysQuant from 1.84 to 1.17 |
+| b. Uncropped scenes | **Partly** for VisPhysQuant, **no** for Physics 101 | A centre crop takes VisPhysQuant from 1.84 to 1.41 & the correlation from 0.14 to 0.38. Cropping makes Physics 101 slightly worse |
+| c. The cube stand-in for size | **No**; the size input is not the problem, the density is | Photo -> density x measured volume scores the same as the current path (1.14 to 1.22 against 1.23). Neither beats "one fixed density for everything" (1.12). The head predicts roughly the same density for foam as for steel |
+| d. No in-domain data | A little data helps **only for look-alikes** | Inside Physics 101, random folds give ALDE 0.44, but leaving a whole category out gives 1.25, no better than the yardstick. Across datasets almost nothing carries over |
+| e. A simpler prior would do better | **No** | The 10 nearest ABO products do worse than the head everywhere |
+
+The underlying reasons, as far as these tests show:
+
+1. **A photo alone does not say how big the object is.** In ABO the kind of product gives the size away (a sofa, a phone case). A 2 cm wooden block & an 8 cm one look the same. On Physics 101 the photo-only head's guesses have no relation to the truth at all (correlation -0.04), with or without cropping.
+2. **Given the size, what is left is density, & ABO teaches the wrong kind.** ABO's "density" is weight over bounding-box volume of packaged products (median 142 kg/m^3). The measured objects are solid pieces of material (median 651 kg/m^3, from 6 for foam to 7,800 for steel). The head has never had to tell materials apart by density.
+3. **These photos are far from anything in the training data, & the model does not know it.** 90% to 99% of the uncropped outside photos are less similar to their nearest ABO training photo than the least similar 5% of ABO validation photos. Yet the stated uncertainty stays narrow (14% / 42% coverage on Physics 101 photo only).
+
+#### a. Scale mismatch
+
+ABO is not short of light products: of 28,872 training products, 3,634 (12.6%) are under 100 g & 10,875 (37.7%) under 500 g; the median is 0.91 kg. The measured sets are much lighter: 90% of Physics 101 & 54% of VisPhysQuant are under 100 g.
+
+Photo-only head, by true mass:
+
+| true mass | ABO validation: objects | ALDE | mean log error | Physics 101: objects | ALDE | mean log error | VisPhysQuant: objects | ALDE | mean log error |
+|---|---|---|---|---|---|---|---|---|---|
+| under 100 g | 398 | 0.98 | +0.87 | 91 | 2.67 | +2.65 | 120 | 2.65 | +2.61 |
+| 100 g to 1 kg | 1,020 | 0.54 | +0.09 | 10 | 1.17 | +0.61 | 96 | 0.85 | +0.64 |
+| 1 to 10 kg | 781 | 0.60 | -0.26 | 0 | | | 5 | 1.10 | -1.06 |
+| over 10 kg | 409 | 0.46 | -0.34 | 0 | | | 0 | | |
+
+(The photo + size head on ABO validation: +0.63, +0.04, -0.10, -0.21 across the same bins, ALDE 0.76 under 100 g.)
+
+- **On ABO the head does pull light objects up & heavy ones down** (slope of predicted against true ln mass 0.82; 1 would be no pull). Some of that is unavoidable: grouping by the true answer makes any imperfect model look squeezed toward the middle. Grouped by what the model predicted instead, the errors are +0.27 for predictions under 100 g & within 0.04 elsewhere, so the real pull is small & only at the light end.
+- **That pull is far too small to explain the outside failure.** A light ABO product is guessed 2.4 times too heavy (+0.87); a light Physics 101 or VisPhysQuant object 14 times too heavy (+2.6).
+- **Direct test: a photo-only head trained only on the 15,143 ABO products under 1 kg.**
+
+| | saved head (all products) ALDE | mean log error | correlation | light-products-only head ALDE | mean log error | correlation |
+|---|---|---|---|---|---|---|
+| Physics 101 | 2.52 | +2.45 | -0.04 | 2.26 | +2.21 | -0.02 |
+| VisPhysQuant | 1.84 | +1.67 | 0.14 | 1.17 | +0.70 | 0.37 |
+
+  Physics 101 barely moves: the heavy products are not what is wrong there. VisPhysQuant improves a lot, to about the yardstick (1.21). Note what that head is being given: the knowledge that everything is under 1 kg. In the real pipeline the measured size plays that role.
+
+#### b. Framing
+
+Neither dataset gives a bounding box, so the crops are simple: the middle 60% or 40% of the frame (the object is near the centre in both sets), & for Physics 101's plain tabletop an "object" crop (box around the pixels that differ from the background colour, padded to a square). See `physest/estimator/crops.py`.
+
+| dataset, head | full frame | centre 60% | centre 40% | object crop |
+|---|---|---|---|---|
+| VisPhysQuant, photo only: ALDE (correlation) | 1.84 (0.14) | **1.41 (0.38)** | 1.51 (0.40) | n/a |
+| Physics 101, photo only | 2.52 (-0.04) | 2.73 (0.00) | 3.04 (0.06) | 2.67 (-0.10) |
+| Physics 101, photo + size (cube) | 1.23 (0.48) | 1.43 (0.50) | 1.50 (0.52) | 1.41 (0.44) |
+| median similarity to the nearest ABO training photo: VisPhysQuant | 0.69 | 0.72 | 0.74 | |
+| the same, Physics 101 | 0.66 | 0.70 | 0.71 | 0.70 |
+
+- **VisPhysQuant (cluttered desks & shelves): cropping helps**, 1.84 to 1.41, still worse than the yardstick. With the clutter gone the head recognises more of the objects.
+- **Physics 101 (plain tabletop): cropping makes it slightly worse.** There was no clutter to remove, & a tight crop makes every object fill the frame, which looks like a larger thing.
+- For scale: ABO validation photos have a median similarity of 0.90 to their nearest training photo, & only 5% are below 0.78. Cropping moves the outside photos a little closer (0.66 to 0.70) but 76% to 96% are still beyond that 5% mark.
+
+#### c. Size input (Physics 101, which has a measured volume)
+
+The objects are tiny by ABO's standards: the cube with the same volume has a median side of 3.1 cm (0.8 to 13.6 cm); only 1.5% of ABO training products are that small. So the photo + size head is being asked about sizes it has almost never seen.
+
+| method | ALDE | mean log error | correlation | in 68% / 95% band |
+|---|---|---|---|---|
+| photo + size head, cube as the box (full frame) | 1.23 | +0.95 | 0.48 | 55% / 85% |
+| photo -> density head, x measured volume (full frame) | 1.22 | -0.33 | 0.58 | 55% / 80% |
+| photo -> density head, x measured volume (object crop) | 1.14 | -0.31 | 0.60 | 67% / 82% |
+| no photo: ABO's median density x measured volume | 1.74 | -1.18 | 0.49 | 40% / 83% |
+| no photo: Physics 101's own median density x volume (needs the answers) | 1.12 | +0.34 | 0.49 | 74% / 93% |
+
+- **The two ways of using the size score the same.** Predicting density from the photo & multiplying by the volume removes most of the bias (+0.95 to -0.33) but not the error. On ABO itself the photo + size head is the better one (validation ALDE 0.52 against 0.65), so there is no case for switching on these numbers alone.
+- **With the volume known, all the remaining error is density, & the photo adds nothing to it yet.** One fixed density for every object (1.12) is as good as either head. The correlation of about 0.5 in every row comes from the volume, not the photo.
+- **Why:** median density by category, in kg/m^3.
+
+| category | true | photo + size head | photo -> density head |
+|---|---|---|---|
+| foam | 6 | 851 | 147 |
+| cardboard | 70 | 745 | 284 |
+| plastic ring | 154 | 500 | 134 |
+| wooden block | 684 | 2,011 | 600 |
+| plastic block | 863 | 1,882 | 307 |
+| porcelain | 1,060 | 1,967 | 244 |
+| metal coin | 5,833 | 12,946 | 403 |
+| metal pole | 7,763 | 1,474 | 740 |
+
+  The photo -> density head answers 130 to 740 for everything, the range of packaged goods, whether it is looking at foam or steel. The photo + size head is higher across the board (it has learned that small things are dense) but orders the materials no better.
+
+#### d. What a little in-domain data buys
+
+**These are cross-validated numbers from models that have seen the dataset they are tested on. They must never be quoted as "outside ABO" results.** Each object is predicted by a model fitted without it. Ways compared: one fitted shift on the ABO head; a fitted straight line on the ABO head; the ABO head fine-tuned (all weights, 60 small steps, settings fixed in advance); a new linear head (ridge regression) on the frozen embeddings. Full-frame photos; ALDE, with correlation in brackets.
+
+| method | Physics 101 photo only, random folds | Physics 101 photo only, leave a category out | Physics 101 with volume, random folds | Physics 101 with volume, leave a category out | VisPhysQuant photo only, random folds |
+|---|---|---|---|---|---|
+| constant: median of the training folds | 1.16 | 1.20 | 1.13 | 1.19 | 1.21 |
+| per-category median | 0.67 | n/a | 0.27 | n/a | n/a |
+| ABO head as it is | 2.52 (-0.04) | 2.52 | 1.23 (0.48) | 1.23 | 1.84 (0.14) |
+| ABO head + one fitted shift | 1.31 | 1.36 | 0.95 | 0.99 | 1.41 |
+| ABO head + a fitted straight line | 1.21 | 1.32 | 0.90 | 0.96 | 1.21 |
+| ABO head, fine-tuned | 0.54 (0.92) | 1.31 (0.03) | 0.45 (0.80) | 1.13 (0.37) | 0.83 (0.65) |
+| new linear head (ridge) | 0.44 (0.92) | 1.25 (0.15) | 0.39 (0.94) | 1.31 (0.37) | 0.91 (0.60) |
+
+- **Random folds look excellent & mean little for Physics 101.** Its 101 objects come in 15 series of near-identical items (ten wooden blocks, seven foam pieces). With random folds a model has seen an object's siblings; simply answering the series' median density gets ALDE 0.27 with volume. **Leave a whole series out & fine-tuning & the new head fall back to the yardstick** (1.1 to 1.3). The model has learned these objects, not how to weigh a new kind of object.
+- **VisPhysQuant's objects are all different**, so its random-fold numbers are more believable: fine-tuning or a new linear head reaches 0.83 to 0.91 from about 100 to 180 training objects, clearly better than the yardstick (1.21). They share rooms & tabletops, so some scene memory may be in there. With the centre-60% crop the same table gives 0.77 & 0.89.
+- **Fixing the average alone (the shift) recovers little**: photo only, the head has no ordering to keep, so a shifted head is just a constant. With the volume, a shift gets to 0.95 to 0.99, a modest gain over the yardstick that survives leaving a category out.
+- **Fine-tuned heads are badly overconfident** (17% to 63% of truths inside the 68% band); ridge with a held-out error bar is honest on random folds (68% to 78%) & not when a category is left out (21% to 35%).
+
+Trained on one dataset, tested on the other (photo only, full frame):
+
+| method | fitted on Physics 101, tested on VisPhysQuant | fitted on VisPhysQuant, tested on Physics 101 |
+|---|---|---|
+| yardstick: the test set's own median | 1.21 | 1.13 |
+| constant: the other dataset's median | 1.56 | 1.67 |
+| ABO head as it is | 1.84 | 2.52 |
+| ABO head + one fitted shift | 1.65 | 1.31 |
+| ABO head, fine-tuned | **1.14** (0.43) | 1.62 (0.50) |
+| new linear head (ridge) | 1.98 | 1.62 |
+
+Almost nothing carries over. The one result that beats the yardstick, & only just, is the ABO head fine-tuned on Physics 101 & tested on VisPhysQuant (1.14 against 1.21). A hundred or two hundred objects of one kind are not enough to teach weighing in general.
+
+#### e. Simpler priors
+
+"Look up the 10 most similar ABO training photos & answer their median" (mass, or density x volume) is worse than the head in every case: Physics 101 photo only 3.02 against 2.52, with volume 1.71 against 1.23; VisPhysQuant 2.36 against 1.84 (2.01 against 1.41 cropped). The head is not the weak link; the training data is. A per-category median works very well inside Physics 101 (0.27 with volume) but that needs the category & measured examples of it, which is the material-table route, not a learned one.
+
+#### What this supports for the fixes
+
+- **Decline when far from the training data.** Similarity to the nearest ABO training photo separates these objects cleanly (90% to 99% beyond ABO's 5% mark). Below a threshold the estimator should hand back a wide, clearly labelled prior instead of a confident number. This is the fix with the strongest evidence.
+- **Never use the photo-only head for small tabletop objects.** Without a size it has no ordering at all. The pipeline has dimensions from the scan; require them.
+- **Make the fallback a density prior x measured volume**, with a spread as wide as real materials (the Physics 101 yardstick, a single density with honest spread, already covers 74% / 93%).
+- **Crop to the object when the scene is cluttered** (helps VisPhysQuant; needs a mask or box from the scan, since a centre guess is crude).
+- **Not supported:** re-balancing training across mass (ABO already has thousands of light products; the direct test did nothing for Physics 101), switching to a nearest-neighbour lookup, or switching to photo -> density on its own.
+- **What would actually fix accuracy** is training data of solid everyday objects with measured mass & size, or routing through material (recognise the material, look up its density, multiply by volume). Neither exists in the repo yet; finding candidate datasets is part of the next step.
+
+#### Caveats
+
+- Small sets: 101 & 221 objects, & Physics 101 is 15 series. Differences under about 0.15 ALDE between rows should not be read into.
+- One frame per VisPhysQuant object (the first of each recording), crude crops, one seed for every head trained here.
+- Physics 101's "size" is a cube of its measured volume; a real bounding box is larger than the object, which ABO's densities assume. Part of the density gap is that difference in definition, not only the materials.
+- The fine-tuning & ridge settings were fixed in advance, not tuned; better settings might do somewhat better on random folds. That would not change the leave-a-category-out result.
 
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 

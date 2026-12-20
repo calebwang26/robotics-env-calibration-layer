@@ -18,6 +18,9 @@ inputs are precomputed, so training takes seconds on a CPU.
 
 import collections
 import copy
+import dataclasses
+import json
+import os
 from dataclasses import dataclass
 
 import numpy as np
@@ -86,7 +89,34 @@ class Featurizer:
         y = log_target(train_rows, config.target)
         self.y_mean, self.y_std = float(y.mean()), float(y.std())
 
+    def state(self):
+        """Everything the featurizer remembers, as plain JSON-friendly values,
+        so a trained head can be saved & used later without the training data."""
+        out = {"dim_mean": self.dim_mean.tolist(), "dim_std": self.dim_std.tolist(),
+               "types": sorted(self.type_index, key=self.type_index.get),
+               "image_dim": self.image_dim, "y_mean": self.y_mean, "y_std": self.y_std}
+        if self.config.use_image:
+            out["img_mean"] = self.img_mean.tolist()
+            out["img_std"] = self.img_std.tolist()
+        return out
+
+    @classmethod
+    def from_state(cls, config, state, embeddings=None):
+        """Rebuild a featurizer from state() output, with no training rows."""
+        f = cls.__new__(cls)  # skip __init__, which needs the training rows
+        f.config, f.embeddings = config, embeddings
+        f.dim_mean, f.dim_std = np.array(state["dim_mean"]), np.array(state["dim_std"])
+        f.type_index = {t: i for i, t in enumerate(state["types"])}
+        f.image_dim = state["image_dim"]
+        f.y_mean, f.y_std = state["y_mean"], state["y_std"]
+        if config.use_image:
+            f.img_mean, f.img_std = np.array(state["img_mean"]), np.array(state["img_std"])
+        return f
+
     def _images(self, rows):
+        if self.embeddings is None:
+            raise KeyError("this head uses photo embeddings but none were given "
+                           "(a loaded head needs predict(rows, embeddings))")
         missing = [r["item_id"] for r in rows if r["item_id"] not in self.embeddings]
         if missing:
             raise KeyError(f"{len(missing)} rows have no image embedding, e.g. {missing[:3]}")
@@ -142,29 +172,67 @@ def gaussian_nll(mean, logvar, target):
 
 
 class TrainedHead:
-    """A fitted head plus its featurizer. predict(rows) -> (mu, sigma) arrays."""
+    """A fitted head plus its featurizer. predict(rows) -> (mu, sigma) arrays.
 
-    def __init__(self, model, featurizer, history):
-        self.model, self.featurizer, self.history = model, featurizer, history
+    sigma_scale is the post-hoc calibration factor (see calibration.py): every
+    sigma the network outputs is multiplied by it. It is 1.0 until someone
+    fits it on held-out data & sets it.
+    """
+
+    def __init__(self, model, featurizer, history=(), sigma_scale=1.0):
+        self.model, self.featurizer, self.history = model, featurizer, list(history)
         self.config = featurizer.config
+        self.sigma_scale = sigma_scale
 
     @torch.no_grad()
-    def predict(self, rows):
+    def predict(self, rows, embeddings=None):
         """Center & spread of ln(target) in real units (kg/m^3 or kg), with the
-        training-time rescaling undone."""
-        self.model.eval()
-        mean, logvar = self.model(*self.featurizer.inputs(rows))
+        training-time rescaling undone & the calibration factor applied.
+        embeddings, if given, replaces the featurizer's {item_id: vector} map
+        (needed when predicting for objects that were not in the training cache)."""
         f = self.featurizer
+        if embeddings is not None:
+            f = copy.copy(f)
+            f.embeddings = embeddings
+        self.model.eval()
+        mean, logvar = self.model(*f.inputs(rows))
         mu = mean.numpy().astype(float) * f.y_std + f.y_mean
-        sigma = (0.5 * logvar).exp().numpy().astype(float) * f.y_std
+        sigma = (0.5 * logvar).exp().numpy().astype(float) * f.y_std * self.sigma_scale
         return mu, sigma
 
-    def predict_log_mass(self, rows):
+    def predict_log_mass(self, rows, embeddings=None):
         """Center & spread of ln(mass in kg), whichever target was trained."""
-        mu, sigma = self.predict(rows)
+        mu, sigma = self.predict(rows, embeddings)
         if self.config.target == "density":
             mu = mu + log_volume(rows)  # mass = density * measured volume
         return mu, sigma
+
+    def save(self, prefix, info=None):
+        """Write <prefix>.pt (the network's weights, a plain torch state dict)
+        & <prefix>.json (settings, the featurizer's numbers, the calibration
+        factor & any `info` worth keeping, e.g. what it was trained on).
+        These go in the git-ignored checkpoints folder; never commit them."""
+        os.makedirs(os.path.dirname(prefix) or ".", exist_ok=True)
+        torch.save(self.model.state_dict(), prefix + ".pt")
+        with open(prefix + ".json", "w", encoding="utf-8") as f:
+            json.dump({"config": dataclasses.asdict(self.config),
+                       "featurizer": self.featurizer.state(),
+                       "sigma_scale": self.sigma_scale, "info": info or {}}, f, indent=1)
+
+    @classmethod
+    def load(cls, prefix):
+        """Read a head written by save(). No training data or image cache is
+        needed; pass embeddings to predict() for image heads."""
+        with open(prefix + ".json", encoding="utf-8") as f:
+            saved = json.load(f)
+        config = HeadConfig(**saved["config"])
+        featurizer = Featurizer.from_state(config, saved["featurizer"])
+        model = DensityHead(config, len(featurizer.type_index), featurizer.image_dim)
+        # weights_only=True: the file holds numbers only, so loading it can't run code.
+        model.load_state_dict(torch.load(prefix + ".pt", map_location="cpu", weights_only=True))
+        head = cls(model.eval(), featurizer, sigma_scale=saved["sigma_scale"])
+        head.info = saved["info"]
+        return head
 
 
 def train_head(train_rows, val_rows, config=HeadConfig(), embeddings=None):
