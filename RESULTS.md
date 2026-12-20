@@ -77,3 +77,147 @@ These came from one-off scripts that are not in the repo.
 2. Add observation noise before drawing conclusions about editor vs search.
 3. Choose more informative pushes (A8), mainly for friction.
 4. Train on more pairs. At this speed, 100k pairs should take roughly 75 s to generate on CPU, so A7 (GPU generation) isn't needed for this scene.
+
+## Part B
+
+### B7: learned mass estimator on ABO (2026-12-19)
+
+**A photo plus the measured size predicts mass to within a factor of about 1.5 on objects unlike anything in training, & within about 1.35 when a near-copy of the object is in the training data.** The second number is the one the standard benchmark split gives, & it flatters the model: half of the benchmark objects have a colour or size variant of themselves in the training set. With those variants removed the model is still clearly better than the no-image baselines, but its stated uncertainty becomes too narrow.
+
+("Within a factor of F" is ALDE, the mean absolute log error, turned back into a ratio: F = e^ALDE. ALDE 0.30 is a factor of 1.35, 0.43 is 1.53, 0.55 is 1.73.)
+
+#### Setup
+
+| | |
+|---|---|
+| Code | commit `26db8eb` |
+| Data | ABO listings (CC BY 4.0, credit Amazon.com). 31,993 usable products from the B1 loader |
+| Target | effective density = weight / bounding-box volume, predicted as a bell curve over ln(density); mass = density x measured volume |
+| Train / validation | 28,320 / 3,160 non-benchmark products, split by a hash of the item id (seed 0, 10% validation). 13 products with no retrievable photo left out |
+| Test | the ABO-500 benchmark (500 objects, never trained on). Headline: its 100 "test" ids, the split NeRF2Physics reports |
+| Image encoder | SigLIP 2 base, patch 16, 224 px (`google/siglip2-base-patch16-224`, Apache 2.0), frozen; one 768-number embedding per product from its main catalog photo (256 px copy) |
+| Head | MLP, 2 hidden layers of 256, Gaussian negative log-likelihood, early stopping on validation. One fixed setting, no sweep. Each row is the average of 3 training runs (seeds 0, 1, 2) |
+| Hardware | MacBook Pro M1 Pro. Embedding on the Apple GPU (MPS), head training on one CPU thread |
+| Time | photos: 26 min to fetch 27,750 files (243 MB), 8.7 min to embed 31,980 products (65 images/s). Results run: 7.6 min for all 6 networks x 3 seeds |
+| Versions | Python 3.12, torch 2.16.0, transformers 5.27.1, pillow 13.0.0, numpy 2.5.5 |
+
+```
+uv run python -m physest.datasets.abo_download        # listings metadata, 87.5 MB
+uv run python -m physest.estimator.embed              # photos & embeddings, cached under data/abo/
+uv run python -m physest.estimator.run                # Table 1
+uv run python -m physest.estimator.run --drop-lookalikes 0.9   # Table 2
+uv run python -m physest.estimator.run --drop-lookalikes 0.8   # Table 2
+```
+
+Metrics are the four NeRF2Physics & PUGS report, taken from the definitions in NeRF2Physics' `evaluation.py`. p is predicted mass, t is true mass. **ADE** = mean |p - t| in kg (dominated by the heaviest objects). **ALDE** = mean |ln p - ln t|. **APE** = mean |p - t| / t (dominated by overestimates of light objects). **MnRE** = mean of min(p/t, t/p), where 1.0 is perfect & higher is better. Lower is better for the other three. ALDE & MnRE treat "twice too heavy" & "twice too light" alike, so they are the ones to read first. Our best guess for mass is the median of the predicted distribution.
+
+#### Table 1: standard split (ABO-500 test, 100 objects)
+
+| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band |
+|---|---|---|---|---|---|---|
+| global median density | 227.83 | 1.397 | 13.79 | 0.382 | 58% | 90% |
+| per-type median density | 193.75 | 1.087 | 12.65 | 0.521 | 67% | 90% |
+| MLP: dims | 8.97 | 0.724 | 1.12 | 0.569 | 66% | 88% |
+| MLP: dims + type | 9.66 | 0.543 | 0.81 | 0.648 | 66% | 91% |
+| MLP: image only, no sizes (predicts mass directly) | 3.84 | 0.422 | 0.52 | 0.707 | 65% | 89% |
+| MLP: image -> density (size used only for volume) | 24.93 | 0.597 | 1.70 | 0.661 | 64% | 89% |
+| MLP: image + dims | 3.06 | 0.312 | 0.37 | 0.761 | 67% | 88% |
+| **MLP: image + dims + type** | 3.21 | 0.297 | 0.34 | 0.767 | 68% | 90% |
+| *NeRF2Physics (published)* | 8.73 | 0.771 | 1.06 | 0.552 | n/a | n/a |
+| *Image2mass (published, same table)* | 12.50 | 1.792 | 0.98 | 0.341 | n/a | n/a |
+
+The same methods on all 500 ABO-500 objects, the set PUGS reports on:
+
+| method | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band |
+|---|---|---|---|---|---|---|
+| per-type median density | 106.28 | 1.154 | 8.75 | 0.514 | 64% | 91% |
+| MLP: dims + type | 9.19 | 0.672 | 0.79 | 0.626 | 64% | 91% |
+| MLP: image only, no sizes | 4.10 | 0.369 | 0.39 | 0.732 | 69% | 92% |
+| **MLP: image + dims + type** | 3.30 | 0.369 | 0.36 | 0.775 | 70% | 92% |
+| *PUGS (published)* | 9.46 | 0.661 | 0.77 | 0.576 | n/a | n/a |
+| *NeRF2Physics as re-run by PUGS (published)* | 12.72 | 0.736 | 1.04 | 0.564 | n/a | n/a |
+
+Published rows: NeRF2Physics, arXiv 2404.04242, Table 1; PUGS, arXiv 2502.12231, Table I.
+
+**What the comparison to prior work does & does not show.** It is context, not a like-for-like win, for three reasons:
+
+1. *They are zero-shot; we train on ABO.* NeRF2Physics & PUGS never see an ABO weight. Our models learn from 28k other ABO listings written by the same sellers in the same style, including near-copies of the test objects (next section).
+2. *They measure size themselves; we are handed it.* Their object size comes from a 3D reconstruction of about 30 rendered views. Ours (every row except "image only, no sizes") reads the seller-entered dimensions from the same listing the true weight comes from.
+3. *Different images.* They use multi-view renders of the 3D model; we use one catalog photo.
+
+What it does show: for products of the kind ABO contains, a small trained model on a catalog photo & listed size is a far stronger prior than the per-type median, & in the same range as or better than published zero-shot methods on their own metrics. That is the setting Part B is in when search finds no match.
+
+#### Table 2: with look-alikes of the benchmark removed from training
+
+ABO lists the same product in other colours, sizes & marketplaces under different item ids, often with the same photo & weight. Excluding the 500 benchmark ids does not exclude those. Measured on photo embeddings: 60 of the 500 benchmark objects share their exact main photo with a training product, & 243 (50 of the 100 test objects) have a training product with cosine similarity of 0.95 or more, typically with an identical or near-identical weight. A model can score well on those by remembering.
+
+For a stricter test, every training & validation product whose photo is at least X similar to any benchmark object's photo was removed before training. ABO-500 test, 100 objects:
+
+| method | training data | ADE (kg) | ALDE | APE | MnRE | in 68% band | in 95% band |
+|---|---|---|---|---|---|---|---|
+| per-type median density | all (28,320) | 193.75 | 1.087 | 12.65 | 0.521 | 67% | 90% |
+| | similarity >= 0.9 removed (25,340) | 214.55 | 1.186 | 13.86 | 0.472 | 65% | 87% |
+| | similarity >= 0.8 removed (19,998) | 299.99 | 1.394 | 17.73 | 0.407 | 58% | 80% |
+| MLP: dims + type | all | 9.66 | 0.543 | 0.81 | 0.648 | 66% | 91% |
+| | >= 0.9 removed | 7.53 | 0.622 | 0.72 | 0.616 | 61% | 92% |
+| | >= 0.8 removed | 10.55 | 0.740 | 0.81 | 0.554 | 59% | 90% |
+| MLP: image only, no sizes | all | 3.84 | 0.422 | 0.52 | 0.707 | 65% | 89% |
+| | >= 0.9 removed | 6.68 | 0.597 | 0.64 | 0.614 | 48% | 77% |
+| | >= 0.8 removed | 7.60 | 0.801 | 0.68 | 0.543 | 50% | 69% |
+| **MLP: image + dims + type** | all | 3.21 | 0.297 | 0.34 | 0.767 | 68% | 90% |
+| | >= 0.9 removed | 4.91 | 0.428 | 0.47 | 0.684 | 52% | 79% |
+| | >= 0.8 removed | 6.82 | 0.548 | 0.56 | 0.621 | 41% | 67% |
+
+On all 500 benchmark objects the full model's ALDE goes 0.369 -> 0.474 -> 0.610.
+
+Reading it:
+
+- **The honest number for a new, unfamiliar object is the 0.9 row, not the top row.** ALDE rises from 0.30 to 0.43 (a factor of 1.35 to 1.53). A household object Part B meets will not have a twin in ABO.
+- **The 0.8 row is a stress test & is pessimistic.** It removes 29% of the training data, including whole product families the benchmark is drawn from, so the benchmark becomes unlike the training set.
+- **The image is still worth having.** In every row the full model beats dims + type (0.43 vs 0.62 at 0.9; 0.55 vs 0.74 at 0.8).
+- **The image-only model depends most on look-alikes.** It falls from 0.42 to 0.80, to about the level of the published zero-shot methods. Its strong showing in Table 1 is largely recognition of products it has seen.
+- **Product type adds almost nothing once the image is there** (0.428 vs 0.436 at 0.9; the difference is within seed noise).
+
+#### Is the uncertainty honest?
+
+A well-calibrated model has the true mass inside its 68% band 68% of the time, & inside its 95% band 95% of the time.
+
+- On the standard split it is close: 68% & 90% for the full model on the test split, 73% & 93% on validation.
+- With look-alikes removed, the image models become **overconfident**: 52% & 79% at 0.9, 41% & 67% at 0.8. The model has learned how sure to be from data full of near-duplicates, & keeps that confidence on objects it has not seen the like of.
+- The models without the image stay roughly calibrated (61% & 92% for dims + type at 0.9).
+
+Until this is fixed, Part A should treat the mass std from the image model as too small for unfamiliar objects, by very roughly a factor of 1.5 (an estimate from the coverage numbers, not a fitted value).
+
+#### What Part A receives
+
+`physest.estimator.estimate.object_estimate` returns an `ObjectEstimate` covering all four parameters Part A corrects. For the test object with the median error (a chest of drawers, true weight 40.0 kg):
+
+| parameter | value | source | how |
+|---|---|---|---|
+| mass | 32.7 ± 6.1 kg | `learned_estimator` | mean & std of the predicted lognormal (median 32.1 kg) |
+| friction | 0.38 ± 0.076 | `material_table` | `physest.materials.friction_estimate("Wood")`, from the listing's material field |
+| com_x | 0 ± 0.064 m | `default` | 14.4% of the 0.44 m length |
+| com_y | 0 ± 0.120 m | `default` | 14.4% of the 0.83 m width |
+
+Choices behind the defaults:
+
+- **Center of mass:** no model & no data, so mean 0 (the geometric center) with std = 0.144 x the matching dimension. That is the std of a flat spread over ± a quarter of the object's size, which is exactly the range Part A's editor calibrates over. Length is taken as x & width as y.
+- **Friction:** when the listing names exactly one material, the material table is asked for it; it returns a sourced value if it knows the material & its own labelled wide default (0.38 ± 0.22) if not. No material, or several, gives the wide default, because we can't tell which material touches the table. Only 36% of training rows have any material text, & many of those values ("Plastic", "Engineered Wood") are not in the table yet.
+- **Mass** is reported as the lognormal's true mean & std, because the shared format stores a plain mean & std. For wide predictions the mean is noticeably above the median; the median is recorded in the note.
+
+#### Caveats
+
+- **Variant leakage** is the main one; see Table 2. It also affects our own validation split (variants of one product can fall on both sides), so validation numbers are optimistic & early stopping is tuned on partly-seen products.
+- **Label noise.** Weights & dimensions are seller-entered. Round values are common (1.0 lb is the most frequent weight), item weight can't be told from packaged weight, & listed dimensions are sometimes the box or the unfolded product. Five of the 100 test objects fail basic sanity limits on their listed size; they are kept in the headline tables (a benchmark is scored on all of its objects) & they are why ADE & APE are so large for the median baselines & for "image -> density". On the 95 clean objects the full model scores ADE 2.84, ALDE 0.291.
+- **Small test set.** 100 objects. Differences of a few hundredths in ALDE between neighbouring rows mean little; seed-to-seed spread of ALDE on the test split is 0.005 to 0.03.
+- **Category skew.** ABO is Amazon's own brands: furniture, grocery, home goods. 235 of 493 product types have fewer than 10 examples. Nothing here says how the model does on tools, toys, electronics or anything else thin in ABO.
+- **Catalog photos only.** Clean white-background product shots. Photos from a scan of a real room will look different, & the encoder was not tested on them.
+- **Dimensions are trusted.** The model is given measured size, & mass scales with volume, so an error in the size passes straight into the mass.
+- **Friction & center of mass are not learned.** ABO has no labels for either.
+- **One encoder, one head setting, no sweep.** DINOv2 or a larger SigLIP may do better or worse; not tried.
+
+#### What this suggests next
+
+- Deduplicate product families before splitting (group by photo similarity or shared name), so validation & early stopping see genuinely new products. This should also repair most of the overconfidence.
+- Re-check calibration on that split, & widen sigma after the fact if it is still too narrow.
+- Test on objects outside ABO before trusting the numbers for real scenes.
