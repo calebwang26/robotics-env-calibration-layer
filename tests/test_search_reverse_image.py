@@ -14,6 +14,7 @@ import traceback
 import urllib.error
 
 import pytest
+from PIL import Image
 
 from physest.search import ledger, pipeline, reverse_image as ri
 from physest.search.cache import Cache, CacheMiss
@@ -23,7 +24,18 @@ from tests.test_search_pipeline import (DESCRIPTION, MAKER_ANSWER, MAKER_PAGE, M
                                         no_revision, search_response, text_response)
 
 KEY = "FAKE-key_not.real"
-PHOTO_BYTES = b"\xff\xd8\xff fake jpeg bytes"
+
+
+def picture(kind="JPEG", size=(40, 20), mode="RGB", **save):
+    """A small real picture file: left half red, right half blue."""
+    im = Image.new("RGB", size, (200, 0, 0))
+    im.paste((0, 0, 200), (size[0] // 2, 0, size[0], size[1]))
+    out = io.BytesIO()
+    im.convert(mode).save(out, kind, **save)
+    return out.getvalue()
+
+
+PHOTO_BYTES = picture()
 
 # The shape of the sample answer in Google's docs, for a made-up mug.
 WEB = {
@@ -96,7 +108,7 @@ def test_request_shape_and_key_only_in_the_header(photo, key, cache):
     assert headers["x-goog-api-key"] == KEY
     assert KEY not in url and KEY not in json.dumps(body)
     request, = body["requests"]
-    assert base64.b64decode(request["image"]["content"]) == PHOTO_BYTES
+    assert base64.b64decode(request["image"]["content"]) == ri.clean_photo(PHOTO_BYTES)
     assert request["features"] == [{"type": "WEB_DETECTION", "maxResults": ri.MAX_RESULTS}]
 
 
@@ -128,6 +140,66 @@ def test_no_matching_pages_is_an_empty_list_not_an_error(photo, key, cache):
     assert ri.reverse_image_search([photo], Cache(cache.root, refresh=True), post=nothing,
                                    errors=errors) == []
     assert errors == []
+
+
+# ---------- metadata ----------
+def private_exif(orientation=1):
+    """What a phone stores: where, with what & which way up."""
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    exif[0x010F] = "SecretPhoneMaker"
+    exif[0x9286] = "SecretUserComment"
+    gps = exif.get_ifd(0x8825)
+    gps[1], gps[2], gps[3], gps[4] = "N", (37.0, 46.0, 30.0), "W", (122.0, 25.0, 9.0)
+    return exif
+
+
+@pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP"])
+def test_location_and_other_metadata_never_leave(tmp_path, key, cache, kind):
+    extra = {"comment": b"SecretComment"} if kind == "JPEG" else {}
+    data = picture(kind, exif=private_exif(), xmp=b"<x>SecretXmp</x>", **extra)
+    if kind != "PNG":
+        assert b"Secret" in data  # the test photo does carry them
+    with Image.open(io.BytesIO(data)) as im:
+        assert im.getexif().get_ifd(0x8825)
+    path = tmp_path / "phone photo"
+    path.write_bytes(data)
+    post = FakePost()
+    ri.reverse_image_search([str(path)], cache, post=post)
+    sent = base64.b64decode(post.calls[0][2]["requests"][0]["image"]["content"])
+    assert b"Secret" not in sent and b"Exif" not in sent and b"eXIf" not in sent
+    with Image.open(io.BytesIO(sent)) as im:
+        assert not im.getexif() and im.size == (40, 20)
+        assert not set(im.info) & {"exif", "xmp", "comment", "XML:com.adobe.xmp"}
+
+
+def test_a_turned_photo_is_sent_the_right_way_up():
+    # Orientation 6: "turn me a quarter clockwise to view". Red was on the
+    # left, so it must end up on top.
+    with Image.open(io.BytesIO(ri.clean_photo(picture(exif=private_exif(6))))) as im:
+        assert im.size == (20, 40)
+        top, bottom = im.getpixel((10, 5)), im.getpixel((10, 35))
+    assert top[0] > 150 > top[2] and bottom[2] > 150 > bottom[0]
+
+
+def test_pixels_colour_profile_and_transparency_survive():
+    original = picture("PNG", icc_profile=b"a colour profile")
+    with Image.open(io.BytesIO(ri.clean_photo(original))) as im, \
+            Image.open(io.BytesIO(original)) as before:
+        assert im.tobytes() == before.tobytes()  # PNG is lossless
+        assert im.info["icc_profile"] == b"a colour profile"
+    with Image.open(io.BytesIO(ri.clean_photo(picture("PNG", mode="RGBA")))) as im:
+        assert im.mode == "RGBA"
+    with Image.open(io.BytesIO(ri.clean_photo(picture(mode="CMYK")))) as im:
+        assert im.mode == "RGB"
+
+
+def test_an_unreadable_photo_is_not_sent(tmp_path, key, cache):
+    path = tmp_path / "broken.jpg"
+    path.write_bytes(b"\xff\xd8\xff not a picture")
+    post, errors = FakePost(), []
+    assert ri.reverse_image_search([str(path)], cache, post=post, errors=errors) == []
+    assert "not sent" in errors[0] and post.calls == [] and ri.read_ledger(cache.root) == []
 
 
 # ---------- cache & ledger ----------

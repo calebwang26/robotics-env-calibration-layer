@@ -5,6 +5,7 @@ tests cover only the parts that turn a finished run into the report's
 "right page" columns, & the make-up of the held-out product list.
 """
 
+from physest.search.search import is_blocked
 from physest.search import smoke_pipeline as smoke
 from physest.search.pipeline import CandidateTrace, PipelineTrace
 from physest.search.types import ObjectQuery
@@ -67,3 +68,17 @@ def test_third_heldout_list_is_new():
     earlier = smoke.DEV + smoke.HELDOUT + smoke.HELDOUT2
     assert not ids & {p["id"] for p in earlier}
     assert all(0 < p["kg"] < 2 for p in smoke.HELDOUT3)
+
+
+def test_fourth_heldout_list_follows_the_reverse_image_protocol():
+    held, ids = smoke.HELDOUT4, {p["id"] for p in smoke.HELDOUT4}
+    assert len(held) == 10 == len(ids)
+    earlier = smoke.DEV + smoke.HELDOUT + smoke.HELDOUT2 + smoke.HELDOUT3
+    assert not ids & {p["id"] for p in earlier}
+    assert not {p["photo"] for p in held} & {p["photo"] for p in earlier}
+    kinds = ["ordinary photo" in p["tags"] for p in held]
+    assert sum(kinds) >= 5
+    assert all(("catalogue photo" in p["tags"]) != k for p, k in zip(held, kinds))
+    assert all("unbranded" in p["tags"] and p["block"] and p["kg"] > 0 for p in held)
+    # An ordinary photo's own site is blocked, whatever else is.
+    assert all(is_blocked(p["photo"], p["block"]) for p, k in zip(held, kinds) if k)

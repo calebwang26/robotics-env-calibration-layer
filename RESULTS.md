@@ -2538,6 +2538,73 @@ uv run --locked python -m eval.answer_keys.ycb_mass --run
 uv run --locked python -m physest.search.smoke_pipeline --set heldout3
 ```
 
+### B28: the live test of reverse image search (2026-12-20)
+
+**No clear gain, so it stays off by default.** Sending the photo to Google found the right page for 1 more object of 10 than text search alone (6 against 5), not the 3 more the rule asks for. None of the gain came from an ordinary photo, & it added no mass: both runs gave the same two.
+
+**The question.** For an object with no brand or logo in sight, does sending the photo to Google Cloud Vision's web detection put the right product page among the candidates, & does that give a right mass? The ten objects (`heldout4` in `physest/search/smoke_pipeline.py`), what counts as the right page & the success rule were pushed in commit `639f092` before any lookup. (The README's protocol says merged; a pushed commit was used instead.) Each run was done once, text only first, then with the photo, on the same cache, estimator fallback off. No code or list was changed in between or after.
+
+| object | photo | right page among candidates: text only | with photo | right page read: text only | with photo | mass, the same in both runs | published | error |
+|---|---|---|---|---|---|---|---|---|
+| Drinking glass (Iittala Kartio 21 cl) | ordinary | [yes](https://www.amazon.co.jp/-/en/iittala-Kartio-Tumbler-Water-Pieces/dp/B008YA7X6W) | yes, same page | yes | yes | 376 ± 189 g | 194.5 g | +94% |
+| Chair (Emeco 1006) | ordinary | [yes](https://www.paletteandparlor.com/products/1006-navy-chair-by-emeco) | yes, same page | yes | yes | none | 3,175 g | |
+| Stool (Tolix H45) | ordinary | [yes](https://www.remodelista.com/products/tolix-stool-h45/) | yes, same page | yes | yes | 3,400 ± 1,700 g | 3,400 g | 0% |
+| Lemon squeezer (Alessi Juicy Salif) | ordinary | [yes](https://www.stardust.com/alessi-juicy-salif.html) | yes, same page | yes | yes | none | 595 g | |
+| Teapot (Rosenthal TAC) | ordinary | no | no | no | no | none | 725 g | |
+| Robot wheel (Adafruit 3757) | catalogue | no | **[yes](https://thepihut.com/products/skinny-wheel-for-tt-dc-gearbox-motors)** | no | **yes** | none | 11.7 g | |
+| Cutting board (Woodstone) | catalogue | no | no (*) | no | no | none | 1,300 g | |
+| Garden scoop (Burgon & Ball) | catalogue | no | no (*) | no | no | none | 190 g | |
+| Wire basket (Muji) | catalogue | [yes](https://www.muji.us/products/stainless-steel-wire-basket) | yes, same page | yes | yes | none | 550 g | |
+| Bookend (Muuto Compile) | catalogue | no | no | no | no | none | 800 g | |
+
+(*) **A mistake in the block list.** Manufactum's Dutch & Belgian sites (`manufactum.nl`, `manufactum.be`) were not blocked, & the photo run found [the board](https://www.manufactum.nl/snijplank-woodstone-a211184/) & [the scoop](https://www.manufactum.nl/handschop-roestvrij-staal-a76617/) there. That is the same shop the photo & the published weight came from, which the protocol says to block, so they are counted as not found. Counting them, as the list's literal wording would, makes it 8 against 5. The verdict is the same: no gain from an ordinary photo & no added mass. Neither page was read.
+
+| | ordinary: text only | ordinary: with photo | catalogue: text only | catalogue: with photo | all: text only | all: with photo |
+|---|---|---|---|---|---|---|
+| right page among candidates | 4 of 5 | 4 of 5 | 1 of 5 | 2 of 5 (4 with the Manufactum pages) | 5 of 10 | 6 of 10 (8) |
+| right page read | 4 | 4 | 1 | 2 | 5 | 6 |
+| right page chosen & gave a mass | 2 | 2 | 0 | 0 | 2 | 2 |
+| masses given | 2 | 2 | 0 | 0 | 2 | 2 |
+| within 30% | 1 | 1 | 0 | 0 | 1 | 1 |
+| off by more than 2x | 0 | 0 | 0 | 0 | 0 | 0 |
+
+| success rule (all three needed) | result |
+|---|---|
+| right page for at least 3 more of the 10 | no: +1 (+3 with the Manufactum pages) |
+| at least 1 of those from an ordinary photo | no: 0 |
+| adds more masses within 30% than masses off by more than 2x | no: adds 0 of each |
+
+"Right page" was judged by hand from the full candidate lists (200 pages for text only, 329 with the photo).
+
+**What happened.**
+
+- **Most pages Google returned do not show the object.** After blocking, it gave 130 pages. For 92 of them Google's own answer lists no matching picture; they follow its guess at a label instead. The drinking glass was labelled "wood" & came back with 20 pages about timber. The bookend was labelled "chair". None of the 92 is a right page.
+- **Ordinary photos: other copies of the picture, not shops.** The matches were pages reusing the same Wikimedia photo. One, a review of the squeezer, is a right page, but text search already had several of those. The teapot gave no pages at all.
+- **Catalogue photos: Google found the photo's own shop for all 5,** mostly sites blocked on purpose. Outside that shop, the wheel is the only object it found a right page for that text search had missed.
+- **The wheel's right weight was read, then refused.** Two right pages (The Pi Hut & Core Electronics) both say 11.7 g, exactly the published weight. The matcher gave both "none": the photo shows no brand, & this product has no full published size to compare. Better search alone would not fix this; the matcher accepts a page only on size or name.
+- **Text search did better on the ordinary photos than expected.** The model named Iittala, Emeco, Tolix & Alessi from shape alone. These are famous designs, so this says little about everyday objects.
+- The glass's +94% is a pair: the page gives 390 g for "2 Pieces" & the chain did not divide it.
+
+**Spend.** Anthropic $0.40 for both runs ($0.394 text only, $0.007 with the photo, which reused the cache; `claude-haiku-5-5`), of $2 allowed. Google 10 photos, $0.035 at list price before the free monthly units, of 30 allowed. No run crashed & no Google request failed.
+
+**Limits.**
+
+- Ten objects is small, & a one-object difference is within luck.
+- A catalogue photo is already on the web, so it is easier to find than a phone photo. The "ordinary" photos here are also already online, on Wikimedia Commons, so even they are easier than a new one. No fresh phone photo was tested.
+- Blocking the source shop is strict: with a real catalogue photo, that shop's page would have been available.
+- The scoop's published weights differ between shops (190 to 224 g). It gave no mass, so this did not matter.
+
+**Ideas, not tried** (they were seen after the result, so they need a new list to test): drop pages for which Google lists no matching picture; use the product names Google also returns, which the chain ignores (it named "Emeco 1006", "Skinny Wheel for TT DC Gearbox Motors" & "Alessi Juicy Salif Citrus Squeezer"); let a full picture match count as evidence in the matcher.
+
+**Also in this change:** the photo is now rebuilt without its metadata (location, time, camera name, comments) before it goes to Google.
+
+Reproduce (needs both keys; about $0.40 & 10 Google photos):
+
+```
+uv run --env-file .env python -m physest.search.smoke_pipeline --set heldout4 --cache-dir data/b28/cache --trace-dir data/b28/traces_text
+uv run --env-file .env python -m physest.search.smoke_pipeline --set heldout4 --cache-dir data/b28/cache --trace-dir data/b28/traces_photo --reverse-image
+```
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
