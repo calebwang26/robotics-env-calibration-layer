@@ -1309,6 +1309,69 @@ Two things about the answer key matter as much as age:
 5. Score the learned estimator on these same 18 objects (it needs only a photo & the size), to see whether it should be preferred whenever the match is not exact.
 
 
+### B22: stiffness & hardness in the material table, scored once against measured Shore hardness (2026-12-20)
+
+**What was added.** Young's modulus, Poisson's ratio & Shore A / Shore D hardness for the material table, sourced the same way as friction (`physest/materials/STIFFNESS_HARDNESS.md`): 361 stiffness rows & 81 hardness rows from 98 sources, each with the source's wording. 44 of 55 materials have a published Young's modulus of their own; 15 have a published Shore D value & 4 a Shore A value.
+
+**What was scored.** Only hardness has measured truth: NeRF2Physics' 31 durometer readings on 11 household objects (mean of 3 hand-held readings each; Shore D where Shore A read above 90). Nothing measures stiffness, so the stiffness numbers are unscored.
+
+**Order of work, so the score cannot have shaped the table.**
+
+1. Each of the 31 points was mapped to a table material from the object's photo, with a reason, before any hardness value (published or measured) had been looked at: `eval/answer_keys/hardness_mapping.csv`. 29 mapped (9 only to a category, "a plastic, kind unknown"), 2 left out (a screwdriver's cap & a tong tip: rubber or plastic, the photo does not show which).
+2. The lookup rules were written down before any published value was entered.
+3. One rule was changed after the data was entered & before scoring: the hardness default. As first written it was "the spread of the materials that have a value", which on Shore A rests on four soft materials & came out as 69 ± 7 for an unknown material. It became "the whole scale", 50 ± 25.5. This also changed the baseline, so both baselines are reported below.
+4. Table & scoring script were committed (`6ff8860`, `c2b054a`), then `uv run python -m eval.answer_keys.hardness` was run once. Nothing was changed afterwards.
+
+**Result** (error in Shore points on a 0 to 100 scale; a well-calibrated answer is inside 1 std about 68% of the time & inside 2 std about 95%):
+
+| 29 mapped points | mean abs error | bias | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| hardness table | 13.8 | +3.3 | 16/29 (55%) | 26/29 (90%) |
+| baseline: whole scale, 50 ± 25.5 | 25.5 | −22.9 | 13/29 (45%) | 29/29 (100%) |
+| baseline as first written: 69 ± 7 (A), 71 ± 12 (D) | 15.3 | −2.8 | 9/29 (31%) | 22/29 (76%) |
+
+| by scale | n | table | whole-scale baseline | first-written baseline |
+|---|---|---|---|---|
+| Shore D | 20 | 11.4 | 28.6 | 15.9 |
+| Shore A | 9 | 19.3 | 18.8 | 14.2 |
+
+| by where the answer came from | n | table error | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| published value for this material & scale | 5 | 18.7 | 2/5 | 3/5 |
+| bound (rigid things: steel, ceramic, concrete) | 10 | 10.0 | 6/10 | 9/10 |
+| family (bamboo from solid wood) | 2 | 10.8 | 1/2 | 2/2 |
+| category ("some plastic", "some rubber") | 9 | 11.7 | 6/9 | 9/9 |
+| nothing known (corrugated cardboard) | 3 | 26.9 | 1/3 | 3/3 |
+
+**Verdict, bluntly.**
+
+- **On Shore D the table helps.** Error 11.4 against 28.6 for knowing nothing, & 19 of 20 inside 2 std.
+- **On Shore A it does not.** 19.3 against 18.8: no better than "somewhere on the scale", & worse than a constant 69.
+- **Against a constant near 70 the gain is small**: 13.8 against 15.3. The measured values run from 34 to 97 with most between 60 & 95, so "about 70" is hard to beat on error; the table's advantage there is honest error bars (55% / 90% against 31% / 76%), not a much better best guess.
+- **The table is somewhat overconfident overall**: 55% inside 1 std where 68% is expected.
+
+**The misses.**
+
+- **Leather is the worst failure.** The shoe's three leather points measured 34, 67 & 82 on Shore A; the table says 82 ± 4, so one is 11 std off. The "published" values are three suppliers' charts saying "leather belt: 80" or "85", which agree with each other & so look certain. A shoe upper is not a belt. The ± 4 comes from the rule noted above (Shore A has 9 disagreement gaps, one short of the 10 needed, so a fallback of 5 points was used in place of the 14 they give). This was written down as a known weakness before scoring & left alone.
+- **The bound reads too high.** For steel, ceramic & concrete the table says 99.5; hand-held readings were 84 to 97 on steel & glazed ceramic & 76 to 91 on the concrete block. Bias about +10. The std (12) mostly covers it, but the centre should be lower: a real hand-held durometer does not read 100 on a rigid surface.
+- **A wooden handle read harder than wood.** 76 against 55 ± 12 for generic wood (likely a dense, finished hardwood).
+- **"Some plastic" is wide for a reason.** The washbasin's plastic measured 46 to 67 & the pot's handles 84 to 90; one category answer (70 ± 15) covers all nine category points within 2 std.
+- **Corrugated cardboard has no published Shore value**; it measured 75 to 79 on Shore A.
+
+**What this does & does not show.** 31 points, 11 objects, one lab, one pair of hand-held gauges; 20 of the 29 mapped points are on rigid things near the top of a durometer's range. It is a sanity check, not a benchmark. It does not test Young's modulus at all.
+
+**Registered for later, not done here** (each would be a change made after seeing these scores, so each needs fresh data to test): lower the bound's centre using measured readings on rigid surfaces; use the 9 Shore A gaps (or pool both scales) instead of the fallback; treat "an example object in a supplier's chart" as weaker evidence than a datasheet.
+
+**A labelling point for the coordinator.** NeRF2Physics' "brick" is, in its photo, a moulded concrete edging block. It is mapped to `concrete` here. The friction mapping from B16 sends the same object to `brick`; that file was not changed.
+
+**Other measured stiffness or hardness sets with real objects** (none downloaded):
+
+- GelSight Young's Modulus dataset (Burgess et al., arXiv 2406.15304; `huggingface.co/datasets/mburgjr/GelSight-YoungsModulus`): 285 objects with tactile videos & a Young's modulus label, MIT licence, an archive of about 20 GB (over the 500 MB limit, not downloaded). Its labels for soft objects are Shore readings converted to a modulus with a formula, & as far as the paper says its rigid objects take their modulus from material tables, so it would partly test this table against other tables.
+- Guo et al., arXiv 2506.19303: 35 household objects with Shore hardness from a digital durometer (PosiTector SHD) & elastic modulus from a tensile tester; no data release found.
+- Yuan et al. 2017, arXiv 1704.03955: silicone samples of known Shore hardness, not everyday objects.
+
+Reproduce: `uv run python -m physest.datasets.nerf2physics --fetch` then `uv run python -m eval.answer_keys.hardness` (prints every point).
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)

@@ -2,6 +2,8 @@
 
 Tracker item B6 (the material-table half). Given a material name, & optionally the context (what it rests on, whether it is already sliding, dry or greasy), this folder returns a friction & a density estimate, each as "best guess ± uncertainty" in the shared estimate format (`estimates/`).
 
+Stiffness (Young's modulus, Poisson's ratio) & Shore hardness have their own files in this folder & their own guide: [`STIFFNESS_HARDNESS.md`](STIFFNESS_HARDNESS.md).
+
 It is a saved file, not a live search. Every sourced number was copied from a published table or paper that was opened & read on 2026-12-19, & the files record which one. Nothing was filled in from memory. Where no source was found the cell is empty; the lookup then answers from similar materials or from a wide default, & says which.
 
 ## Using it
