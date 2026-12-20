@@ -41,12 +41,12 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B3 | Web search with on-disk cache & a usage ledger; about 3 cents per object. No reverse image search | done | coding agent 3 | [#7](https://github.com/calebwang26/robotics-env-calibration-layer/pull/7) |
 | B4 | Match checker (dimension & brand agreement; exact, near or none). Thresholds are uncalibrated first guesses | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
 | B5 | Spec extractor: a value is kept only if its quote is on the page; item & shipping weight kept apart. Correct on 12 of 12 live pages in a sanity check | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
-| B6 | Material table: 50 materials, 39 with a sourced friction range & 41 with density ([#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), done). Still open: split static & kinetic friction (coding agent 2); turn search results into estimates (coding agent 4) | in progress | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6) |
+| B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent 1 | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
-| B11 | Joints from manuals: first slice (verify answer keys such as Real-IKEA, extract joint type, axis & limits from product pages & manuals, test on about 5 products) | in progress | coding agent 3 | |
+| B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
 | B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | in progress | coding agent 5 | |
 | B13 | Join the search layer end to end (describe, search, extract, match, estimate) behind the shared cache & run it on about 10 well-documented products | in progress | coding agent 4 | |
 
@@ -54,7 +54,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
-| C1 | Shared estimate format | done | coding agent | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3) |
+| C1 | Shared estimate format. Now version 2: optional note per value & a `similar_material` source; version 1 files still load | done | coding agents | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3), [#10](https://github.com/calebwang26/robotics-env-calibration-layer/pull/10) |
 | C2 | Scene builder | todo | unassigned | |
 | C3 | Payoff experiment | todo | unassigned | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
@@ -94,7 +94,12 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Search: model-written snippets are hints only; fetched page text is capped at about 5,000 tokens, so specs low on a page can be cut; some sites refuse fetches.
 
 - Extractor & matcher: no rule yet for product variants or with/without-battery weights (the same page gave 476 g & 557 g on different runs); "exact" needs both sets of dimensions; all match thresholds & uncertainty values are first guesses that need calibrating against truth.
-- The estimate format has no note field, so notes ride in `reference` as `URL | note`; worth a small format change later.
+
+- Material table after the wider search: 32 of 50 default friction answers still rest on a single evidence group (grade C); cork & the soft foams still fall back to the default; seven materials have no kinetic row. Grade-to-uncertainty multipliers are a judgement, not calibrated.
+- Most published friction measurements use loads far above a tabletop object, & real measurements for wood on steel (0.10 to 0.30) sit below the handbook range (0.2 to 0.6). Table values need scoring against the measured answer keys (B9).
+
+- Joints: no public dataset gives measured joint limits, friction or damping for named furniture. Real-IKEA has no public release; ArtVIP's 37 IKEA assets are usable for type, count & axis only (its limits are round defaults, & its licence is unclear, so nothing from it is committed).
+- Joints: documentation stated a range for only 2 of 12 joints; axis direction is always inferred from the part name; position of the axis on the object is unknown. Possible next steps: look up the hinge's own page for a door's angle; restrict sources to the maker's domain; fix the hinge 2-pack count.
 
 ## Waiting on the owner
 
@@ -121,9 +126,10 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.21 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 & up to $4 for coding agent 3 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.64 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
 | 2026-12-19 | B2 & B3 development & a 5-product smoke test (17 requests, 11 web searches) | up to $3 | about $0.18 (ledger estimate) |
 | 2026-12-19 | B4 & B5 development & a 12-page extraction check (two runs) | up to $3 | about $0.033 |
+| 2026-12-19 | B11 joints: development & an 11-product run (45 requests, 23 web searches, 10 PDF manuals) | up to $4 | about $0.43 |

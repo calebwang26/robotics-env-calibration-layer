@@ -8,6 +8,7 @@ checks that it is well formed, & saves / loads it as JSON.
 
 Two small classes:
     ParamEstimate   one parameter: mean, std, units, source, optional reference
+                    & optional note
     ObjectEstimate  one object: id, label, measured size, & its parameters
 
 Bad input (negative std, unknown source, missing units, ...) raises
@@ -25,7 +26,16 @@ from dataclasses import dataclass, field
 
 # Written into every file. Bump it when the format changes in a way old readers
 # would misread; `from_dict` refuses versions it does not know.
-FORMAT_VERSION = 1
+#
+#   version 1  the original format
+#   version 2  adds the optional per-parameter `note` & the source value
+#              "similar_material"
+#
+# Files are always WRITTEN as the newest version. Version 1 files are still
+# READ: they are simply version 2 files with no notes, so nothing saved before
+# the change breaks.
+FORMAT_VERSION = 2
+READABLE_VERSIONS = (1, 2)
 
 # Where a number came from. Later layers use this to decide how much to trust
 # it, & the write-up uses it to show which layer supplied each value.
@@ -34,6 +44,7 @@ SOURCES = {
     "near_match": "specs of a similar product, found by search",
     "learned_estimator": "predicted by the trained estimator (Part B step 6)",
     "material_table": "looked up in a material table (friction, density)",
+    "similar_material": "derived from sourced values of similar materials, not measured for this one",
     "calibration": "calibrated by pushing (Part A)",
     "measured": "measured by hand, e.g. on a kitchen scale",
     "default": "a fallback value with no evidence behind it",
@@ -69,8 +80,15 @@ class ParamEstimate:
     """One parameter as a Gaussian: mean +- std, in `units`, from `source`.
 
     std is one standard deviation in the same units as mean. 0 means "known
-    exactly". reference is optional free text saying where to check the value,
-    usually a URL.
+    exactly".
+
+    reference is optional text saying WHERE to check the value: a URL, or a
+    few URLs joined with "; ". Keep it to that, so a reader can follow it.
+
+    note is optional free text for humans saying HOW the value was arrived at
+    or what to be careful about ("kinetic friction against any surface, grade
+    C, one source"). Code should not parse it. It was added in format version
+    2; before that, such remarks were squeezed into reference.
     """
 
     mean: float
@@ -78,6 +96,7 @@ class ParamEstimate:
     units: str
     source: str
     reference: str | None = None
+    note: str | None = None
 
     def __post_init__(self):
         # frozen=True blocks normal assignment, so the cleaned-up floats are
@@ -95,6 +114,8 @@ class ParamEstimate:
                 f"unknown source {self.source!r}; allowed: {', '.join(SOURCES)}")
         if self.reference is not None and not isinstance(self.reference, str):
             raise EstimateError(f"reference must be text or null, got {self.reference!r}")
+        if self.note is not None and not isinstance(self.note, str):
+            raise EstimateError(f"note must be text or null, got {self.note!r}")
 
 
 @dataclass(frozen=True)
@@ -143,7 +164,7 @@ class ObjectEstimate:
 
 
 def to_dict(est):
-    """ObjectEstimate -> plain dict that json can write."""
+    """ObjectEstimate -> plain dict that json can write (always the newest version)."""
     return {
         "version": FORMAT_VERSION,
         "id": est.id,
@@ -151,7 +172,7 @@ def to_dict(est):
         "dimensions_m": None if est.dimensions_m is None else list(est.dimensions_m),
         "params": {
             name: {"mean": p.mean, "std": p.std, "units": p.units,
-                   "source": p.source, "reference": p.reference}
+                   "source": p.source, "reference": p.reference, "note": p.note}
             for name, p in est.params.items()
         },
     }
@@ -159,18 +180,28 @@ def to_dict(est):
 
 _OBJECT_KEYS = {"version", "id", "label", "dimensions_m", "params"}
 _PARAM_REQUIRED = ("mean", "std", "units", "source")
-_PARAM_KEYS = {*_PARAM_REQUIRED, "reference"}
+# Which keys a parameter may have, by file version. `note` did not exist in
+# version 1, so a version 1 file that carries one is malformed.
+_PARAM_KEYS = {1: {*_PARAM_REQUIRED, "reference"},
+               2: {*_PARAM_REQUIRED, "reference", "note"}}
 
 
 def from_dict(d):
-    """Plain dict (as read from JSON) -> ObjectEstimate. Raises EstimateError."""
+    """Plain dict (as read from JSON) -> ObjectEstimate. Raises EstimateError.
+
+    Reads every version in READABLE_VERSIONS. The result is the same kind of
+    object whatever the file's version; saving it again writes the newest.
+    """
     if not isinstance(d, dict):
         raise EstimateError(f"an estimate must be a JSON object, got {type(d).__name__}")
     if "version" not in d:
         raise EstimateError("missing 'version'")
-    if d["version"] != FORMAT_VERSION:
+    version = d["version"]
+    # bool is excluded because True == 1 in Python.
+    if isinstance(version, bool) or version not in READABLE_VERSIONS:
         raise EstimateError(
-            f"unsupported version {d['version']!r}; this code reads version {FORMAT_VERSION}")
+            f"unsupported version {version!r}; this code reads versions "
+            f"{', '.join(str(v) for v in READABLE_VERSIONS)}")
     # Unknown keys are refused rather than ignored: a typo like "lable" or
     # "stdev" should fail loudly, not silently drop the value.
     extra = set(d) - _OBJECT_KEYS
@@ -187,7 +218,7 @@ def from_dict(d):
         where = f"params[{name!r}]"
         if not isinstance(p, dict):
             raise EstimateError(f"{where} must be a JSON object")
-        extra = set(p) - _PARAM_KEYS
+        extra = set(p) - _PARAM_KEYS[version]
         if extra:
             raise EstimateError(f"{where}: unknown field(s): {', '.join(sorted(extra))}")
         for key in _PARAM_REQUIRED:
