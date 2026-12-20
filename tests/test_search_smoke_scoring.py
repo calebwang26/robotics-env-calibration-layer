@@ -53,3 +53,17 @@ def test_heldout_list_keeps_its_promises():
     assert sum("siblings" in p["tags"] for p in held) >= 6
     # Every product's rule accepts a page titled with its own name.
     assert all(p["kg"] > 0 and p["must"] for p in held)
+
+
+def test_second_heldout_list_is_new():
+    ids = {p["id"] for p in smoke.HELDOUT2}
+    assert len(smoke.HELDOUT2) == 10 == len(ids)
+    assert not ids & ({p["id"] for p in smoke.DEV} | {p["id"] for p in smoke.HELDOUT})
+
+
+def test_third_heldout_list_is_new():
+    ids = {p["id"] for p in smoke.HELDOUT3}
+    assert len(smoke.HELDOUT3) == 10 == len(ids)
+    earlier = smoke.DEV + smoke.HELDOUT + smoke.HELDOUT2
+    assert not ids & {p["id"] for p in earlier}
+    assert all(0 < p["kg"] < 2 for p in smoke.HELDOUT3)

@@ -1,0 +1,93 @@
+# physest/geometry: mass properties from an object's real shape
+
+Tracker item B23. The scene builder used to treat every object as a uniform
+box with its mass in the middle. The real pipeline starts from a 3D scan at
+true scale, so the real shape is available. This package turns a shape plus a
+mass into the numbers a simulator needs to spin & tip the object correctly:
+
+- **volume**
+- **center of mass** (for uniform density, the shape's centroid)
+- **inertia tensor** about the center of mass (how hard the object is to spin
+  about each axis), plus its **principal axes & moments** (the object's
+  natural spin axes & the inertia about each)
+
+Everything is numpy & the standard library; no new dependency.
+
+```python
+from physest.geometry import read_mesh, mass_properties
+
+vertices, faces = read_mesh("mug.obj")            # .obj, .ply, .stl or .glb
+p = mass_properties(vertices, faces, mass=0.35,   # kg
+                    scale=0.001)                  # the file is in millimeters
+p.volume, p.center_of_mass, p.inertia             # m^3, m, kg*m^2
+p.com_offset        # center of mass relative to the bounding-box center
+p.principal_moments, p.principal_axes
+p.method, p.note    # how it was computed & why: pass these on
+```
+
+## The one big assumption
+
+**Uniform density.** A hollow toy & a solid one have the same surface, & this
+code cannot tell them apart. The arithmetic is exact; the assumption is the
+error. How wrong it typically is gets measured against X-ray-derived data in
+the next step of B23 (see RESULTS.md, section B23, once that lands).
+
+## Files
+
+| file | what it holds |
+|---|---|
+| `mass_properties.py` | `mass_properties` (the front door), the exact integrals, the voxel fill, mesh cleaning & checks |
+| `mesh_io.py` | `read_mesh` & one small reader per format |
+
+## How it decides what to do
+
+1. **Weld.** Vertices at the same place are merged (STL & textured meshes
+   repeat them), & collapsed or duplicate triangles are dropped.
+2. **Check.** Every edge should belong to exactly two triangles that run
+   along it in opposite directions. Counted: open edges (holes), crowded
+   edges (fins, overlapping parts), flipped edges (a triangle facing inwards).
+3. **Integrate.**
+   - All counts zero → `method = "mesh"`: exact sums over tetrahedra. An
+     all-inwards-facing mesh is handled & noted.
+   - Otherwise → `method = "voxel"`: the solid is rebuilt from small cubes
+     (64 along the longest side by default) by shooting rays along x, y & z &
+     counting surface crossings, with a majority vote of the three directions
+     so a hole seen by one direction is outvoted. If the directions disagree
+     on more than 1% of cubes (stray or overlapping surfaces inside), it
+     switches to trusting only the outer skin, which fills in closed cavities
+     & says so in the note.
+   - If even that comes out empty (a flat sheet) → `method = "bounding_box"`,
+     flagged `LAST RESORT` in the note.
+
+The task brief offered "convex hull or voxel fill" as the fallback; this uses
+voxel fill only. A convex hull fills in every dent & handle (a mug becomes a
+solid cylinder plus a wedge), which moves the center of mass, & a correct 3D
+hull is a fair amount of code. The voxel fill keeps concave shapes concave.
+
+## Accuracy, measured in the tests
+
+- Box, tetrahedron, L-shaped prism, hollow box, cup: exact method matches
+  hand-worked formulas to rounding error.
+- Moving & turning a mesh moves & turns the answer exactly.
+- Voxel fill at 64 cubes: volume within 3%, center of mass within 1.5% of
+  the object's length, inertia within 4%, on an ellipsoid with a hole, with
+  10% of triangles flipped, or with stray triangles through it.
+
+On one real scan (an XDen-1K mesh, 282k triangles, watertight after welding):
+exact method 0.8 s; voxel fill 0.7 s & within 0.7% on volume, 0.3% of length
+on center of mass, 0.8% on inertia. With 2% of its triangles deleted the
+voxel fill gives the same answer.
+
+## Limits
+
+- Self-intersecting but edge-clean meshes (two closed parts pushed into each
+  other) pass the check & count the overlap twice. Only a volume larger than
+  the bounding box is caught.
+- A closed surface made of several separate closed parts is treated as one
+  solid of one density.
+- GLB: uncompressed only (no Draco / meshopt); OBJ: no curves or groups
+  logic; PLY: text or little-endian binary; faces with more than three
+  corners are split as a fan, which is exact only for convex faces.
+- Units are whatever the file uses. Pass `scale` to get meters.
+
+Tests: `uv run python -m pytest tests/test_geometry.py`

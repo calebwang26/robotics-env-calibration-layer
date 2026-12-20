@@ -47,6 +47,7 @@ prints the trace & writes the estimate to data/estimates/<id>.json.
 import argparse
 import dataclasses
 import json
+import math
 import os
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
@@ -59,6 +60,9 @@ from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
 from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
 from physest.search.fetch import FetchError, fetch_page
+from physest.search.extract import object_counts, pack_count
+from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
+                                  stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
                                   model_text_found)
 from physest.search.search import (AMAZON_DOMAINS, DEFAULT_FETCH_PAGES,
@@ -122,6 +126,43 @@ DENSITY_OVER_FACTOR = 1.2
 # objects such as mugs & bottles sit at roughly 5 to 30%.
 MIN_FILL_FRACTION = 0.01
 
+# The same checks failing means the chosen page's data can't be right for
+# this object, however well its text matched. The mass is then kept only as a
+# rough guide: it is relabelled a near match & its std is raised to at least
+# this fraction of the mean, & the run is flagged.
+SANITY_FAIL_REL_STD = 0.50
+
+# When a failed density check BLOCKS the mass (search then gives no mass)
+# instead of only downgrading it. Two bounds, either is enough:
+#   - denser than solid steel (or than the object's own described material,
+#     if that is denser still: brass, lead), with the usual 20% slack. Hardly
+#     anything in a home or shop is, so this holds whatever the object is
+#     made of, & also when its material is unknown (a set of 12 padlocks
+#     came out at 37,000 kg/m^3; a pack of markers taken for one, 24,000);
+#   - more than SANITY_BLOCK_FACTOR times the densest material the object
+#     was described as. The described material is what the surface looks
+#     like; a motor or a battery inside can be a few times denser, so up to
+#     this factor the mass is only downgraded (wide std, flagged). 3 is a
+#     judgment call, set with one case in view: a cordless drill described
+#     as rubber & plastic at 2.8 times solid rubber, where the weight was
+#     right & the size table was wrong.
+# A mass that is far too LIGHT is always downgraded, never blocked: there
+# the measured size is as likely to be the wrong number.
+SANITY_BLOCK_FACTOR = 3.0
+SANITY_BLOCK_DENSITY = 8050.0  # kg/m^3, the top of the range for steel
+BLOCK_MARK = "Too dense to be this object: BLOCKED"
+
+# ---- editions of one model --------------------------------------------------------
+# One maker often sells a model in several colours or editions, each with its
+# own page & a slightly different listed weight. Exact pages on the SAME site
+# whose weights differ by more than this are treated as such editions: the
+# estimate is their midpoint & half their range goes into the std. The photo
+# check is not asked to pick one: tried on a live case, it called the right
+# edition a "sibling" & the wrong one "same". A page that an earlier photo
+# check already ruled out is no longer exact, so it does not count. 2% is
+# above rounding & below any real edition difference seen so far.
+EDITION_TOL = 0.02
+
 # Two "exact" pages whose masses differ by more than this fraction disagree:
 # one of them is wrong, or they are different variants. The chosen page's
 # value is kept (the maker's own page is preferred when choosing), the
@@ -164,6 +205,8 @@ class CandidateTrace:
     maker: bool = False        # the page is on the brand's own website
     photo_check: PhotoCheck | None = None  # None: this page was not checked
     round: int = 1             # 1: first search; 2: found after the second reading
+    insane: str = ""           # if set, this page's mass failed the data sanity check: why
+    pack: str = ""             # if set, the listing is for several units: what was done
 
 
 @dataclass
@@ -180,6 +223,7 @@ class PipelineTrace:
     revision: Revision | None = None   # the second reading, if one was made
     revised_description: ObjectDescription | None = None  # set if it changed anything
     extra_query: str = ""              # the one extra search that was run, if any
+    blocked_mass: ParamEstimate | None = None  # a mass the sanity check refused, if any
     candidates: list = field(default_factory=list)  # CandidateTrace, in reading order
     chosen: int | None = None          # index into `candidates`
     chosen_why: str = ""
@@ -268,11 +312,13 @@ def choose_candidate(traces):
     """Pick the page to build the estimate from. Returns (index or None, why).
 
     Order of preference, each a tie-break for the one before:
-      1. a page that yields a mass at all beats one that doesn't;
+      1. a page that yields a mass at all beats one that doesn't, & a mass
+         that passes the data sanity check beats one that fails it;
       2. better match level (exact > near > none);
       3. what the photo check said: "same" beats a page not checked yet,
          which beats "unclear" or "sibling";
-      4. an item weight beats a shipping weight;
+      4. an item weight beats a net weight (contents only), which beats a
+         shipping weight;
       5. the brand's own website beats a reseller: when they disagree the
          maker is the authority on its own product;
       6. a single item weight beats a midpoint of several;
@@ -283,12 +329,14 @@ def choose_candidate(traces):
     def key(i):
         t = traces[i]
         specs, verdict = t.specs, t.verdict
-        weight_rank = 2 if specs.item_weight else 1 if specs.shipping_weight else 0
+        weight_rank = (3 if specs.item_weight else 2 if specs.net_weight
+                       else 1 if specs.shipping_weight else 0)
         unambiguous = specs.item_weight_spread is None
         labelled = bool(specs.item_weight) and UNLABELLED_NOTE not in specs.item_weight.note
         dim_err = verdict.dimension_error if verdict.dimension_error is not None else 1e9
         checked = _CHECK_RANK[t.photo_check.relation if t.photo_check else None]
-        return (t.mass is not None, _LEVEL_RANK[verdict.level], checked, weight_rank, t.maker,
+        return (t.mass is not None, not t.insane, _LEVEL_RANK[verdict.level], checked,
+                weight_rank, t.maker,
                 unambiguous, labelled, verdict.score, -dim_err, -i)
 
     read = [i for i, t in enumerate(traces) if t.verdict is not None]
@@ -302,7 +350,8 @@ def choose_candidate(traces):
     if t.mass is None:
         return best, (f"best match is '{t.verdict.level}' but no matching page lists a "
                       "weight, so search gives no mass")
-    kind = "an item weight" if t.specs.item_weight else "only a shipping weight"
+    kind = ("an item weight" if t.specs.item_weight else
+            "a net weight of the contents" if t.specs.net_weight else "only a shipping weight")
     if t.maker:
         kind += ", on the maker's own site"
     others = sum(1 for i in read if i != best and traces[i].mass is not None)
@@ -354,24 +403,41 @@ def friction_from_materials(names, against=None):
     return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
 
 
-def density_check(mass_kg, dimensions_m, names):
+def density_check(mass_kg, dimensions_m, names, packaged=False):
     """Compare the mass with what the named materials allow for this size.
 
     Returns (note, flag): exactly one is a non-empty string, or both are empty
-    when the check can't be made. A flag means "do not trust this mass, the
-    size or the material without looking"; nothing is changed either way.
+    when the check can't be made. A flag means the mass is not to be trusted:
+    the caller downgrades it, or drops it when the flag carries BLOCK_MARK
+    (see SANITY_BLOCK_FACTOR).
+
+    packaged=True is for a packaged consumable (a box of sugar, a can of
+    soup): the named material is the packaging, & what is inside is often
+    denser than cardboard, so only the steel bound is applied from above.
     """
-    rows = [r for r in (resolve_material(n) for n in names) if r is not None and r.has_density]
-    if not rows or not dimensions_m or not mass_kg:
+    if not dimensions_m or not mass_kg:
         return "", ""
     volume = dimensions_m[0] * dimensions_m[1] * dimensions_m[2]
     box_density = mass_kg / volume
-    densest = max(rows, key=lambda r: r.density_high)
+    rows = [r for r in (resolve_material(n) for n in names) if r is not None and r.has_density]
+    densest = max(rows, key=lambda r: r.density_high) if rows else None
+    top_name, top = "steel", SANITY_BLOCK_DENSITY
+    if densest is not None and densest.density_high > top:
+        top_name, top = densest.name, densest.density_high
+    if box_density > top * DENSITY_OVER_FACTOR:
+        return "", (f"density check FAILED: {mass_kg:.3g} kg in a {volume * 1e3:.3g} litre "
+                    f"bounding box is {box_density:,.0f} kg/m^3, above solid {top_name} "
+                    f"({top:,.0f}). The mass or the size is wrong. {BLOCK_MARK}")
+    if not rows:
+        return "", ""
     lightest = min(rows, key=lambda r: r.density_low)
-    if box_density > densest.density_high * DENSITY_OVER_FACTOR:
+    if box_density > densest.density_high * DENSITY_OVER_FACTOR and not packaged:
+        block = (f" {BLOCK_MARK}" if box_density > densest.density_high * SANITY_BLOCK_FACTOR
+                 else "")
         return "", (f"density check FAILED: {mass_kg:.3g} kg in a {volume * 1e3:.3g} litre "
                     f"bounding box is {box_density:,.0f} kg/m^3, above solid {densest.name} "
-                    f"({densest.density_high:,.0f}). The mass, the size or the material is wrong")
+                    f"({densest.density_high:,.0f}). The mass, the size or the material is "
+                    f"wrong.{block}")
     if box_density < lightest.density_low * MIN_FILL_FRACTION:
         return "", (f"density check FAILED: {box_density:,.1f} kg/m^3 for the bounding box is "
                     f"under {MIN_FILL_FRACTION:.0%} of solid {lightest.name} "
@@ -380,6 +446,65 @@ def density_check(mass_kg, dimensions_m, names):
     main_density = (main.density_low + main.density_high) / 2
     return (f"density check passed: bounding-box density {box_density:,.0f} kg/m^3 is "
             f"{box_density / main_density:.0%} of solid {main.name}", "")
+
+
+def page_density_flag(specs, names):
+    """A flag if the page's OWN weight & size can't both be right: together
+    they are denser than the solid material. Empty string otherwise."""
+    rows = [r for r in (resolve_material(n) for n in names) if r is not None and r.has_density]
+    if not rows or specs is None or specs.item_weight is None or not specs.dimensions_m:
+        return ""
+    volume = specs.dimensions_m[0] * specs.dimensions_m[1] * specs.dimensions_m[2]
+    densest = max(rows, key=lambda r: r.density_high)
+    box_density = specs.item_weight.value / volume
+    if box_density > densest.density_high * DENSITY_OVER_FACTOR:
+        return (f"page data check FAILED: the page's own weight ({specs.item_weight.value:.3g} "
+                f"kg) & size give {box_density:,.0f} kg/m^3, above solid {densest.name} "
+                f"({densest.density_high:,.0f}). Its weight or its size is wrong")
+    return ""
+
+
+def revision_problem(description, revision, pages_read, dimensions_m):
+    """Why a second reading's correction must be refused, or "" if it may stand.
+
+    pages_read  the (title, url, specs, relation) list the second reading saw
+
+    Two rules, both checked here in code, not left to the model:
+      1. `model_text` of the first reading is text read off the object. Any
+         part of it that carries a number (a size, a model number) must
+         survive in the corrected name.
+      2. A correction that names a quantity the first reading did not (its
+         printed text or its search queries) changes the size or variant. It
+         stands only if the page it cites lists a size within DIM_CLOSE_TOL
+         of the measured one.
+    """
+    after = quantities(f"{revision.model_text or ''} {revision.query}")
+    for printed in sorted(quantities(description.model_text) - after):
+        return f"it would drop '{printed}', which the first reading read off the object"
+    squashed = "".join(c for c in (revision.model_text or "").lower() if c.isalnum())
+    for token in (description.model_text or "").split():
+        core = "".join(c for c in token.lower() if c.isalnum())
+        if any(c.isdigit() for c in core) and any(c.isalpha() for c in core) \
+                and not quantities(token) and core not in squashed:
+            return (f"it would drop '{token}', which the first reading read off the object")
+    before = quantities(" ".join([description.model_text or "", *description.search_queries]))
+    new = after - before
+    if not new:
+        return ""
+    named = ", ".join(sorted(new))
+    if not dimensions_m:
+        return f"it names a new size ({named}) & there is no measured size to support it"
+    if not revision.support_page:
+        return f"it names a new size ({named}) without a page whose stated size supports it"
+    listed = pages_read[revision.support_page - 1][2].dimensions_m
+    if not listed:
+        return (f"it names a new size ({named}), but the page it cites "
+                f"([{revision.support_page}]) states no size")
+    error = dimension_error(dimensions_m, listed)
+    if error > DIM_CLOSE_TOL:
+        return (f"it names a new size ({named}), but the page it cites "
+                f"([{revision.support_page}]) is {error:.0%} off the measured size")
+    return ""
 
 
 def default_center_of_mass(dimensions_m):
@@ -394,6 +519,13 @@ def default_center_of_mass(dimensions_m):
             std, note = COM_STD_M_WITHOUT_SIZE, COM_NOTE_WITHOUT_SIZE
         out[name] = ParamEstimate(mean=0.0, std=std, units="m", source="default", note=note)
     return out
+
+
+def _material_names(description):
+    """The describer's materials, contact material first."""
+    contact = ((description.contact_material,) if description.contact_material
+               else description.materials[:1])
+    return (*contact, *(m for m in description.materials if m not in contact))
 
 
 def _label(description):
@@ -452,20 +584,38 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     spent_before = len(ledger.read(cache.root))
     trace = PipelineTrace(query=query, blocked_domains=blocked_domains)
 
-    def finish(mass=None, material_names=()):
+    def finish(mass=None, material_names=(), specs=None):
         """Assemble the estimate from whatever was found & close the trace."""
         params = {}
-        if mass is not None:
-            params["mass"] = mass
         friction, trace.material, note = friction_from_materials(material_names, against)
         params["friction"] = friction
         trace.notes.append(note)
         if mass is not None:
-            note, flag = density_check(mass.mean, query.dimensions_m, material_names)
+            # Sanity check of the chosen page's data, separate from the photo
+            # check (which asks "is this the product", not "are its numbers
+            # sane"): the mass against our measured size, & the page's own
+            # weight against its own size, both against what the material
+            # allows. A failure downgrades the mass & is flagged.
+            note, flag = density_check(mass.mean, query.dimensions_m, material_names,
+                                       packaged=bool(specs and specs.net_weight))
             if note:
                 trace.notes.append(note)
-            if flag:
-                trace.flags.append(flag)
+            failed = [f for f in (flag, page_density_flag(specs, material_names)) if f]
+            trace.flags += failed
+            if any(BLOCK_MARK in f for f in failed):
+                trace.notes.append("the mass found was blocked by the data sanity check "
+                                   "(see the flags), so search gives no mass")
+                trace.blocked_mass = mass
+                mass = None
+            elif failed:
+                mass = dataclasses.replace(
+                    mass, source="near_match",
+                    std=max(mass.std, SANITY_FAIL_REL_STD * mass.mean),
+                    note="; ".join(n for n in (
+                        mass.note, "the data sanity check failed (see the flags), so this "
+                                   "is a rough guide only & its std was widened") if n))
+            if mass is not None:
+                params = {"mass": mass, **params}
         params.update(default_center_of_mass(query.dimensions_m))
         trace.notes.append("center of mass is the project's wide default (no evidence)")
         trace.cost = ledger.total(cache.root, since=spent_before)
@@ -536,8 +686,51 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         """(Re)compute one page's verdict & mass from everything known about it."""
         relation = t.photo_check.relation if t.photo_check else None
         t.verdict = check_match(query, described, pages[id(t)], t.specs, photo_check=relation)
-        t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m)
+        # Without a brand read off the object, a page can only be a
+        # look-alike of the same kind, whatever the photo check says.
+        # A listing for several units ("pack of 12"): read from the title &
+        # the weight quotes. If the describer's own words give the same
+        # count, our object IS that pack & nothing is divided.
+        s = t.specs
+        count, phrase = pack_count(pages[id(t)].title, *(
+            v.quote for v in (s.item_weight, s.shipping_weight, s.net_weight) if v))
+        ours = object_counts(described.model_text, *described.features,
+                             *described.search_queries)
+        net_only = s.item_weight is None and s.net_weight is not None
+        t.pack = ""
+        if count is None:
+            t.pack = f"'{phrase}': several units, count not stated, so no mass from this page"
+        elif count > 1 and count in ours:
+            count = 1
+        elif count > 1 and net_only:
+            t.pack = (f"'{phrase}': a listing for {count}; the net weight is taken as "
+                      "one unit's (what its label prints), so not divided")
+        elif count > 1:
+            t.pack = f"'{phrase}': weight divided by {count}"
+        # Another size of a packaged product: the object's own label states
+        # an amount ("NET WT 10.5 OZ") & this page's net weight is a different
+        # one (30.5 oz). Its weight says nothing about ours, whatever the
+        # photo check thought, so the page gives no mass.
+        other_size = ""
+        if s.net_weight is not None:
+            other_size = stated_size_conflict(described.model_text, s.net_weight.quote)
+        if other_size:
+            t.pack = (t.pack + "; " if t.pack else "") + (
+                f"another size of this product ({other_size}), so no mass from this page")
+            count = None
+        t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m, photo_check=relation,
+                                 identified=bool(described.brand), pack_count=count)
         t.maker = is_maker_page(described.brand, t.url)
+        # Data sanity, per page, so that a page with an impossible number
+        # (0.28 g for a mug) loses to a sane one instead of being chosen.
+        t.insane = ""
+        if t.mass is not None:
+            names = (*_material_names(described), *t.specs.materials)
+            _, flag = density_check(t.mass.mean, query.dimensions_m, names,
+                                    packaged=bool(t.specs.net_weight))
+            t.insane = flag or page_density_flag(t.specs, names)
+            if BLOCK_MARK in t.insane:
+                t.mass = None  # physically impossible for this object: not a candidate
 
     def photo_check_best(described, budget):
         """Check the best page against the photo; if the answer is not "same"
@@ -586,6 +779,12 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             trace.revision = revise(query, description, read_so_far)
         except VerifyError as e:
             trace.errors.append(f"second reading failed: {e}")
+        if trace.revision is not None and trace.revision.changed:
+            problem = revision_problem(description, trace.revision, read_so_far,
+                                       query.dimensions_m)
+            if problem:
+                trace.revision = dataclasses.replace(trace.revision, changed=False,
+                                                     rejected=problem)
         # One more search, at most: for the corrected name if the second
         # reading changed it; otherwise, if no page read so far gives a mass,
         # for the product's spec sheet.
@@ -629,13 +828,41 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     if trace.chosen is None:
         return finish(material_names=description.materials)
     chosen = trace.candidates[trace.chosen]
+    if chosen.mass is None:
+        # Say so when the reason is a block, not a missing weight.
+        trace.flags += [f"{t.url}: {t.insane}" for t in trace.candidates
+                        if BLOCK_MARK in t.insane]
+        trace.notes += [f"{t.url}: {t.pack}" for t in trace.candidates
+                        if t.pack and "no mass" in t.pack]
+
+    # Editions of one model (see EDITION_TOL): other exact pages on the chosen
+    # page's site with a different weight.
+    def editions():
+        host = urlparse(chosen.url).netloc.lower()
+        return [t for t in trace.candidates
+                if t is not chosen and t.mass is not None and t.verdict.level == "exact"
+                and urlparse(t.url).netloc.lower() == host
+                and abs(t.mass.mean - chosen.mass.mean) > EDITION_TOL * chosen.mass.mean]
+
     mass = chosen.mass
+    same_model = editions() if mass is not None and chosen.verdict.level == "exact" else []
+    if same_model:
+        values = [mass.mean] + [t.mass.mean for t in same_model]
+        middle, half_range = (max(values) + min(values)) / 2, (max(values) - min(values)) / 2
+        text = (f"{len(same_model)} other exact page(s) on the same site list this model at "
+                f"{', '.join(f'{t.mass.mean:.3g}' for t in same_model)} kg against "
+                f"{mass.mean:.3g} kg here (colours or editions); the midpoint is used & "
+                "half their range is added to the std")
+        trace.flags.append(text)
+        mass = dataclasses.replace(mass, mean=middle, std=math.hypot(mass.std, half_range),
+                                   note="; ".join(n for n in (mass.note, text) if n))
 
     # Other "exact" pages that disagree on mass: keep the chosen value, say
     # so, & widen the std until the furthest of them is within one std.
     if mass is not None and chosen.verdict.level == "exact":
         rivals = [t for t in trace.candidates
                   if t is not chosen and t.mass is not None and t.verdict.level == "exact"
+                  and not any(t is e for e in same_model)
                   and abs(t.mass.mean - mass.mean) > EXACT_DISAGREE_TOL * mass.mean]
         if rivals:
             who = "the maker's page" if chosen.maker else "the chosen page"
@@ -660,7 +887,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         names = (*contact, *page_materials, *others)
     else:
         names = (*contact, *others, *page_materials)
-    return finish(mass=mass, material_names=names)
+    return finish(mass=mass, material_names=names, specs=chosen.specs)
 
 
 # ---- printing & saving -------------------------------------------------------------------------
@@ -700,7 +927,8 @@ def format_trace(estimate, trace):
             out.append(f"    SKIPPED: {t.skipped}")
             continue
         s = t.specs
-        for label, value in (("item weight", s.item_weight), ("shipping wt", s.shipping_weight)):
+        for label, value in (("item weight", s.item_weight), ("net weight ", s.net_weight),
+                             ("shipping wt", s.shipping_weight)):
             if value is not None:
                 out.append(f"    {label}: {value.value:.4g} kg  from {value.quote!r}")
                 if value.note:
@@ -708,7 +936,7 @@ def format_trace(estimate, trace):
         for n, opt in enumerate(s.item_weight_options, 1):
             out.append(f"      option {n}: {opt.value:.4g} kg (variant: {opt.note or 'no label'}) "
                        f"from {opt.quote!r}")
-        if s.item_weight is None and s.shipping_weight is None:
+        if s.item_weight is None and s.shipping_weight is None and s.net_weight is None:
             out.append("    no weight found on this page")
         if s.dimensions_m:
             out.append("    listed size: " + " x ".join(f"{x * 100:.1f}" for x in s.dimensions_m)
@@ -724,6 +952,10 @@ def format_trace(estimate, trace):
             out.append(f"      - {reason}")
         if t.mass is not None:
             out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg")
+        if t.pack:
+            out.append(f"    pack: {t.pack}")
+        if t.insane:
+            out.append(f"    SANITY: {t.insane}")
 
     if trace.revision is not None:
         r = trace.revision
@@ -731,6 +963,9 @@ def format_trace(estimate, trace):
         if r.changed:
             out.append(f"corrected to: {r.brand or ''} {r.model_text or ''}".rstrip())
             out.append(f"new query:    {r.query}")
+        elif r.rejected:
+            out.append(f"it proposed: {r.brand or ''} {r.model_text or ''}".rstrip())
+            out.append(f"REFUSED:      {r.rejected}")
         else:
             out.append("nothing better than the first reading")
         out.append(f"reason:       {r.reason}")
