@@ -37,8 +37,8 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
 | B1 | Data: ABO listings loader. 31,493 usable training products (weight & all three dimensions), ABO-500 benchmark objects excluded. No hand-weighed objects (owner's decision) | done | coding agent | [#5](https://github.com/calebwang26/robotics-env-calibration-layer/pull/5) |
-| B2 | Object describer | in progress | coding agent 3 | |
-| B3 | Search with cache | in progress | coding agent 3 | |
+| B2 | Object describer (reads brand & product text off photos) | done | coding agent 3 | [#7](https://github.com/calebwang26/robotics-env-calibration-layer/pull/7) |
+| B3 | Web search with on-disk cache & a usage ledger; about 3 cents per object. No reverse image search | done | coding agent 3 | [#7](https://github.com/calebwang26/robotics-env-calibration-layer/pull/7) |
 | B4 | Match checker | in progress | coding agent 4 | |
 | B5 | Spec extractor | in progress | coding agent 4 | |
 | B6 | Material table: 50 materials, 39 with a sourced friction range & 41 with density ([#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), done). Still open: split static & kinetic friction (coding agent 2); turn search results into estimates (coding agent 4) | in progress | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6) |
@@ -88,6 +88,10 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - Material table: most friction rows come from one compiled handbook site, not primary measurements; static & kinetic values are merged, so some ranges are very wide (cast iron 0.15 to 1.1).
 - Material table: no sourced friction for bamboo, MDF, particleboard, hardboard, cork, polypropylene, polycarbonate, silicone & three foams; several means sit at or below Part A's trained friction floor of 0.2 (ABS 0.14).
 
+- Search smoke test (5 ABO products, Amazon blocked): brand & label text were read correctly on 3; the 2 with no visible brand got only look-alike results; none of the 5 yielded an independent page stating the weight.
+- ABO is mostly Amazon's own brands (AmazonBasics, Stone & Beam, Rivet, 365), so it is a poor test set for search: with Amazon blocked there is often no other page. A mirror site (desertcart) leaked the Amazon listing past the block.
+- Search: model-written snippets are hints only; fetched page text is capped at about 5,000 tokens, so specs low on a page can be cut; some sites refuse fetches.
+
 ## Waiting on the owner
 
 - Should B11 (joints from manuals) move ahead of the search layer, & should Part A gain a "calibrate a drawer or door" item?
@@ -113,7 +117,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: $0 on each. Allowed for development tests in progress: up to $3 each for coding agents 3 & 4 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $0.18 on the API, $0 on AWS. Allowed for a development test in progress: up to $3 for coding agent 4 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
+| 2026-12-19 | B2 & B3 development & a 5-product smoke test (17 requests, 11 web searches) | up to $3 | about $0.18 (ledger estimate) |
