@@ -23,8 +23,16 @@ Mass & inertia. Four numbers (mass, friction, com_x, com_y) do not say how
     the mass is spread inside the object, so one assumption is needed: the
     object turns about its center of mass like a uniform box of the same size
     & mass. The center of mass is then moved sideways by (com_x, com_y) in
-    the box's own frame; it stays at mid-height because the format has no
-    com_z.
+    the box's own frame, & stays at mid-height.
+
+Real shape (tracker item B23). An estimate may also carry `com_z` & all three
+    of `inertia_xx`, `inertia_yy`, `inertia_zz`, for example computed from a
+    scan mesh by `scenes.shape.object_from_mesh`. Then those are used instead
+    of mid-height & the uniform-box formula. Inertia is mass times a number
+    that depends on shape only, so the builder keeps the estimate's
+    inertia / mass ratio & multiplies it by whatever mass was chosen: a
+    sampled or overridden mass carries its inertia along. What the object
+    collides with is still its bounding box, whatever its real shape.
 
 Friction. The estimate's `friction` is "this object against the table". Each
     object's geom carries that value & has priority 1; the table has priority
@@ -77,6 +85,14 @@ MIN_FRICTION = 0.01  # friction must be > 0
 # of the half-width, because a box balanced on its very edge is degenerate.
 COM_MAX_FRACTION = 0.9
 
+# Optional parameters that describe the real shape (B23). An object "has a
+# shape" when its estimate holds all three inertia values.
+INERTIA_NAMES = ("inertia_xx", "inertia_yy", "inertia_zz")
+SHAPE_NAMES = ("com_z",) + INERTIA_NAMES
+MIN_INERTIA = 1e-12  # kg*m^2; inertia must be > 0
+# A sampled shape factor is kept at least this far above zero.
+MIN_SHAPE_FACTOR = 0.05
+
 MODES = ("mean", "sample")
 
 
@@ -98,6 +114,33 @@ def param_limits(size_m):
         "com_x": (-COM_MAX_FRACTION * size_m[0] / 2, COM_MAX_FRACTION * size_m[0] / 2),
         "com_y": (-COM_MAX_FRACTION * size_m[1] / 2, COM_MAX_FRACTION * size_m[1] / 2),
     }
+
+
+def shape_limits(size_m):
+    """Valid (low, high) range of each optional shape parameter."""
+    limits = {"com_z": (-COM_MAX_FRACTION * size_m[2] / 2, COM_MAX_FRACTION * size_m[2] / 2)}
+    limits.update({name: (MIN_INERTIA, np.inf) for name in INERTIA_NAMES})
+    return limits
+
+
+def _check_shape_values(object_id, values, size_m):
+    """Refuse shape values that are incomplete, out of range or impossible."""
+    given = [n for n in INERTIA_NAMES if n in values]
+    if given and len(given) != len(INERTIA_NAMES):
+        raise SceneError(f"object {object_id!r}: give all of {', '.join(INERTIA_NAMES)} "
+                         f"or none; got only {', '.join(given)}")
+    for name, (low, high) in shape_limits(size_m).items():
+        if name in values and not low <= values[name] <= high:  # also catches NaN
+            raise SceneError(f"object {object_id!r}: {name} = {values[name]} is outside "
+                             f"the valid range [{low}, {high}]")
+    if given:
+        # No real body can have one inertia larger than the other two together
+        # (each is a sum of two of the same three non-negative spreads).
+        ixx, iyy, izz = (values[n] for n in INERTIA_NAMES)
+        if max(ixx, iyy, izz) > (ixx + iyy + izz) / 2 * (1 + 1e-9):
+            raise SceneError(f"object {object_id!r}: inertia ({ixx}, {iyy}, {izz}) is not "
+                             f"possible for a real body: one value exceeds the sum of "
+                             f"the other two")
 
 
 def _as_rng(rng):
@@ -140,7 +183,14 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
                    parameters may be given; the rest follow `mode`.
 
     Returns (params, clipped):
-        params   {object id: {"friction":, "mass":, "com_x":, "com_y":}}
+        params   {object id: {"friction":, "mass":, "com_x":, "com_y":}}, plus
+                 "com_z" & "inertia_xx/yy/zz" for objects whose estimate (or
+                 override) has them; see "Real shape" in the module docstring.
+                 In sample mode com_z is drawn like the others. Inertia is
+                 the chosen mass x the estimate's inertia / mass ratio x one
+                 random factor shared by the three axes, whose spread is the
+                 part of the inertia's std that the mass's std does not
+                 explain (the uniform-density doubt).
         clipped  one record per value that fell outside its valid range & was
                  moved to the edge: {"object", "param", "requested", "used"}.
 
@@ -171,7 +221,7 @@ def _choose(scene, mode, rng, overrides):
         estimates, defaulted_names = object_estimates(obj)
         limits = param_limits(obj.size_m)
         given = overrides.get(obj.id, {})
-        bad = set(given) - set(PARAM_NAMES)
+        bad = set(given) - set(PARAM_NAMES) - set(SHAPE_NAMES)
         if bad:
             raise SceneError(
                 f"object {obj.id!r}: unknown override parameter(s): {', '.join(sorted(bad))}")
@@ -204,7 +254,65 @@ def _choose(scene, mode, rng, overrides):
                                     "requested": float(requested), "used": value})
             values[name] = value
         params[obj.id] = values
+    # Shape values come in a second pass, so their random numbers are taken
+    # after everyone's four above: giving one object a shape leaves every
+    # other draw unchanged for the same seed.
+    for obj in scene.objects:
+        _choose_shape(obj, params[obj.id], overrides.get(obj.id, {}), mode, rng, clipped)
     return params, clipped, defaulted
+
+
+def _choose_shape(obj, values, given, mode, rng, clipped):
+    """Add com_z & inertia to one object's chosen values, if it has them.
+
+    values already holds the object's mass; inertia follows it (see "Real
+    shape" in the module docstring). Does nothing for a plain box object.
+    """
+    est = obj.estimate.params
+    has_inertia = all(n in est for n in INERTIA_NAMES)
+    wants = has_inertia or "com_z" in est or any(n in given for n in SHAPE_NAMES)
+    if not wants:
+        return
+    # Always two random numbers per shaped object, used or not.
+    noise = rng.standard_normal(2) if mode == "sample" else None
+    limits = shape_limits(obj.size_m)
+
+    def clip(name, requested):
+        value = float(np.clip(requested, *limits[name]))
+        if value != requested:
+            clipped.append({"object": obj.id, "param": name,
+                            "requested": float(requested), "used": value})
+        return value
+
+    if "com_z" in given:
+        values["com_z"] = float(given["com_z"])
+    elif "com_z" in est:
+        p = est["com_z"]
+        values["com_z"] = clip("com_z", p.mean if noise is None
+                               else p.mean + p.std * float(noise[0]))
+    if any(n in given for n in INERTIA_NAMES):
+        # Hand-given inertia is used as it is: it does not follow the mass.
+        # (_check_shape_values below insists on all three together.)
+        for name in INERTIA_NAMES:
+            if name in given:
+                values[name] = float(given[name])
+    elif has_inertia:
+        if "mass" not in est or not est["mass"].mean > 0:
+            raise SceneError(f"object {obj.id!r}: its estimate has inertia but no mass, "
+                             f"so the inertia cannot follow the chosen mass")
+        mass = est["mass"]
+        factor = 1.0
+        if noise is not None:
+            # The inertia's relative std mixes the mass's doubt & the shape's.
+            # Undo that mix to get the shape's part alone (the mass's part is
+            # already in the mass that was drawn).
+            total = float(np.mean([est[n].std / est[n].mean for n in INERTIA_NAMES]))
+            from_mass = mass.std / mass.mean
+            shape_only = np.sqrt(max(total**2 - from_mass**2, 0.0) / (1 + from_mass**2))
+            factor = max(1.0 + shape_only * float(noise[1]), MIN_SHAPE_FACTOR)
+        for name in INERTIA_NAMES:
+            values[name] = clip(name, est[name].mean * values["mass"] / mass.mean * factor)
+    _check_shape_values(obj.id, values, obj.size_m)
 
 
 def _fmt(numbers):
@@ -271,6 +379,11 @@ def _check_params(model, params):
                 raise SceneError(
                     f"object {object_id!r}: {name} = {values[name]} is outside "
                     f"the valid range [{low}, {high}]")
+        unknown = set(values) - set(PARAM_NAMES) - set(SHAPE_NAMES)
+        if unknown:
+            raise SceneError(
+                f"object {object_id!r}: unknown parameter(s): {', '.join(sorted(unknown))}")
+        _check_shape_values(object_id, values, size_m)
 
 
 def apply_params(model, data, params):
@@ -279,6 +392,11 @@ def apply_params(model, data, params):
     params is {object id: {"friction":, "mass":, "com_x":, "com_y":}}, as
     returned by `choose_params`. Objects not named are left alone. Values
     outside the valid ranges raise SceneError (nothing is clipped here).
+
+    Optional per object: "com_z", & all three of "inertia_xx", "inertia_yy",
+    "inertia_zz" (about the center of mass, along the box's own axes).
+    Without them the center of mass is at mid-height & the inertia is that
+    of a uniform box.
 
     Safe to call on a running simulation: positions, velocities & time in
     `data` are kept, & the quantities MuJoCo derives from them are refreshed
@@ -289,8 +407,11 @@ def apply_params(model, data, params):
         body, geom = model.body(object_id).id, model.geom(object_id).id
         size_m = 2 * model.geom_size[geom]  # geom_size holds half-lengths
         model.body_mass[body] = values["mass"]
-        model.body_inertia[body] = box_inertia(values["mass"], size_m)
-        model.body_ipos[body] = [values["com_x"], values["com_y"], 0.0]
+        if INERTIA_NAMES[0] in values:
+            model.body_inertia[body] = [values[n] for n in INERTIA_NAMES]
+        else:
+            model.body_inertia[body] = box_inertia(values["mass"], size_m)
+        model.body_ipos[body] = [values["com_x"], values["com_y"], values.get("com_z", 0.0)]
         # Entry 0 is sliding friction; 1 & 2 (spinning, rolling) stay default.
         model.geom_friction[geom, 0] = values["friction"]
     # Recompute the constants MuJoCo derives from mass & inertia. mj_setConst
