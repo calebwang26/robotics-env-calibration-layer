@@ -35,8 +35,18 @@ pages, but it is free, it works without an API key, & it serves as an
 independent second opinion on the model's item weight (the agreement or
 disagreement is written into the value's `note`).
 
-The model call is one injected function, `complete(prompt, schema) -> dict`,
-so tests pass a fake & the shared on-disk cache can wrap the real one later.
+Several item weights on one page. A page may list more than one weight for
+"the product": two sizes ("15: 171 g, 15 Plus: 201 g"), or one camera with &
+without its battery. The model is asked for ALL of them, each with the page's
+own words for which variant it is, & `choose_item_weight` below then picks
+one by a fixed rule (never the model's preference), keeps every option in
+`ProductSpecs.other`, & records how far apart they are when it cannot tell
+which applies, so the estimate builder can widen its uncertainty to match.
+
+The model call is one injected function, `complete(prompt, schema) -> dict`.
+Tests pass a fake. The real one, from `make_complete`, goes through the search
+layer's single API path (llm.py), so every call is saved in the on-disk cache
+(cache.py) & costed in the usage ledger (ledger.py).
 """
 
 import json
@@ -44,12 +54,18 @@ import re
 import warnings
 
 from physest.search import units
+from physest.search.cache import Cache
+from physest.search.llm import call_claude, final_text
 from physest.search.types import Candidate, ProductSpecs, SpecValue
 
 # ---- settings -------------------------------------------------------------------
 # The cheapest current Claude model. Extraction is "find the sentence & label
 # it", which does not need a bigger model; the code checks do the rest.
 DEFAULT_MODEL = "claude-haiku-5-5"
+# Room for the model's short private reasoning plus the JSON answer.
+MAX_TOKENS = 4000
+# The cache & ledger file extraction calls under this step name.
+STEP = "extract"
 
 # The model reports "2.27 kg" & our parser reads "5 lb" from the same quote
 # ("5 lb (2.27 kg)"): both are right & differ only by the page's rounding. A
@@ -80,6 +96,25 @@ _ITEM_WORDS = ("item", "product", "net", "unit", "assembled", "without packaging
 # builder (to_estimate.py) checks for UNLABELLED_NOTE to widen its uncertainty.
 UNLABELLED_NOTE = "page says only 'weight': unclear whether packaging is included"
 SHIPPING_NOTE = "shipping weight, not item weight"
+
+# ---- settings for the several-item-weights rule (see choose_item_weight) ----
+# Two listed weights within this fraction are the same weight printed twice
+# ("171 g" in a table & "6.02 oz" in the text), not two variants.
+VARIANT_SAME_TOL = 0.02
+# When nothing says which variant is ours & the heaviest option is more than
+# this many times the lightest, no item weight is reported at all: the page
+# is listing different products (a console & its controller), & a midpoint
+# between them would describe neither. Below it, the options are close enough
+# (sizes of one product, with & without a battery) that "somewhere in this
+# range" is a useful statement. 2x is a first guess.
+VARIANT_MAX_RATIO = 2.0
+# Keys under which the options & their spread are kept in ProductSpecs.other.
+# The estimate builder (to_estimate.py) reads SPREAD_KEY.
+OPTION_KEY = "item_weight_option_{}"   # 1, 2, ...: every distinct item weight found
+SPREAD_KEY = "item_weight_spread"      # half the range of the options, in kg
+# Words in a variant label that carry no identity.
+_STOPWORDS = {"a", "an", "and", "the", "of", "for", "with", "without", "in", "to",
+              "approx", "approximately", "weight", "model", "version", "size"}
 
 
 # ---- quote verification -----------------------------------------------------------
@@ -172,7 +207,30 @@ def _claim_schema(what):
 SPEC_SCHEMA = {
     "type": "object",
     "properties": {
-        "item_weight": _claim_schema("weight of the product itself, without packaging"),
+        "item_weights": {
+            "type": "array",
+            "description": "every weight the page gives for the product itself, without "
+                           "packaging: one entry per variant or configuration; usually one",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "value": {"type": "number",
+                              "description": "the number exactly as printed on the page"},
+                    "unit": {"type": "string",
+                             "description": "the unit exactly as printed next to that number"},
+                    "quote": {"type": "string",
+                              "description": "verbatim text copied from the page that contains "
+                                             "the label, the number & the unit"},
+                    "variant": {"type": "string",
+                                "description": "the page's own words for which variant or "
+                                               "configuration this weight is for (a size, a model "
+                                               "name, 'including battery'); empty if the page "
+                                               "gives only one"},
+                },
+                "required": ["value", "unit", "quote", "variant"],
+                "additionalProperties": False,
+            },
+        },
         "shipping_weight": _claim_schema("weight of the boxed parcel (shipping / package / gross)"),
         "dimensions": {
             "type": "array",
@@ -205,7 +263,7 @@ SPEC_SCHEMA = {
         "capacity": _claim_schema("how much the product holds, as a volume"),
         "max_load": _claim_schema("the heaviest load the product is rated to carry"),
     },
-    "required": ["item_weight", "shipping_weight", "dimensions", "materials",
+    "required": ["item_weights", "shipping_weight", "dimensions", "materials",
                  "capacity", "max_load"],
     "additionalProperties": False,
 }
@@ -218,10 +276,9 @@ Rules:
 - For every number, copy the number & its unit exactly as printed, & give a verbatim quote from the page that contains the label, the number & the unit. Copy the quote character for character; do not tidy, shorten the middle of, or reword it. A quote of one line or one table row is ideal.
 - Do not convert units. If the page prints the same quantity in two units, report either one as printed. For a mixed quantity such as "5 lb 3 oz", report the first number & unit (5, lb) & include the whole "5 lb 3 oz" in the quote; the rest is read from the quote.
 - The unit is the unit alone ("in", "cm", "lb"), without an axis letter such as L, W or H.
-- item_weight is the product itself with no packaging: labels like "item weight", "product weight", "net weight", or a plain "weight" in the product's specifications.
-- shipping_weight is the boxed parcel: labels like "shipping weight", "package weight", "packaged weight", "gross weight". Never put a shipping or package weight in item_weight. If the page gives only a shipping weight, leave item_weight null.
+- item_weights are weights of the product itself with no packaging: labels like "item weight", "product weight", "net weight", or a plain "weight" in the product's specifications. Most pages give one. If the page gives several (different sizes or models of the product, or one product with & without its battery, lid or accessories), list every one, each with its own quote, & put the page's own words for which one it is in "variant" (for example "15 Plus", "Twin XL", "Including Battery And Memory Card"). Do not choose between them; that is done later. Do not list weights of separate accessories or of other products.
+- shipping_weight is the boxed parcel: labels like "shipping weight", "package weight", "packaged weight", "gross weight", or a weight listed under a "Packaging" heading. Never put a shipping or package weight in item_weights. If the page gives only a shipping weight, leave item_weights empty.
 - dimensions are the product's own size (assembled, in use), not the package's. Give exactly three entries, one per side, each with a quote that contains that number; the three may share one quote such as "12 x 8.5 x 3 inches". If the page lists several sizes or variants & it is unclear which one this page is for, answer an empty list.
-- If the page lists several variants with different weights, use the one the page title names; if that is unclear, answer null.
 - capacity is a volume the product holds (a bottle's 750 ml). max_load is a weight it can carry (a shelf rated for 50 lb). Neither is the product's own weight.
 - materials: each with a verbatim quote.
 
@@ -235,52 +292,54 @@ Page text:
 """
 
 
-class AnthropicCompleter:
-    """The default `complete` function: one Claude API call per page.
-
-    Calling the object sends `prompt` & returns the model's JSON answer as a
-    dict that follows `schema`. It also adds up the tokens used across calls
-    (`input_tokens`, `output_tokens`), so a run can report what it cost.
-
-    The `anthropic` package is imported only when the first call is made, so
-    importing this module (& running the tests) needs neither the package nor
-    an API key. The key is read from the environment by the SDK; this code
-    never touches it.
-    """
-
-    def __init__(self, model=DEFAULT_MODEL, max_tokens=4000):
-        self.model = model
-        self.max_tokens = max_tokens
-        self.input_tokens = 0
-        self.output_tokens = 0
-        self.calls = 0
-        self._client = None
-
-    def __call__(self, prompt, schema):
-        if self._client is None:
-            import anthropic  # lazy: see the class docstring
-            self._client = anthropic.Anthropic()
-        response = self._client.messages.create(
-            model=self.model,
-            max_tokens=self.max_tokens,
+def build_request(prompt, schema, model=DEFAULT_MODEL):
+    """Keyword arguments for the API's messages.create for one extraction."""
+    return {
+        "model": model,
+        "max_tokens": MAX_TOKENS,
+        "messages": [{"role": "user", "content": prompt}],
+        "output_config": {
             # "low" effort: little hidden reasoning, which is where output
             # tokens (the expensive kind) go. Copying fields off a page does
             # not need more.
-            output_config={
-                "effort": "low",
-                "format": {"type": "json_schema", "schema": schema},
-            },
-            messages=[{"role": "user", "content": prompt}],
-        )
-        self.calls += 1
-        self.input_tokens += response.usage.input_tokens
-        self.output_tokens += response.usage.output_tokens
+            "effort": "low",
+            # Structured output: the API guarantees JSON of exactly this shape.
+            "format": {"type": "json_schema", "schema": schema},
+        },
+    }
+
+
+class ExtractError(RuntimeError):
+    """The model's reply could not be used (cut off, refused or not JSON)."""
+
+
+def make_complete(cache=None, client=None, model=DEFAULT_MODEL):
+    """The real `complete(prompt, schema) -> dict`: one Claude call per page,
+    sent through llm.call_claude like every other call in the search layer.
+
+    That one path looks in the on-disk cache first (a repeat costs nothing),
+    writes the tokens of every real request to the usage ledger, & reads the
+    API key from the environment itself. This file never touches the key.
+
+    cache   the shared Cache (default: the standard cache folder)
+    client  a fake API client for tests; None means the real one
+    """
+    cache = cache if cache is not None else Cache()
+
+    def complete(prompt, schema):
+        record, _hit = call_claude(STEP, build_request(prompt, schema, model), cache, client)
+        response = record["response"]
         # "end_turn" is the only stop reason that guarantees a complete answer:
         # "max_tokens" means the JSON was cut off, "refusal" that there is none.
-        if response.stop_reason != "end_turn":
-            raise RuntimeError(f"model stopped early ({response.stop_reason}); no usable answer")
-        text = next(block.text for block in response.content if block.type == "text")
-        return json.loads(text)
+        if response.get("stop_reason") != "end_turn":
+            raise ExtractError(f"model stopped early ({response.get('stop_reason')}); "
+                               "no usable answer")
+        try:
+            return json.loads(final_text(response))
+        except json.JSONDecodeError as e:
+            raise ExtractError(f"reply is not JSON: {e}") from e
+
+    return complete
 
 
 def build_prompt(candidate):
@@ -300,8 +359,99 @@ def _source_text(candidate):
     return "\n".join([candidate.title, candidate.snippet, candidate.page_text])
 
 
-def specs_from_answer(answer, candidate):
+def _tokens(text):
+    return [t for t in re.findall(r"[a-z0-9]+", (text or "").lower()) if t not in _STOPWORDS]
+
+
+def choose_item_weight(options, hints=()):
+    """Pick ONE item weight from the verified ones a page lists.
+
+    options  SpecValues in kg; each one's `note` is the page's variant label
+             ("15 Plus", "including battery"), possibly empty
+    hints    text that identifies OUR object: the model number & features from
+             the describer, the page title, ...
+
+    Returns (chosen, spread_kg, rule): `chosen` is a SpecValue or None,
+    `spread_kg` is how far the true weight may be from it because of the
+    choice (0 when the choice is clear), & `rule` says in words what was done.
+
+    The rule, in order:
+      1. Weights within VARIANT_SAME_TOL of each other are one weight.
+      2. One weight left: use it.
+      3. Otherwise look at each option's variant label, but only at the words
+         that tell the labels apart: a word every label shares ("Nintendo
+         Switch" in "Nintendo Switch Lite" & "Nintendo Switch OLED") says
+         nothing about which one is ours.
+         a. An option whose telling words appear in the hints wins: the
+            largest share of them, then the largest number. For hints
+            "iPhone 15 Plus", label "15 Plus" wins over "15" on "plus".
+         b. If no option's telling words appear, the plain one wins: a label
+            with no telling words at all (it is contained in every other
+            label) whose own words are all in the hints. For hints
+            "iPhone 15", label "15" wins over "15 Plus".
+         Either way there must be exactly one winner.
+      4. No winner: if the options are within VARIANT_MAX_RATIO of each
+         other, use the midpoint of the lightest & heaviest, & report half
+         their range as the spread (so every option is within one spread of
+         the value). If they are further apart, use none.
+    """
+    distinct = []
+    for opt in options:
+        if not any(abs(opt.value - d.value) <= VARIANT_SAME_TOL * max(opt.value, d.value)
+                   for d in distinct):
+            distinct.append(opt)
+    if not distinct:
+        return None, 0.0, ""
+    if len(distinct) == 1:
+        return distinct[0], 0.0, ""
+
+    hint_words = set(_tokens(" ".join(hints)))
+    labels = [set(_tokens(opt.note)) for opt in distinct]
+    shared = set.intersection(*labels)
+    listed = ", ".join(f"{o.value:.4g} kg ({o.note or 'no label'})" for o in distinct)
+    prefix = f"page lists {len(distinct)} item weights [{listed}]"
+
+    # 3a. Positive evidence: a telling word of the label is in the hints.
+    scored = []
+    for opt, words in zip(distinct, labels):
+        telling = words - shared
+        hits = len(telling & hint_words)
+        if hits:
+            scored.append((hits / len(telling), hits, opt))
+    if scored:
+        best = max(s[:2] for s in scored)
+        winners = [opt for share, hits, opt in scored if (share, hits) == best]
+        if len(winners) == 1:
+            return winners[0], 0.0, (f"{prefix}; chose '{winners[0].note}' because its "
+                                     "label best matches the object")
+    else:
+        # 3b. The plain variant: nothing extra in its label, & no other
+        # variant's extra words describe our object.
+        plain = [opt for opt, words in zip(distinct, labels)
+                 if words and not (words - shared) and words <= hint_words]
+        if len(plain) == 1:
+            return plain[0], 0.0, (f"{prefix}; chose '{plain[0].note}': the plain variant, "
+                                   "& nothing about the object names another")
+
+    low = min(distinct, key=lambda o: o.value)
+    high = max(distinct, key=lambda o: o.value)
+    if high.value > VARIANT_MAX_RATIO * low.value:
+        return None, 0.0, (f"{prefix} more than {VARIANT_MAX_RATIO:g}x apart & nothing says "
+                           "which is ours: none used")
+    middle = (low.value + high.value) / 2
+    spread = (high.value - low.value) / 2
+    chosen = SpecValue(middle, "kg", " | ".join(o.quote for o in distinct), "")
+    return chosen, spread, (f"{prefix} & nothing says "
+                            f"which is ours: using the midpoint {middle:.4g} kg, "
+                            f"+- {spread:.4g} kg to cover them all")
+
+
+def specs_from_answer(answer, candidate, hints=()):
     """Check a model's raw answer against the page & build the ProductSpecs.
+
+    `hints` is text identifying our object, used only to choose between
+    several item weights (see choose_item_weight); the page title is always
+    added to it.
 
     Returns (specs, dropped), where `dropped` lists "field: reason" for every
     value that failed a check, so a caller can log what was thrown away.
@@ -319,19 +469,52 @@ def specs_from_answer(answer, candidate):
             return None, ""
         return si, claim["quote"]
 
-    item_kg, item_quote = checked("item_weight", "weight")
     ship_kg, ship_quote = checked("shipping_weight", "weight")
-    item = SpecValue(item_kg, "kg", item_quote, _weight_note(item_quote)) if item_kg else None
     shipping = SpecValue(ship_kg, "kg", ship_quote, SHIPPING_NOTE) if ship_kg else None
 
-    # A last guard on the classic trap, in code: if the quote the model filed
-    # under item weight itself says "shipping" or "package" (& never "item" or
-    # "net"), it is a shipping weight whatever the model called it.
-    if item and _has_word(item.quote, _PACKAGE_WORDS) and not _has_word(item.quote, _ITEM_WORDS):
-        dropped.append("item_weight: quote is labelled as a shipping/package weight; moved")
-        if shipping is None:
-            shipping = SpecValue(item.value, "kg", item.quote, SHIPPING_NOTE)
-        item = None
+    # Every item weight the model listed, each checked on its own. (A single
+    # "item_weight" answer, the older shape, is read as a list of one.)
+    claims = answer.get("item_weights")
+    if claims is None:
+        claims = [answer["item_weight"]] if answer.get("item_weight") else []
+    options = []
+    for i, claim in enumerate(claims):
+        kg, reason = verify(claim, text, "weight")
+        if kg is None:
+            dropped.append(f"item_weights[{i}]: {reason}")
+            continue
+        quote = claim["quote"]
+        # A last guard on the classic trap, in code: if the quote the model
+        # filed under item weight itself says "shipping" or "package" (& never
+        # "item" or "net"), it is a shipping weight whatever the model called it.
+        if _has_word(quote, _PACKAGE_WORDS) and not _has_word(quote, _ITEM_WORDS):
+            dropped.append(f"item_weights[{i}]: quote is labelled as a shipping/package "
+                           "weight; moved")
+            shipping = shipping or SpecValue(kg, "kg", quote, SHIPPING_NOTE)
+            continue
+        variant = claim.get("variant") if isinstance(claim.get("variant"), str) else ""
+        options.append(SpecValue(kg, "kg", quote, " ".join(variant.split())))
+
+    other = {}
+    item, spread, rule = choose_item_weight(options, tuple(hints) + (candidate.title,))
+    if rule:
+        # More than one distinct weight: keep them all, visibly.
+        distinct = []
+        for opt in options:
+            if not any(abs(opt.value - d.value) <= VARIANT_SAME_TOL * max(opt.value, d.value)
+                       for d in distinct):
+                distinct.append(opt)
+        for n, opt in enumerate(distinct, 1):
+            other[OPTION_KEY.format(n)] = SpecValue(
+                opt.value, "kg", opt.quote, f"variant: {opt.note or '(no label)'}")
+        if item is None:
+            dropped.append(f"item_weights: {rule}")
+    if item is not None:
+        notes = [n for n in (_weight_note(item.quote), rule) if n]
+        item = SpecValue(item.value, "kg", item.quote, "; ".join(notes))
+        if spread > 0:
+            other[SPREAD_KEY] = SpecValue(spread, "kg", item.quote,
+                                          "half the range of the item weights the page lists")
 
     # Dimensions: all three sides must pass, or there is no usable size.
     dims = None
@@ -362,7 +545,6 @@ def specs_from_answer(answer, candidate):
 
     cap_m3, cap_quote = checked("capacity", "volume")
     load_kg, load_quote = checked("max_load", "weight")
-    other = {}
     if load_kg:
         other["max_load"] = SpecValue(load_kg, "kg", load_quote, "rated load, not the item's weight")
 
@@ -512,34 +694,35 @@ def cross_check(specs, regex_specs):
                         materials=specs.materials, capacity=specs.capacity, other=specs.other)
 
 
-def extract_specs(candidate: Candidate, complete=None) -> ProductSpecs:
+def extract_specs(candidate: Candidate, complete=None, hints=(), cache=None,
+                  client=None, model=DEFAULT_MODEL) -> ProductSpecs:
     """Step B5: one product page -> its checked specifications, in SI units.
 
     candidate  the page (its `page_text` is what gets read)
     complete   the model call, `complete(prompt, schema) -> dict`. Leave it out
-               to use Claude through the `anthropic` package. Tests pass a fake;
-               the shared cache can wrap the real one.
+               to use Claude through the shared cached path (`make_complete`
+               with `cache`, `client` & `model`). Tests pass a fake.
+    hints      text identifying our object (model number, features); used only
+               to choose between several item weights on one page
 
     Every number in the result passed the two quote checks described at the top
     of this file. A value the model reported but that failed a check is simply
     absent: a missing value is safe (a later step estimates it), a wrong one is
-    not.
+    not. Use `extract_specs_detailed` to also get the list of what was dropped.
 
-    If the page has no text, an empty ProductSpecs is returned & no call is
-    made. If no `complete` is given & the `anthropic` package is not installed,
-    the regex-only extractor is used instead, with a warning.
+    If the page has no text, an empty ProductSpecs is returned & no call is made.
     """
+    return extract_specs_detailed(candidate, complete, hints, cache, client, model)[0]
+
+
+def extract_specs_detailed(candidate: Candidate, complete=None, hints=(), cache=None,
+                           client=None, model=DEFAULT_MODEL):
+    """Like extract_specs, but returns (specs, dropped): `dropped` lists
+    "field: reason" for each value the model gave that failed a check."""
     if not _source_text(candidate).strip():
-        return ProductSpecs(url=candidate.url)
-    regex_specs = extract_specs_regex(candidate)
+        return ProductSpecs(url=candidate.url), []
     if complete is None:
-        try:
-            import anthropic  # noqa: F401  (only to see whether it is installed)
-        except ImportError:
-            warnings.warn("the 'anthropic' package is not installed; "
-                          "using the regex-only extractor", stacklevel=2)
-            return regex_specs
-        complete = AnthropicCompleter()
+        complete = make_complete(cache, client, model)
     answer = complete(build_prompt(candidate), SPEC_SCHEMA)
-    specs, _dropped = specs_from_answer(answer, candidate)
-    return cross_check(specs, regex_specs)
+    specs, dropped = specs_from_answer(answer, candidate, hints)
+    return cross_check(specs, extract_specs_regex(candidate)), dropped

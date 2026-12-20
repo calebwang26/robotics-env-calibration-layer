@@ -41,6 +41,12 @@ DIM_AGREE_TOL = 0.05
 # reference point being useful; beyond it the page describes a different-sized
 # thing.
 DIM_CLOSE_TOL = 0.20
+# Beyond "close" but within this, a page that names the same brand AND the
+# same kind of product is still a near match: makers sell one design in several
+# sizes (a 1.0 & a 1.5 quart bottle), & the estimate builder scales a near
+# match's weight by the volume ratio. Without the brand it stays "none": a
+# different maker's bigger bottle says little about ours. 50% is a first guess.
+DIM_SIBLING_TOL = 0.50
 # A difference this small in absolute terms never counts against a side. Without
 # it thin objects fail unfairly: 2 mm on a 1 cm-thick phone is "20% off" but is
 # just scan & rounding noise. 3 mm is roughly the scan accuracy we expect.
@@ -123,13 +129,26 @@ def brand_found(brand, text):
 
 
 def category_found(category, text):
-    """True if every word of the category ("office chair") is on the page,
-    allowing a plural "s"; None if there is no category to look for."""
+    """True if the page is about the same kind of thing; None if there is no
+    category to look for.
+
+    The describer writes categories with adjectives a shop may not use
+    ("insulated water bottle" for a page titled "water bottle"), so asking for
+    every word misses real matches. The rule: the LAST word, which in English
+    names the thing itself ("bottle", "chair"), must be on the page, & so must
+    at least half of all the category's words. A plural "s" is allowed. So
+    "office chair" matches "office chairs" but not "office desk".
+
+    A category with no word of 3+ letters ("yo-yo") is compared with spaces &
+    punctuation removed instead ("yoyo").
+    """
     wanted = [w for w in _words(category) if len(w) >= 3]
     if not wanted:
-        return None
+        squashed = _squash(category)
+        return squashed in _squash(text) if len(squashed) >= 3 else None
     have = set(_words(text))
-    return all(w in have or w + "s" in have or w.rstrip("s") in have for w in wanted)
+    found = [w in have or w + "s" in have or w.rstrip("s") in have for w in wanted]
+    return found[-1] and sum(found) * 2 >= len(found)
 
 
 # ---- the verdict ------------------------------------------------------------------
@@ -226,6 +245,9 @@ def check_match(query: ObjectQuery, description: ObjectDescription, candidate: C
     elif dim == "disagree":
         if model:
             level, why = "near", "model number matches but the size does not: likely another size or variant"
+        elif brand and category and dim_err <= DIM_SIBLING_TOL:
+            level, why = "near", ("same brand & kind of product in another size: likely a "
+                                  "sibling in the same range")
         else:
             level, why = "none", "size contradicts the listing & no model number ties them together"
     else:  # no dimensions to compare

@@ -13,6 +13,8 @@ project's shared record, an `ObjectEstimate` (see estimates/README.md): mass as
     near      shipping weight only      both adjustments, widest std
     none      anything                  no mass: the caller uses the learned estimator
     any       no weight on the page     no mass
+    any       several item weights,     midpoint of them, std widened by half
+              can't tell which is ours  their range (see extract.choose_item_weight)
 
 Only mass is written here. Friction & center of mass come from the material
 tables & defaults in the other half of B6.
@@ -26,7 +28,7 @@ observed. Until then, treat them as "the right order of magnitude".
 import math
 
 from estimates.format import ObjectEstimate, ParamEstimate
-from physest.search.extract import UNLABELLED_NOTE
+from physest.search.extract import SPREAD_KEY, UNLABELLED_NOTE
 from physest.search.types import MatchVerdict, ProductSpecs
 
 # All stds are RELATIVE: a fraction of the estimated mass. An error in a listed
@@ -78,8 +80,8 @@ def _volume(dims):
 def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=None):
     """The mass estimate for one page, or None if the page supports none.
 
-    Returns a ParamEstimate (mean & std in kg, source, reference). The
-    reference is the page URL, followed by " | " & a plain-language note
+    Returns a ParamEstimate (mean & std in kg, source, reference, note). The
+    reference is the page URL alone; `note` holds a plain-language remark
     whenever the number is anything other than a straight item weight, so a
     reader of the saved file can see what was done to it.
     """
@@ -123,9 +125,22 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
             rel_stds.append(NEAR_NO_DIMS_REL_STD)
             notes.append("similar product; sizes could not be compared, weight used unscaled")
 
-    std = max(mean * math.sqrt(sum(r * r for r in rel_stds)), MIN_MASS_STD_KG)
-    reference = specs.url + (" | " + "; ".join(notes) if notes else "")
-    return ParamEstimate(mean=mean, std=std, units="kg", source=source, reference=reference)
+    std = mean * math.sqrt(sum(r * r for r in rel_stds))
+
+    # The page listed several item weights (sizes, or with & without a battery)
+    # & the extractor could not tell which is ours: it used their midpoint &
+    # recorded half their range. Add that as one more independent error, so
+    # every listed weight ends up within one std of the mean. It is scaled
+    # like the mean was (a near match's volume ratio applies to it too).
+    spread = specs.other.get(SPREAD_KEY)
+    if specs.item_weight is not None and spread is not None and spread.value > 0:
+        scaled_spread = spread.value * (mean / weight.value)
+        std = math.hypot(std, scaled_spread)
+        notes.append(f"page lists several item weights; midpoint used & std widened by "
+                     f"{scaled_spread:.3g} kg to cover them")
+    std = max(std, MIN_MASS_STD_KG)
+    return ParamEstimate(mean=mean, std=std, units="kg", source=source, reference=specs.url,
+                         note="; ".join(notes) if notes else None)
 
 
 def to_estimate(object_id: str, verdict: MatchVerdict, specs: ProductSpecs,

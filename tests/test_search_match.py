@@ -115,6 +115,19 @@ def test_none_size_contradicts_and_no_model_number_ties_them():
     assert v.level == "none"
 
 
+def test_near_same_brand_and_kind_in_another_size():
+    # The maker's next size up: 35% bigger, no model number on the page, but
+    # the brand & the kind of product match. Its weight is scaled by volume.
+    no_model = ObjectDescription(category="kettle", brand="Acme")
+    v = match.check_match(QUERY, no_model, PAGE, specs_with(dims=scaled(OURS, 1.35)))
+    assert v.level == "near" and "another size" in v.reasons[-1]
+    # Too different in size (beyond DIM_SIBLING_TOL), or another brand: none.
+    assert match.check_match(QUERY, no_model, PAGE,
+                             specs_with(dims=scaled(OURS, 1.8))).level == "none"
+    assert match.check_match(QUERY, no_model, OTHER_PAGE,
+                             specs_with(dims=scaled(OURS, 1.35))).level == "none"
+
+
 def test_none_similar_size_but_unrelated_product():
     v = match.check_match(QUERY, DESCRIPTION, UNRELATED_PAGE,
                           specs_with(dims=scaled(OURS, 1.1), url=UNRELATED_PAGE.url))
@@ -153,6 +166,14 @@ def test_brand_and_category_matching():
     assert match.category_found("office chair", "ergonomic office chairs") is True
     assert match.category_found("office chair", "office desk") is False
     assert match.category_found("", "x") is None
+    # Extra adjectives from the describer don't block a match, but the thing
+    # itself (the last word) must be there.
+    assert match.category_found("insulated water bottle", "Classic water bottle") is True
+    assert match.category_found("insulated water bottle", "insulated water jug") is False
+    assert match.category_found("vacuum insulated steel bottle", "glass bottle") is False
+    # Short hyphenated names are compared without punctuation.
+    assert match.category_found("yo-yo", "Butterfly XT YoYo") is True
+    assert match.category_found("yo-yo", "spinning top") is False
 
 
 # ---- the image hook -------------------------------------------------------------
@@ -205,7 +226,7 @@ def test_near_match_scales_by_volume_and_is_wider():
     assert mass.mean == pytest.approx(1.0 / 1.1 ** 3)   # same density, smaller box
     assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_REL_STD)
     assert mass.source == "near_match"
-    assert mass.reference.startswith(PAGE.url) and "volume ratio" in mass.reference
+    assert mass.reference == PAGE.url and "volume ratio" in mass.note
     assert roundtrip(est) == est
 
 
@@ -227,14 +248,14 @@ def test_shipping_weight_only_is_an_upper_bound_with_a_note():
     # The listed shipping weight sits exactly one std above the mean.
     assert mass.mean + mass.std == pytest.approx(2.0)
     assert mass.source == "exact_match"
-    assert "upper bound" in mass.reference and "shipping weight" in mass.reference
+    assert "upper bound" in mass.note and "shipping weight" in mass.note
     assert roundtrip(est) == est
 
 
 def test_item_weight_is_used_in_preference_to_shipping_weight():
     est = to_estimate.to_estimate("k", EXACT, specs_with(item_kg=0.86, shipping_kg=1.27))
     assert est.params["mass"].mean == pytest.approx(0.86)
-    assert "shipping" not in est.params["mass"].reference
+    assert est.params["mass"].note is None
 
 
 def test_stds_are_ordered_tight_to_wide():
@@ -252,7 +273,7 @@ def test_stds_are_ordered_tight_to_wide():
     assert rel(near_ship) == pytest.approx(math.hypot(
         to_estimate.NEAR_REL_STD,
         to_estimate.SHIPPING_REL_STD_OF_PARCEL / to_estimate.SHIPPING_ITEM_FRACTION))
-    assert "taken as the item weight" in vague.params["mass"].reference
+    assert "taken as the item weight" in vague.params["mass"].note
 
 
 def test_no_match_gives_no_mass():
