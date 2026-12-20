@@ -344,6 +344,13 @@ def test_beliefs_for_each_planning_mode(sim):
     log_masses = np.array([m.body_mass[box] for m in logged.models])
     assert log_masses.min() > 0.01  # never at the floor
     assert np.median(log_masses) == pytest.approx(math.exp(mass_log[0]), rel=0.6)
+    # A log-scale draw below the builder's 1 gram floor is raised to it
+    # instead of being refused (this once stopped a full run).
+    tiny = Condition("x", mass=3.0, planning="sample_log")
+    estimate, _ = make_estimate(tiny, true, luck)
+    floor, _ = make_belief(sim, tiny, estimate, (math.log(1e-5), 0.1),
+                           np.random.default_rng(0), n_worlds=3)
+    assert [m.body_mass[box] for m in floor.models] == [1e-3] * 3
     # Same seed, same worlds.
     again, _, _, _ = belief("sample")
     assert [m.body_mass[box] for m in again.models] == list(masses)

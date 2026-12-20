@@ -30,7 +30,7 @@ from payoff.planner import (G, Belief, PlannerConfig, run_closed_loop, run_open_
 from physest.estimator.estimate import center_of_mass_default, lognormal_mean_std
 from physest.materials import default_friction
 from scenes import SceneDescription, SceneObject
-from scenes.builder import choose_params
+from scenes.builder import MIN_MASS, choose_params
 
 # What "real" boxes look like. Mass is log-uniform (every doubling equally
 # likely), the rest uniform. The center-of-mass range is the one Part A
@@ -199,8 +199,10 @@ def make_belief(sim, condition, estimate, mass_log, rng, n_worlds=N_SAMPLED_WORL
         overrides = None
         if condition.planning == "sample_log" and mass_log is not None:
             # Draw the mass on a log scale: it can never come out negative.
-            overrides = {BOX_ID: {"mass": math.exp(mass_log[0] + mass_log[1]
-                                                   * float(rng.standard_normal()))}}
+            # (It can, rarely, come out below the scene builder's 1 gram
+            # floor; such a draw is raised to the floor.)
+            drawn = math.exp(mass_log[0] + mass_log[1] * float(rng.standard_normal()))
+            overrides = {BOX_ID: {"mass": max(drawn, MIN_MASS)}}
         params, clipped = choose_params(scene, mode="sample", rng=rng, overrides=overrides)
         n_clipped += len(clipped)
         models.append(sim.model_with(params[BOX_ID]))
