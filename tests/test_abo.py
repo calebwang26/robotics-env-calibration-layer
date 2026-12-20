@@ -9,6 +9,7 @@ Run with: uv run python -m pytest
 import gzip
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -257,7 +258,8 @@ def test_read_listings_and_csv_round_trip(tmp_path):
     (folder / "notes.txt").write_text("ignored")
 
     files = listing_files(str(tmp_path))
-    assert [f.split("/")[-1] for f in files] == ["listings_0.json.gz", "listings_1.json.gz"]
+    # Path(...).name, not split("/"): Windows joins paths with a backslash.
+    assert [Path(f).name for f in files] == ["listings_0.json.gz", "listings_1.json.gz"]
     rows, counts = build_table(read_listings(files), abo500={"B500": "val"})
     assert counts["total"] == 7 and len(rows) == 3
 
