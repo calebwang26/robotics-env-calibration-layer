@@ -30,6 +30,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | A9 | Differentiable scene (MJX) | todo | Titanicspike |  |
 | A10 | Gradient refinement | todo | Titanicspike |  |
 | A11 | Refinement comparison | todo | Titanicspike |  |
+| A12 | Proposed, not yet agreed with Titanicspike: test the editor on real pushing datasets with known truth (MIT Push, Omnipush) | todo | Titanicspike | |
 
 ## Part B: looking up & predicting physics
 
@@ -43,9 +44,10 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B6 | Estimate builder & material tables: every Part B output covers mass, friction & center of mass (everything Part A corrects), each with uncertainty | todo | calebwang26 (with coding agent) | |
 | B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
-| B9 | Evaluation (four setups) | todo | calebwang26 (with coding agent) | |
+| B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals | todo | calebwang26 (with coding agent) | |
+| B12 | Verify each answer-key dataset: downloadable, licence, exactly which measured labels are in the files | todo | coding agent (after B7) | |
 
 ## Part C: joining the two & showing the payoff
 
@@ -95,6 +97,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 | 2026-12-19 | `main` is protected: changes land through PRs merged by the master agent | all contributors |
 | 2026-12-19 | Super simple changes (repo setup, tracker & doc upkeep) don't need review | master agent's own housekeeping commits |
 | 2026-12-19 | Tracker lives in `TRACKER.md` | |
+| 2026-12-19 | Every number used as a right answer must come from measured ground truth | Part B evaluation; choice of datasets |
 | 2026-12-19 | Part B predicts every quantity Part A covers (mass, friction, center of mass), not mass alone | B6, B7 & later Part B outputs |
 | 2026-12-19 | Budget of $300 for the Anthropic API, spent at the master agent's discretion ("don't spend unwisely"). Read as a one-time total, not monthly | Anthropic API calls only (not AWS or other services); coding agents still ask the master agent first |
 | 2026-12-19 | Automate as much as possible: the master agent merges reviewed work without waiting for human sign-off; teammates are told after, not asked before | all PRs; not spending, deletions, secrets or public releases |
