@@ -41,7 +41,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B3 | Search with cache | in progress | coding agent 3 | |
 | B4 | Match checker | in progress | coding agent 4 | |
 | B5 | Spec extractor | in progress | coding agent 4 | |
-| B6 | Estimate builder & material tables: every Part B output covers mass, friction & center of mass, each with uncertainty. Material table (friction & density ranges, every number sourced) being built first | in progress | coding agent 2 (table); coding agent 4 (search half) | |
+| B6 | Material table: 50 materials, 39 with a sourced friction range & 41 with density ([#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), done). Still open: split static & kinetic friction (coding agent 2); turn search results into estimates (coding agent 4) | in progress | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6) |
 | B7 | Learned estimator: frozen image encoder plus a small trained head that predicts density; starts with a no-image baseline. Output also carries wide default guesses for friction & center of mass | in progress | coding agent 1 | |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
 | B9 | Evaluation against measured answer keys (four setups). Candidates, not yet verified as downloadable: ABO-500 (mass), NeRF2Physics real set & IPE-Real (friction), SMDRA (friction by material), XDen-1K (center of mass) | todo | calebwang26 (with coding agent) | |
@@ -84,6 +84,9 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 - The ABO download function has no automated test.
 - `.gitignore`'s `data/` rule also hides any folder named `data` inside packages; the loader lives in `physest/datasets/` for that reason.
 - Category skew: 493 product types, 235 with fewer than 10 rows; grocery alone is 10.1%.
+
+- Material table: most friction rows come from one compiled handbook site, not primary measurements; static & kinetic values are merged, so some ranges are very wide (cast iron 0.15 to 1.1).
+- Material table: no sourced friction for bamboo, MDF, particleboard, hardboard, cork, polypropylene, polycarbonate, silicone & three foams; several means sit at or below Part A's trained friction floor of 0.2 (ABS 0.14).
 
 ## Waiting on the owner
 
