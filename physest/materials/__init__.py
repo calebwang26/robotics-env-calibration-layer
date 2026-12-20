@@ -6,6 +6,14 @@ estimate format, from data files saved in this folder. Standard library only.
 """
 
 from physest.materials.table import (
+    FALLBACK_D,
+    FALLBACK_KINETIC_OVER_STATIC,
+    SPREAD_KINDS,
+    SPREAD_MIN_PAIRS,
+    SURFACE_CLASSES,
+    LookupRules,
+    Spread,
+    measure_spread,
     CONDITIONS,
     DENSITY_MIN_REL_STD,
     DENSITY_UNITS,
@@ -39,6 +47,8 @@ from physest.materials.table import (
 )
 
 __all__ = [
+    "FALLBACK_D", "FALLBACK_KINETIC_OVER_STATIC", "SPREAD_KINDS", "SPREAD_MIN_PAIRS",
+    "SURFACE_CLASSES", "LookupRules", "Spread", "measure_spread",
     "CONDITIONS", "DENSITY_MIN_REL_STD", "DENSITY_UNITS", "FRICTION_MIN_REL_STD",
     "FRICTION_UNITS", "GRADE_STD_FACTOR", "GRADES", "PAIR_STATES", "RANGE_Z",
     "SOURCE_TYPES", "STATES", "TIER_NAMES", "Evidence", "Family", "FrictionPair",

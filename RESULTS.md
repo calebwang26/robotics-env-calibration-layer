@@ -78,6 +78,142 @@ These came from one-off scripts that are not in the repo.
 3. Choose more informative pushes (A8), mainly for friction.
 4. Train on more pairs. At this speed, 100k pairs should take roughly 75 s to generate on CPU, so A7 (GPU generation) isn't needed for this scene.
 
+## Wider mass range: 0.05 to 10 kg (2026-12-19)
+
+**With every change applied, one editor gets mass to within about 4 to 6% of the object's own weight across 0.05 to 10 kg,** & beats a 300-simulation CMA-ES search on mass & friction. The changes that matter, in order: log-scale mass, pushes scaled to the object's weight, & 100k training pairs. Self-correction also helps, but much less than data.
+
+The mass range was picked from Caleb's ABO data (B1): product weights have a 5th percentile of 0.03 kg, a median of 0.9 kg & a 75th percentile of 5.9 kg. About 5% are above 44 kg, which this still doesn't cover.
+
+### Setup
+
+| | |
+|---|---|
+| Code | branch `wide-mass-range`; the narrow setup's data & results are unchanged (checked bit for bit, & a retrain gives 13.9% again) |
+| Objects | masses spread evenly on a log scale from 0.05 to 10 kg; friction & center of mass as before |
+| Nominal mass | a rough guess, usually within a factor of 1.6 of the truth (std 0.5 in log mass), standing in for Part B's estimate |
+| Test | 3,000 new objects, identical for every method |
+| Metrics | mass: median error as % of the object's own mass. Friction & com: mean error as % of range. New push: box-path error (cm) when the predicted parameters are re-simulated under pushes the editor never saw, the same for every method |
+| Seeds | 3 training seeds per variant; ± is half the spread between them |
+| Hardware & versions | as for A5 |
+
+```
+uv run python -m eval.run_wide_mass      # one change at a time, ~45 min
+uv run python -m eval.run_data_vs_steps  # more data vs longer training, ~17 min
+uv run python -m eval.run_self_correct --ckpt checkpoints/narrow.pt
+```
+
+`checkpoints/narrow.pt` comes from the A5 commands; train it with `--out checkpoints/narrow.pt`. The default `eval.run_phase1` command expects `checkpoints/editor.pt`.
+
+### One change at a time
+
+Each row adds one change to the row above, & trains on 20k pairs for 30 epochs unless stated.
+
+| variant | mass 0.05-0.2 kg | mass 0.2-2 kg | mass 2-10 kg | friction (3 bands) | com (3 bands) | new push cm (3 bands) |
+|---|---|---|---|---|---|---|
+| current editor (0.2 to 2 kg, fixed pushes) | 70 ±5 | 15 ±1 | 58 ±0 | 17 / 16 / 37 | 15 / 15 / 24 | 3.7 / 3.7 / 16.8 |
+| + rough mass guess | 40 ±3 | 13 ±1 | 57 ±1 | 19 / 15 / 33 | 14 / 15 / 23 | 3.4 / 3.4 / 15.7 |
+| + range 0.05 to 10 kg | 40 ±2 | 22 ±1 | 24 ±0 | 18 / 18 / 24 | 18 / 19 / 24 | 3.8 / 4.6 / 6.7 |
+| + log-scale mass | 16 ±0 | 17 ±1 | 22 ±0 | 16 / 17 / 23 | 15 / 17 / 23 | 3.1 / 4.1 / 6.4 |
+| + pushes scaled to the guessed weight | 19 ±1 | 16 ±1 | 14 ±1 | 15 / 17 / 21 | 15 / 15 / 17 | 2.8 / 3.5 / 4.1 |
+| + 100k pairs (30 epochs) | **6 ±0** | **4 ±0** | **6 ±0** | 8 / 8 / 12 | 7 / 7 / 9 | 1.5 / 1.7 / 2.3 |
+| the rough guess alone | 30 | 33 | 29 | 33 / 34 / 34 | 33 / 34 / 33 | 6.3 / 9.5 / 9.9 |
+
+- **Widening the range alone trades accuracy:** heavy objects improve, but the original 0.2 to 2 kg band gets worse (13% to 22%).
+- **Log-scale mass** fixes light objects (40% to 16%).
+- **Scaled pushes** fix heavy ones. With the old 5 to 20 N pushes, 68% of pushes on a 2 to 10 kg box moved it less than 1 cm; scaled, 10% did.
+- **Uncertainty is honest from log-scale mass on.** The truth fell within 1 std 60 to 65% of the time in every band (ideal 68%); the current editor managed 31% on heavy objects, so it was wrong without knowing it.
+
+### More data, or just longer training?
+
+The 100k run also took 5 times as many training steps. Same steps, single seed:
+
+| | mass (3 bands) | friction | com | new push cm |
+|---|---|---|---|---|
+| 20k pairs, 150 epochs | 14 / 9 / 12 | 14 / 14 / 18 | 11 / 12 / 15 | 2.3 / 2.6 / 3.3 |
+| 100k pairs, 30 epochs | 6 / 4 / 6 | 8 / 8 / 12 | 7 / 7 / 9 | 1.5 / 1.8 / 2.3 |
+
+Longer training helps (compare 19 / 16 / 14 for mass at 30 epochs), but **most of the gain is from data**, more than A5's small gap between training & validation error suggested.
+
+### Against CMA-ES, on the same 60 objects per band
+
+| | mass (3 bands) | friction | com | new push cm |
+|---|---|---|---|---|
+| editor, 100k pairs | 6 / 3 / 7 | 8 / 7 / 11 | 7 / 6 / 10 | 1.6 / 1.7 / 2.3 |
+| CMA-ES, ~300 simulations | 11 / 6 / 12 | 10 / 12 / 21 | 6 / 5 / 11 | 1.4 / 1.3 / 2.5 |
+
+The editor is now more accurate on mass & friction; CMA-ES is still slightly better on center of mass & on re-simulated paths for light & medium objects. CMA-ES searches the whole wide range from scratch with the same ~300-simulation budget as in A5.
+
+### Self-correction (on the narrow A5 editor)
+
+Predict, re-simulate with the prediction, give the editor the new comparison, repeat. "Keep best" keeps the round whose simulation best matches the recording, which needs no ground truth. 200 test objects, one trained editor:
+
+| method | simulations | mean parameter error % | new push cm |
+|---|---|---|---|
+| editor, one shot | 1 | 14.1 | 3.92 |
+| editor, 3 rounds, keep best | 4 | 11.5 | 3.14 |
+| editor, 10 rounds, keep best | 11 | 11.1 | 3.08 |
+| CMA-ES from the middle of the range | 104 | 10.9 | 2.63 |
+| CMA-ES from the editor's answer | 104 | 8.0 | 1.89 |
+| CMA-ES from the middle of the range | 304 | 6.3 | 1.45 |
+| CMA-ES from the editor's answer | 304 | 5.9 | 1.25 |
+
+It levels off after about 3 rounds, probably because the editor rarely saw close pairs in training. Starting a search from the editor's answer helps most when simulations are limited.
+
+### Limits
+
+- Still sim to sim, noise-free, one box shape & size, inertia of a uniform box.
+- The rough guess has the same quality for every object; Part B's real error will vary by object.
+- 2 of 100,000 training pairs went unstable in simulation & were kept. CMA-ES occasionally tries combinations that blow up (a 0.05 kg box under pushes sized for a heavy guess); they score badly & aren't chosen.
+- Friction is still 0.2 to 1.0; Part B's material table has values below that (ABS plastic 0.14).
+
+### What this suggests next
+
+1. Make the wide setup the default once this is reviewed, & train on more than 100k pairs: the curve hasn't flattened.
+2. Widen friction to cover the material table (about 0.05 to 1.2).
+3. Retrain with close pairs mixed in, so self-correction can keep improving past round 3.
+4. Add observation noise. Testing on real pushes (A12) is blocked: both public datasets are gone, so it would need our own recordings.
+
+## Wider friction range: 0.1 to 1.2 (2026-12-19)
+
+**Widening friction works: with log-scale friction & a rough friction guess, friction error is 7 to 9% for slippery & ordinary objects, & mass stays at 4 to 5%.** Objects with friction above 1.0 remain the weak spot, at about 15%.
+
+The range comes from Part B's material table (B6): its dry sliding (kinetic) values run from 0.12 to 1.0, & most starting (static) values stay below 1.1. MuJoCo uses one friction value, so 0.1 to 1.2 covers almost all of it. It leaves out metal on metal & rubber (up to 1.6 & beyond).
+
+### Setup
+
+As for the wide mass range, plus: test friction spread evenly on a log scale from 0.1 to 1.2. Every editor trains on 100k pairs for 30 epochs, **one seed each** (three 100k seeds differed by under 1 point before). The rough friction guess has the same quality as the mass guess (usually within a factor of 1.6), standing in for Part B's material-table estimate. Scores are by friction band: 823 slippery (0.1 to 0.2), 1,959 middle (0.2 to 1.0) & 218 grippy (1.0 to 1.2) objects. Friction & mass errors are medians as % of the object's own value.
+
+```
+uv run python -m eval.run_wide_friction   # ~35 min
+```
+
+### Results
+
+| variant | friction (slippery / middle / grippy) | mass | com % of range | new push cm |
+|---|---|---|---|---|
+| wide mass only (friction 0.2 to 1.0) | 23 / 11 / 19 | 6 / 5 / 13 | 8 / 7 / 8 | 5.0 / 2.2 / 1.4 |
+| + friction 0.1 to 1.2 | 9 / 10 / 14 | 5 / 6 / 11 | 7 / 8 / 9 | 3.7 / 2.1 / 1.3 |
+| + log-scale friction | 8 / 9 / 16 | 4 / 6 / 10 | 7 / 8 / 9 | 3.6 / 1.9 / 1.4 |
+| **+ rough friction guess** (`--setup wide_friction`) | **7 / 9 / 15** | 4 / 5 / 11 | 6 / 7 / 9 | 3.0 / 1.9 / 1.4 |
+| the rough guesses alone | 26 / 32 / 11 | 32 / 31 / 34 | 33 / 34 / 35 | 15.0 / 9.4 / 5.2 |
+| CMA-ES, ~300 simulations, 30 objects per band | 4 / 6 / 19 | 3 / 7 / 20 | 5 / 6 / 10 | 2.1 / 1.6 / 1.7 |
+
+- **The old editor failed outside its range without knowing it.** For grippy objects the true friction fell within 1 std 20% of the time (ideal 68%). Every widened editor gets 55 to 68% for friction in every band, though mass is still overconfident for grippy objects (50 to 53%).
+- **Slippery objects are not the hard case.** Their friction error is the lowest. Their box paths are less accurate (3 to 4 cm) because they slide further, & 35% of their pushes are still sliding when the recording ends.
+- **Grippy objects are the hard case**, for friction & mass alike. The box slides less, & tips more often: 7% of grippy objects tilted more than 20 degrees, against 4% in the middle band; the observations don't include tilt.
+- **Log scale is a trade-off:** better for slippery & middle objects, about 2 points worse for grippy ones. With one seed, 1-point differences may be noise.
+- **The rough guess alone beats every editor on grippy friction (11%).** Partly an artifact: guesses above the 1.2 ceiling are capped there, close to these objects' true values. But the editor also moves away from a good guess for these objects, which needs a closer look.
+
+### Limits
+
+All the limits of the wide mass range apply. Also: one seed per variant; CMA-ES on only 30 objects per band; static & kinetic friction are not distinguished.
+
+### What this suggests next
+
+1. Look at grippy objects: record tilt, or weaken pushes when friction is high, so the box slides rather than tips.
+2. Lengthen the recording for slippery objects, so the box comes to rest.
+3. Mixing in close pairs, more data & observation noise, as suggested for the wide mass range, still apply.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
@@ -448,6 +584,157 @@ Reproduce (about 1 minute):
 uv run python -m physest.estimator.material
 ```
 
+### B17, part 1: why the estimator fails on small everyday objects (diagnosis, 2026-12-19)
+
+B15 found that the heads trained on ABO do badly on measured objects outside ABO. Before fixing anything, each suspected cause was tested on its own (`physest/estimator/diagnose.py`). Nothing in the estimator was changed in this part. The saved heads are the B15 ones.
+
+Reproduce (about 1 minute, after `run_v2 --save` & `external`):
+
+```
+uv run python -m physest.estimator.diagnose
+```
+
+In all tables: ALDE is the mean absolute error in ln(mass) (0.69 = a factor of 2). "Mean log error" is the average of ln(predicted / true): +2.3 means ten times too heavy. "Correlation" is between predicted & true ln(mass): 0 means the model can't even put the objects in order. The yardstick to beat is "always answer the dataset's own median": ALDE 1.13 on Physics 101 & 1.21 on VisPhysQuant.
+
+#### The short version
+
+| suspected cause | verdict | evidence |
+|---|---|---|
+| a. Too few light products in ABO | **No** for Physics 101, **partly** for VisPhysQuant | ABO has 3,634 training products under 100 g & the head is only mildly off on them. A head trained on light products alone still fails on Physics 101 (ALDE 2.26) but improves VisPhysQuant from 1.84 to 1.17 |
+| b. Uncropped scenes | **Partly** for VisPhysQuant, **no** for Physics 101 | A centre crop takes VisPhysQuant from 1.84 to 1.41 & the correlation from 0.14 to 0.38. Cropping makes Physics 101 slightly worse |
+| c. The cube stand-in for size | **No**; the size input is not the problem, the density is | Photo -> density x measured volume scores the same as the current path (1.14 to 1.22 against 1.23). Neither beats "one fixed density for everything" (1.12). The head predicts roughly the same density for foam as for steel |
+| d. No in-domain data | A little data helps **only for look-alikes** | Inside Physics 101, random folds give ALDE 0.44, but leaving a whole category out gives 1.25, no better than the yardstick. Across datasets almost nothing carries over |
+| e. A simpler prior would do better | **No** | The 10 nearest ABO products do worse than the head everywhere |
+
+The underlying reasons, as far as these tests show:
+
+1. **A photo alone does not say how big the object is.** In ABO the kind of product gives the size away (a sofa, a phone case). A 2 cm wooden block & an 8 cm one look the same. On Physics 101 the photo-only head's guesses have no relation to the truth at all (correlation -0.04), with or without cropping.
+2. **Given the size, what is left is density, & ABO teaches the wrong kind.** ABO's "density" is weight over bounding-box volume of packaged products (median 142 kg/m^3). The measured objects are solid pieces of material (median 651 kg/m^3, from 6 for foam to 7,800 for steel). The head has never had to tell materials apart by density.
+3. **These photos are far from anything in the training data, & the model does not know it.** 90% to 99% of the uncropped outside photos are less similar to their nearest ABO training photo than the least similar 5% of ABO validation photos. Yet the stated uncertainty stays narrow (14% / 42% coverage on Physics 101 photo only).
+
+#### a. Scale mismatch
+
+ABO is not short of light products: of 28,872 training products, 3,634 (12.6%) are under 100 g & 10,875 (37.7%) under 500 g; the median is 0.91 kg. The measured sets are much lighter: 90% of Physics 101 & 54% of VisPhysQuant are under 100 g.
+
+Photo-only head, by true mass:
+
+| true mass | ABO validation: objects | ALDE | mean log error | Physics 101: objects | ALDE | mean log error | VisPhysQuant: objects | ALDE | mean log error |
+|---|---|---|---|---|---|---|---|---|---|
+| under 100 g | 398 | 0.98 | +0.87 | 91 | 2.67 | +2.65 | 120 | 2.65 | +2.61 |
+| 100 g to 1 kg | 1,020 | 0.54 | +0.09 | 10 | 1.17 | +0.61 | 96 | 0.85 | +0.64 |
+| 1 to 10 kg | 781 | 0.60 | -0.26 | 0 | | | 5 | 1.10 | -1.06 |
+| over 10 kg | 409 | 0.46 | -0.34 | 0 | | | 0 | | |
+
+(The photo + size head on ABO validation: +0.63, +0.04, -0.10, -0.21 across the same bins, ALDE 0.76 under 100 g.)
+
+- **On ABO the head does pull light objects up & heavy ones down** (slope of predicted against true ln mass 0.82; 1 would be no pull). Some of that is unavoidable: grouping by the true answer makes any imperfect model look squeezed toward the middle. Grouped by what the model predicted instead, the errors are +0.27 for predictions under 100 g & within 0.04 elsewhere, so the real pull is small & only at the light end.
+- **That pull is far too small to explain the outside failure.** A light ABO product is guessed 2.4 times too heavy (+0.87); a light Physics 101 or VisPhysQuant object 14 times too heavy (+2.6).
+- **Direct test: a photo-only head trained only on the 15,143 ABO products under 1 kg.**
+
+| | saved head (all products) ALDE | mean log error | correlation | light-products-only head ALDE | mean log error | correlation |
+|---|---|---|---|---|---|---|
+| Physics 101 | 2.52 | +2.45 | -0.04 | 2.26 | +2.21 | -0.02 |
+| VisPhysQuant | 1.84 | +1.67 | 0.14 | 1.17 | +0.70 | 0.37 |
+
+  Physics 101 barely moves: the heavy products are not what is wrong there. VisPhysQuant improves a lot, to about the yardstick (1.21). Note what that head is being given: the knowledge that everything is under 1 kg. In the real pipeline the measured size plays that role.
+
+#### b. Framing
+
+Neither dataset gives a bounding box, so the crops are simple: the middle 60% or 40% of the frame (the object is near the centre in both sets), & for Physics 101's plain tabletop an "object" crop (box around the pixels that differ from the background colour, padded to a square). See `physest/estimator/crops.py`.
+
+| dataset, head | full frame | centre 60% | centre 40% | object crop |
+|---|---|---|---|---|
+| VisPhysQuant, photo only: ALDE (correlation) | 1.84 (0.14) | **1.41 (0.38)** | 1.51 (0.40) | n/a |
+| Physics 101, photo only | 2.52 (-0.04) | 2.73 (0.00) | 3.04 (0.06) | 2.67 (-0.10) |
+| Physics 101, photo + size (cube) | 1.23 (0.48) | 1.43 (0.50) | 1.50 (0.52) | 1.41 (0.44) |
+| median similarity to the nearest ABO training photo: VisPhysQuant | 0.69 | 0.72 | 0.74 | |
+| the same, Physics 101 | 0.66 | 0.70 | 0.71 | 0.70 |
+
+- **VisPhysQuant (cluttered desks & shelves): cropping helps**, 1.84 to 1.41, still worse than the yardstick. With the clutter gone the head recognises more of the objects.
+- **Physics 101 (plain tabletop): cropping makes it slightly worse.** There was no clutter to remove, & a tight crop makes every object fill the frame, which looks like a larger thing.
+- For scale: ABO validation photos have a median similarity of 0.90 to their nearest training photo, & only 5% are below 0.78. Cropping moves the outside photos a little closer (0.66 to 0.70) but 76% to 96% are still beyond that 5% mark.
+
+#### c. Size input (Physics 101, which has a measured volume)
+
+The objects are tiny by ABO's standards: the cube with the same volume has a median side of 3.1 cm (0.8 to 13.6 cm); only 1.5% of ABO training products are that small. So the photo + size head is being asked about sizes it has almost never seen.
+
+| method | ALDE | mean log error | correlation | in 68% / 95% band |
+|---|---|---|---|---|
+| photo + size head, cube as the box (full frame) | 1.23 | +0.95 | 0.48 | 55% / 85% |
+| photo -> density head, x measured volume (full frame) | 1.22 | -0.33 | 0.58 | 55% / 80% |
+| photo -> density head, x measured volume (object crop) | 1.14 | -0.31 | 0.60 | 67% / 82% |
+| no photo: ABO's median density x measured volume | 1.74 | -1.18 | 0.49 | 40% / 83% |
+| no photo: Physics 101's own median density x volume (needs the answers) | 1.12 | +0.34 | 0.49 | 74% / 93% |
+
+- **The two ways of using the size score the same.** Predicting density from the photo & multiplying by the volume removes most of the bias (+0.95 to -0.33) but not the error. On ABO itself the photo + size head is the better one (validation ALDE 0.52 against 0.65), so there is no case for switching on these numbers alone.
+- **With the volume known, all the remaining error is density, & the photo adds nothing to it yet.** One fixed density for every object (1.12) is as good as either head. The correlation of about 0.5 in every row comes from the volume, not the photo.
+- **Why:** median density by category, in kg/m^3.
+
+| category | true | photo + size head | photo -> density head |
+|---|---|---|---|
+| foam | 6 | 851 | 147 |
+| cardboard | 70 | 745 | 284 |
+| plastic ring | 154 | 500 | 134 |
+| wooden block | 684 | 2,011 | 600 |
+| plastic block | 863 | 1,882 | 307 |
+| porcelain | 1,060 | 1,967 | 244 |
+| metal coin | 5,833 | 12,946 | 403 |
+| metal pole | 7,763 | 1,474 | 740 |
+
+  The photo -> density head answers 130 to 740 for everything, the range of packaged goods, whether it is looking at foam or steel. The photo + size head is higher across the board (it has learned that small things are dense) but orders the materials no better.
+
+#### d. What a little in-domain data buys
+
+**These are cross-validated numbers from models that have seen the dataset they are tested on. They must never be quoted as "outside ABO" results.** Each object is predicted by a model fitted without it. Ways compared: one fitted shift on the ABO head; a fitted straight line on the ABO head; the ABO head fine-tuned (all weights, 60 small steps, settings fixed in advance); a new linear head (ridge regression) on the frozen embeddings. Full-frame photos; ALDE, with correlation in brackets.
+
+| method | Physics 101 photo only, random folds | Physics 101 photo only, leave a category out | Physics 101 with volume, random folds | Physics 101 with volume, leave a category out | VisPhysQuant photo only, random folds |
+|---|---|---|---|---|---|
+| constant: median of the training folds | 1.16 | 1.20 | 1.13 | 1.19 | 1.21 |
+| per-category median | 0.67 | n/a | 0.27 | n/a | n/a |
+| ABO head as it is | 2.52 (-0.04) | 2.52 | 1.23 (0.48) | 1.23 | 1.84 (0.14) |
+| ABO head + one fitted shift | 1.31 | 1.36 | 0.95 | 0.99 | 1.41 |
+| ABO head + a fitted straight line | 1.21 | 1.32 | 0.90 | 0.96 | 1.21 |
+| ABO head, fine-tuned | 0.54 (0.92) | 1.31 (0.03) | 0.45 (0.80) | 1.13 (0.37) | 0.83 (0.65) |
+| new linear head (ridge) | 0.44 (0.92) | 1.25 (0.15) | 0.39 (0.94) | 1.31 (0.37) | 0.91 (0.60) |
+
+- **Random folds look excellent & mean little for Physics 101.** Its 101 objects come in 15 series of near-identical items (ten wooden blocks, seven foam pieces). With random folds a model has seen an object's siblings; simply answering the series' median density gets ALDE 0.27 with volume. **Leave a whole series out & fine-tuning & the new head fall back to the yardstick** (1.1 to 1.3). The model has learned these objects, not how to weigh a new kind of object.
+- **VisPhysQuant's objects are all different**, so its random-fold numbers are more believable: fine-tuning or a new linear head reaches 0.83 to 0.91 from about 100 to 180 training objects, clearly better than the yardstick (1.21). They share rooms & tabletops, so some scene memory may be in there. With the centre-60% crop the same table gives 0.77 & 0.89.
+- **Fixing the average alone (the shift) recovers little**: photo only, the head has no ordering to keep, so a shifted head is just a constant. With the volume, a shift gets to 0.95 to 0.99, a modest gain over the yardstick that survives leaving a category out.
+- **Fine-tuned heads are badly overconfident** (17% to 63% of truths inside the 68% band); ridge with a held-out error bar is honest on random folds (68% to 78%) & not when a category is left out (21% to 35%).
+
+Trained on one dataset, tested on the other (photo only, full frame):
+
+| method | fitted on Physics 101, tested on VisPhysQuant | fitted on VisPhysQuant, tested on Physics 101 |
+|---|---|---|
+| yardstick: the test set's own median | 1.21 | 1.13 |
+| constant: the other dataset's median | 1.56 | 1.67 |
+| ABO head as it is | 1.84 | 2.52 |
+| ABO head + one fitted shift | 1.65 | 1.31 |
+| ABO head, fine-tuned | **1.14** (0.43) | 1.62 (0.50) |
+| new linear head (ridge) | 1.98 | 1.62 |
+
+Almost nothing carries over. The one result that beats the yardstick, & only just, is the ABO head fine-tuned on Physics 101 & tested on VisPhysQuant (1.14 against 1.21). A hundred or two hundred objects of one kind are not enough to teach weighing in general.
+
+#### e. Simpler priors
+
+"Look up the 10 most similar ABO training photos & answer their median" (mass, or density x volume) is worse than the head in every case: Physics 101 photo only 3.02 against 2.52, with volume 1.71 against 1.23; VisPhysQuant 2.36 against 1.84 (2.01 against 1.41 cropped). The head is not the weak link; the training data is. A per-category median works very well inside Physics 101 (0.27 with volume) but that needs the category & measured examples of it, which is the material-table route, not a learned one.
+
+#### What this supports for the fixes
+
+- **Decline when far from the training data.** Similarity to the nearest ABO training photo separates these objects cleanly (90% to 99% beyond ABO's 5% mark). Below a threshold the estimator should hand back a wide, clearly labelled prior instead of a confident number. This is the fix with the strongest evidence.
+- **Never use the photo-only head for small tabletop objects.** Without a size it has no ordering at all. The pipeline has dimensions from the scan; require them.
+- **Make the fallback a density prior x measured volume**, with a spread as wide as real materials (the Physics 101 yardstick, a single density with honest spread, already covers 74% / 93%).
+- **Crop to the object when the scene is cluttered** (helps VisPhysQuant; needs a mask or box from the scan, since a centre guess is crude).
+- **Not supported:** re-balancing training across mass (ABO already has thousands of light products; the direct test did nothing for Physics 101), switching to a nearest-neighbour lookup, or switching to photo -> density on its own.
+- **What would actually fix accuracy** is training data of solid everyday objects with measured mass & size, or routing through material (recognise the material, look up its density, multiply by volume). Neither exists in the repo yet; finding candidate datasets is part of the next step.
+
+#### Caveats
+
+- Small sets: 101 & 221 objects, & Physics 101 is 15 series. Differences under about 0.15 ALDE between rows should not be read into.
+- One frame per VisPhysQuant object (the first of each recording), crude crops, one seed for every head trained here.
+- Physics 101's "size" is a cube of its measured volume; a real bounding box is larger than the object, which ABO's densities assume. Part of the density gap is that difference in definition, not only the materials.
+- The fine-tuning & ridge settings were fixed in advance, not tuned; better settings might do somewhat better on random folds. That would not change the leave-a-category-out result.
+
 ### B9, part 1: the material table's friction against measured friction (2026-12-19)
 
 **The material table does not beat "always answer the wide default", & its uncertainties are too narrow.** On the 26 IDPP pairs it could be asked about, its mean absolute error is 0.191 against the default's 0.173, & the measured value falls inside its ±1 std for 6 of 26 (23%; a calibrated estimate gives about 68%) & inside ±2 std for 17 of 26 (65%; about 95%). The default's own ±1 & ±2 std cover 73% & 100%. Both run high on IDPP: its measured coefficients (median 0.18) sit well below handbook values.
@@ -594,3 +881,169 @@ The default's std (0.224 kinetic) is honest on this data: 73% & 100%.
 3. Stop tying the std multiplier to grade alone, or show on more data that it helps.
 4. Look at whether the default's centre is too high for light household objects. Handbook values come from heavy, clean, hard-on-hard tests; IDPP & SMDRA both sit below them (default bias +0.17 & +0.21). NeRF2Physics, felt on mostly rough surfaces, sits above (−0.12), so this is not settled.
 5. Add entries for carpet, brick, concrete, felt & painted metal. 10 of the 42 measured values could not be scored; 7 of those only because the table has no entry for the material (carpet twice, brick, concrete, grass, sand, painted metal). The other 3 are things whose material the source does not state.
+
+### B16: fixing the friction table without fitting it to the answers (2026-12-19)
+
+**The uncertainties are now honest. The best guesses are better on IDPP & not better anywhere else.** After the changes the measured value falls inside the table's ±1 std in 25 of 37 scored cases (68%) & inside ±2 std in 36 of 37 (97%); before it was 6 of 32 (19%) & 22 of 32 (69%). On IDPP the table now beats the wide default on error (0.143 against 0.173). On the two datasets that played no part in choosing the rules it does not: on the 6 cases scored both before & after, its error is unchanged at 0.253 against the default's 0.196, & on all 11 it now answers there it is 0.263 against 0.211.
+
+So the table is now a fair statement of what handbooks know, including how little that is. It is not yet a better guesser than "0.38 ± 0.22" except where it knows something about the counter-surface.
+
+Code: `physest/materials/` (rules in `table.py`, the self-test in `selfcheck.py`), `eval/answer_keys/friction_b16.py` (this comparison). Reproduce with `uv run python -m physest.materials.selfcheck` & `uv run python -m eval.answer_keys.friction_b16`. No API calls. `eval/answer_keys/friction.py` & the scoring code are unchanged.
+
+#### The trap, & how this was run
+
+42 measured values is tiny. A table adjusted until it fits them would prove nothing & would spoil the only test there is. So:
+
+1. **No answer-key value went into the table.** Every constant in the new rules is measured from the table's own published rows.
+2. **The rules were written down before any of them was scored**, & are copied below as written. The comparison script was then run once. No rule, row or mapping was changed after seeing its output.
+3. **The choice of rules is still contaminated**, because they answer the B9 report above, which is mostly about IDPP. NeRF2Physics & SMDRA are the cleaner test, so they are shown on their own. They are 6 & 8 values.
+
+The rules as registered (2026-12-19, before scoring):
+
+- **R1 State conversion.** A kinetic question answered from static rows multiplies them by K, the median kinetic/static ratio over the table's pairs that publish both. The reverse divides by K. A row that does not give its state could be either, so for a kinetic question it spans low × K to high. The ratio's own scatter is added in quadrature to the relative std. The note says the answer was converted.
+- **R2 Floor on std from row disagreement.** Let d be the 68th percentile of |ln(row 1 / row 2)| over two dry rows of the same material & state against different counter-surfaces. Answering from n different counter-surfaces gets a relative std of at least (d/√2) × √(1 + 1/n). The same measurement on rows of the same pair gives the floor for an exact-pair answer.
+- **R3 Kind of counter-surface.** Each material is hard, fibrous, rubbery, foam or rough mineral. When the counter-surface is known but has no exact row: use the material's rows against the same kind if any; otherwise all its rows, with the floor measured on rows against different kinds (never less than the any-surface floor). When it is unknown: all rows.
+- **R4 Grades.** Drop the A/B/C std multipliers for friction if a leave-one-source-out test inside the table shows single-source answers are not under-covered once R2 is in place. Family-derived answers replace their ×2 with the measured disagreement between family members.
+- **R5 New surfaces** only from sources opened & re-checked; outdoor rows already in the file are promoted to entries (concrete, brick).
+- **R6 Load.** No numeric correction unless a source gives one.
+- Not changed: the midpoint as best guess, the wide default, density.
+
+Two things in the code go beyond that text, both written before scoring: an exact pair that exists only in the other state is converted & offered alongside the material's own rows, & **when two kinds of evidence are on offer the one with the smaller floor is used**.
+
+What the table measured about itself (current rows):
+
+| quantity | value | measured on |
+|---|---|---|
+| K, kinetic / static | 0.78 | 33 pairs that publish both |
+| scatter of that ratio | 21% | the same |
+| d, two rows for the same pair | 0.35 kinetic, 0.29 static | 23 & 28 row pairs |
+| d, same material, counter-surfaces of one kind | 0.57, 0.54 | 143 & 231 |
+| d, same material, counter-surfaces of different kinds | 0.87, 0.50 | 33 & 174 |
+| d, same material, any counter-surfaces | 0.58, 0.52 | 176 & 405 |
+
+A d of 0.58 says two published kinetic values for one material on two surfaces typically differ by a factor of e^0.58 = 1.8. The old floor of 20% assumed 1.2.
+
+R4's test, inside the table: hide one source, answer from the rest, count how often the hidden rows fall inside the std (98 hidden rows).
+
+| std rule | all | answers resting on 1 source (C) | on 2 or more (A, B) |
+|---|---|---|---|
+| old: 20% floor, grade multiplier | 52% / 80% | 58% / 86% | 41% / 66% |
+| new floor, old grade multiplier | 85% / 95% | 91% / 97% | 72% / 91% |
+| new floor, no multiplier (shipped) | 78% / 92% | 80% / 92% | 72% / 91% |
+
+(inside 1 std / inside 2 std; a calibrated std gives 68% / 95%.) Single-source answers are not under-covered without the multiplier, so it was dropped. This test is not independent of how the floor was built (same rows), so it shows the rule is consistent with itself, not that it is right.
+
+R5: entries added for carpet, terry cloth, concrete, brick & painted metal (17 new pair rows, 16 of them from 6 new sources, & 4 old rows promoted; `physest/materials/README.md` lists them). **Sand, grass & felt were left out**: no source measured the thing itself. `friction_mapping.csv` changed in 5 rows, each because the entry it needed now exists: NeRF2Physics drawer → painted metal, brick → brick, carpet → carpet; SMDRA carpet → carpet, concrete → concrete. The towels stay mapped to generic fabric: nothing says they are terry cloth.
+
+R6: nothing applied. The two sources that varied a light load report no trend (brick on mortar, 6 to 38 N: "no clear dependence between the kinetic coefficient of friction and the normal force").
+
+#### Before & after
+
+"Before" is rebuilt by the script (old rules, B16's rows & mapping taken back out) & reproduces the B9 scoreboard exactly.
+
+| dataset | | scored | mean abs error | mean rel error | inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| IDPP | table before | 26 of 28 | 0.191 | 103% | 6/26 (23%) | 17/26 (65%) |
+| | **table after** | 26 of 28 | **0.143** | 71% | 19/26 (73%) | 25/26 (96%) |
+| | default, same 26 | | 0.173 | 104% | 19/26 (73%) | 26/26 (100%) |
+| NeRF2Physics | table before | 2 of 6 | 0.315 | 51% | 0/2 | 1/2 |
+| | **table after** | 5 of 6 | **0.163** | 30% | 4/5 | 5/5 |
+| | default, same 5 | | 0.221 | 36% | 3/5 | 4/5 |
+| SMDRA | table before | 4 of 8 | 0.222 | 85% | 0/4 | 4/4 |
+| | **table after** | 6 of 8 | **0.347** | 201% | 2/6 | 6/6 |
+| | default, same 6 | | 0.202 | 119% | 5/6 | 6/6 |
+| all three | table before | 32 of 42 | 0.203 | 97% | 6/32 (19%) | 22/32 (69%) |
+| | **table after** | 37 of 42 | **0.179** | 86% | 25/37 (68%) | 36/37 (97%) |
+| | default, same 37 | | 0.184 | 97% | 27/37 (73%) | 36/37 (97%) |
+
+Bias after (table − measured): IDPP +0.085 (default +0.160), NeRF2Physics −0.049 (−0.164), SMDRA +0.347 (+0.188). The table reads high in 27 of 37 cases.
+
+With counts this small the shares are loose: 25 of 37 is compatible with a true rate from 51% to 80%, & 36 of 37 with 86% to 100% (95% Wilson intervals). Both now contain the calibrated values; before, neither did.
+
+#### Leave one dataset out
+
+The rules were written in answer to IDPP. This is how they do where they were not aimed.
+
+| judged on | rows | scored | table: mean abs error | default, same cases | table inside 1 std | inside 2 std |
+|---|---|---|---|---|---|---|
+| NeRF2Physics + SMDRA | before | 6 of 14 | 0.253 | 0.196 | 0/6 | 5/6 |
+| | new rules, old rows & mapping (R1 to R4) | 6 of 14 | 0.253 | 0.196 | 4/6 | 6/6 |
+| | after (adds R5's entries) | 11 of 14 | 0.263 | 0.211 | 6/11 | 11/11 |
+| IDPP | before | 26 of 28 | 0.191 | 0.173 | 6/26 | 17/26 |
+| | new rules, old rows & mapping | 26 of 28 | 0.143 | 0.173 | 20/26 | 25/26 |
+| | after | 26 of 28 | 0.143 | 0.173 | 19/26 | 25/26 |
+
+Read plainly:
+
+- **The std fix carries over.** On the held-out cases coverage goes from 0 of 6 to 4 of 6 inside 1 std with no change to any mean. The floor's size comes from the table's own rows, so this is the one result here that is not at risk of being fitted.
+- **The gain in the best guess does not carry over.** Not one of the 6 held-out means moved. R1 & R3 only act when a kinetic question meets static-only rows or a known counter-surface; the held-out sets have a felt pad & an unknown probe as the object, so every held-out case is "counter-surface unknown". The held-out sets cannot confirm or refute R1 & R3: they do not exercise them.
+- **The new entries are a mixed bag.** NeRF2Physics' three new cases land close (brick 0.515 against 0.540 measured, carpet 0.570 against 0.643, painted metal 0.350 against 0.262). SMDRA's two are the worst misses in the whole comparison (carpet 0.790 against 0.166, concrete 0.685 against 0.116), though both stay inside 2 std. SMDRA's probe & friction state are unknown, so its absolute values were already called weak evidence in B9; but the honest reading is that shoe-on-carpet & steel-on-mortar numbers do not describe whatever SMDRA's probe did.
+
+#### Each rule's effect
+
+All three datasets pooled. "Old + rule" adds one rule to the old table; "shipped − rule" takes one away from the new one.
+
+| variant | scored | mean abs error | inside 1 std | inside 2 std |
+|---|---|---|---|---|
+| before | 32 | 0.203 | 6/32 (19%) | 22/32 (69%) |
+| old + R1 (state conversion) | 32 | 0.172 | 8/32 (25%) | 24/32 (75%) |
+| old + R2 (measured floor) | 32 | 0.203 | 21/32 (66%) | 31/32 (97%) |
+| old + R2 & R3 (floor & surface kinds) | 32 | 0.182 | 25/32 (78%) | 32/32 (100%) |
+| old + R4 (no grade multiplier) | 32 | 0.203 | 5/32 (16%) | 19/32 (59%) |
+| old rules, R5's new entries | 37 | 0.215 | 8/37 (22%) | 25/37 (68%) |
+| shipped − R1 | 37 | 0.197 | 26/37 (70%) | 36/37 (97%) |
+| shipped − R2 | 37 | 0.179 | 6/37 (16%) | 23/37 (62%) |
+| shipped − R3 | 37 | 0.186 | 24/37 (65%) | 36/37 (97%) |
+| shipped + old grade multiplier (R4 undone) | 37 | 0.179 | 26/37 (70%) | 36/37 (97%) |
+| **shipped** | 37 | 0.179 | 25/37 (68%) | 36/37 (97%) |
+
+- **R2 does nearly all the work on honesty** (19% → 66% inside 1 std alone) & changes no mean.
+- **R1 does most of the work on error**, all of it on IDPP's cardboard & paper cases (0.191 → 0.153 there alone).
+- **R3 helps a little on both**, again only on IDPP.
+- **R4 makes no measurable difference** once R2 is in (one case out of 37). It was dropped because it was an unsupported knob, not because dropping it scores better.
+- **R5 alone would have made things look worse** (0.215): the new entries add cases the table is poor at.
+
+#### By tier, grade & kind of match (shipped table, 37 cases)
+
+| group | n | table: mean abs error | default: mean abs error | table inside 1 std | inside 2 std |
+|---|---|---|---|---|---|
+| tier 1, exact pair | 4 | 0.112 | 0.110 | 3/4 | 4/4 |
+| tier 2, rows in the asked state | 18 | 0.165 | 0.185 | 14/18 | 17/18 |
+| tier 3, rows of another state | 15 | 0.213 | 0.203 | 8/15 | 15/15 |
+| grade A | 13 | 0.268 | 0.204 | 4/13 | 13/13 |
+| grade C | 24 | 0.130 | 0.174 | 21/24 | 23/24 |
+| match: exact pair | 4 | 0.112 | 0.110 | 3/4 | 4/4 |
+| match: same kind of counter-surface | 5 | 0.088 | 0.151 | 5/5 | 5/5 |
+| match: different kind (std widened) | 4 | 0.125 | 0.219 | 3/4 | 3/4 |
+| match: counter-surface unknown | 24 | 0.217 | 0.198 | 14/24 | 24/24 |
+| converted from another state | 13 | 0.120 | 0.175 | 9/13 | 13/13 |
+| rows already in the asked state | 24 | 0.210 | 0.189 | 16/24 | 23/24 |
+
+Tier 1 was reached for the first time (4 cases, all converted static pairs); it ties the default. **Grade A is still worse than grade C**, & now also under-covered at 1 std (4 of 13): the entries with several sources are also the ones whose rows span the most test set-ups, many of them heavy or rubber-soled. Nothing in this pass addresses that. All 13 "exact pair, same kind or different kind" cases are IDPP.
+
+The one case still outside 2 std is LEGO on the gray towel (0.140 ± 0.122 against 0.544, 3.3 std; it was 9.6). The table's only ABS row is on stainless steel; the widened std says "this row is about another kind of surface" but not by enough for a plastic brick on towel pile.
+
+Every case before & after is printed by the script.
+
+#### Verdict
+
+- **Does it beat the default now?** On IDPP, yes (0.143 against 0.173), & that is where the rules were aimed, so it is the weakest evidence available. On the held-out datasets, no (0.263 against 0.211). Pooled it is a tie (0.179 against 0.184). The claim that survives is narrower: **when the table knows the counter-surface, or at least its kind, it beat the default (13 cases: 0.107 against 0.159); when it does not, it lost (24 cases: 0.217 against 0.198)**. The first group is all IDPP.
+- **Are the uncertainties honest?** Yes, to the resolution 37 cases allow: 68% & 97%, against 19% & 69%, & the improvement holds on the held-out cases. Honest here means wide: a typical answer is now ± 45 to 60% of its mean, about the default's own width.
+- **So what should the table do?** Where the counter-surface is unknown, its answer is no better than the default & should be treated as the default by whatever reads it: same width, no evidence of a better centre. This pass does not make the lookup return the default in that case, because choosing that cut after seeing these scores would be exactly the fitting this pass set out to avoid. It is the recommended next step, to be registered & then judged on data not used here. Until then Part A should lean on the std, which can now be trusted, & not on the mean.
+- **What "I don't know" looks like now:** sand, grass & felt return the labelled default; a material with one row against the wrong kind of surface returns that row ± 87%.
+
+#### Limits
+
+- The same 42 values have now been looked at twice. They are no longer a clean test of anything decided from this section on.
+- IDPP is one lab, 5 objects on 6 surfaces; 8 of its 26 scored cases are one cardboard box. R1's whole gain rests on cardboard & paper.
+- The surface kinds (R3) are a judgement. Their effect was measured on 9 IDPP cases.
+- K = 0.78 is a median over handbook pairs that are mostly metals & woods. Whether it holds for cardboard or towels was not tested independently.
+- The new carpet & concrete rows come from shoes at body weight & steel plates under hundreds of kN. They are real measurements of the wrong regime, & SMDRA suggests as much.
+- Three of the new sources' numbers were read from page images of tables (carpet, terry cloth), & one carpet row is second-hand. The carpet paper's body text is Japanese & was not read: its table labels one slider "PVC" & that slider is recorded as unknown.
+- SMDRA's default changed slightly (0.221 → 0.232 over all 8) because the default for an unknown state is built from every row in the table & the table grew.
+
+#### What this suggests next
+
+1. Register, then test on new data: "counter-surface unknown → return the default". If more measured pairs can be found (a second lab's object-on-surface table), that is worth more than any further rule.
+2. The centre is the open problem, not the width. Handbook values are high for light household objects on both IDPP & SMDRA. A correction for that would have to come from a source or from held-out measurements, not from these.
+3. Kinetic rows for cardboard, paper & plastics against wood & fabric would replace conversions with data.

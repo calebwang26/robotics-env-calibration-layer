@@ -56,8 +56,8 @@ XML = """
           friction="0.3 0.3 0.005 0.0001 0.0001"/>
   </contact>
   <actuator>
-    <motor joint="px" ctrlrange="-30 30"/>
-    <motor joint="py" ctrlrange="-30 30"/>
+    <motor joint="px" ctrlrange="-300 300"/>
+    <motor joint="py" ctrlrange="-300 300"/>
   </actuator>
 </mujoco>
 """
