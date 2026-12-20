@@ -175,17 +175,21 @@ def _clean_list(value, limit):
     return tuple(out[:limit])
 
 
-def _materials(data):
-    """The materials list with the contact material FIRST.
+def _contact_material(data):
+    """The describer's contact material, or "" (absent, empty or not text)."""
+    contact = data.get("contact_material")
+    return _clean(contact) if isinstance(contact, str) else ""
 
-    ObjectDescription has no field of its own for the contact material, so
-    the rule is: `materials[0]` is the surface that touches the table (when
-    the describer gave one), then the rest in the describer's order. The
-    friction lookup in pipeline.py relies on this order.
+
+def _materials(data):
+    """The materials list, with the contact material moved to the front.
+
+    The contact material has its own field, `ObjectDescription.contact_material`,
+    & that is what the friction lookup reads. It is also kept first in this
+    list so that the list still names everything the object is made of.
     """
     listed = list(_clean_list(data["materials"], MAX_ITEMS))
-    contact = data.get("contact_material")
-    contact = _clean(contact) if isinstance(contact, str) else ""
+    contact = _contact_material(data)
     if not contact:
         return tuple(listed)
     rest = [m for m in listed if m.lower() != contact.lower()]
@@ -211,6 +215,7 @@ def parse_description(data) -> ObjectDescription:
         brand=_clean(data["brand"]) or None,
         model_text=_clean(data["model_text"]) or None,
         materials=_materials(data),
+        contact_material=_contact_material(data),
         features=_clean_list(data["features"], MAX_ITEMS),
         search_queries=_clean_list(data["search_queries"], MAX_QUERIES),
         confidence=min(1.0, max(0.0, float(conf))),  # clamp into 0..1

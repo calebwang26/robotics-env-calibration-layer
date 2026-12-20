@@ -30,6 +30,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | A9 | Differentiable scene (MJX) | todo | Titanicspike |  |
 | A10 | Gradient refinement | todo | Titanicspike |  |
 | A11 | Refinement comparison | todo | Titanicspike |  |
+| A13 | Wider editor range: mass 0.05 to 10 kg & friction 0.1 to 1.2 via shared setups (default unchanged). Median mass error 4 to 6% across the range with 100k pairs. Weak above friction 1.0 | done | Titanicspike | [#22](https://github.com/calebwang26/robotics-env-calibration-layer/pull/22) |
 | A12 | Test the editor on real pushing datasets. Blocked: MIT Push links are dead & Omnipush was lost by its authors in 2021 (see `docs/answer_keys.md`) | blocked, no data | Titanicspike | |
 
 ## Part B: looking up & predicting physics
@@ -44,23 +45,24 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned mass estimator (frozen SigLIP 2 image encoder + small head, trained on 28k ABO listings). ABO-500 test: ALDE 0.297 on the standard split, 0.428 with training look-alikes removed. Also writes friction & center-of-mass fields | done (first version) | coding agent 1 | [#14](https://github.com/calebwang26/robotics-env-calibration-layer/pull/14) |
 | B8 | Anchoring | todo | calebwang26 (with coding agent) | |
-| B9 | Evaluation against answer keys. Part 1 done: the material table does NOT beat its own wide default on 32 measured friction values, & its uncertainty is too narrow. Part 2 (search chain on weighed YCB products) running | in progress | coding agent 5 | [#16](https://github.com/calebwang26/robotics-env-calibration-layer/pull/16) |
+| B9 | Evaluation against answer keys. Friction table scored on measured values (see B16). Search chain on 18 weighed YCB products: a mass for 11, only 5 within 30% of measured, 5 off by more than 2x, 0 "exact" | done (first round) | coding agent 5 | [#16](https://github.com/calebwang26/robotics-env-calibration-layer/pull/16), [#26](https://github.com/calebwang26/robotics-env-calibration-layer/pull/26) |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
 | B12 | Answer-key datasets verified & loaders built: friction (IDPP 28 pairs, NeRF2Physics 6, SMDRA 8 materials), mass (Physics 101, VisPhysQuant, YCB), center of mass (XDen-1K, derived not measured). See `docs/answer_keys.md` | done | coding agent 5 | [#13](https://github.com/calebwang26/robotics-env-calibration-layer/pull/13) |
 | B13 | Search layer joined end to end (photo to estimate, with friction from the material table). On 12 branded products: a mass for 12 of 12, published weight within 1 std for 9 & within 2 std for 12. Not a held-out score | done | coding agent 4 | [#12](https://github.com/calebwang26/robotics-env-calibration-layer/pull/12) |
-| B14 | Harden the search chain. Part 1 done: photo check before "exact", second reading, maker's page first, variant fields. Part 2 (20 new held-out products, 6 unbranded) running | in progress | coding agent 4 | [#15](https://github.com/calebwang26/robotics-env-calibration-layer/pull/15) |
+| B14 | Search chain hardened & scored on 20 new held-out products with rules frozen: branded 13 of 14 gave a mass, 12 inside 1 std, 5 of 5 "exact" verdicts correct; unbranded 0 of 6, the right page never among the candidates | done | coding agent 4 | [#15](https://github.com/calebwang26/robotics-env-calibration-layer/pull/15), [#23](https://github.com/calebwang26/robotics-env-calibration-layer/pull/23) |
 | B15 | Estimator, second version: family split, calibrated uncertainty (68% band now holds 73 to 74% on unfamiliar ABO products), saved head & `predict()` for one object. Honest ABO error unchanged (ALDE about 0.44). Outside ABO it fails: worse than a constant guess on Physics 101 & VisPhysQuant. Material-from-photo head: 63.5% top-1, not wired in | done | coding agent 1 | [#17](https://github.com/calebwang26/robotics-env-calibration-layer/pull/17), [#18](https://github.com/calebwang26/robotics-env-calibration-layer/pull/18) |
-| B17 | Estimator transfer: diagnose & fix the failure on small everyday objects outside ABO (scale mismatch, uncropped scenes), judged by cross-validation on the measured sets | in progress | coding agent 1 | |
+| B17 | Estimator transfer. Diagnosis done: the failure outside ABO is mainly that the model does not tell density apart & a photo alone carries no size; weight range is not the main cause. Fixes (decline rule, density) running | in progress | coding agent 1 | [#21](https://github.com/calebwang26/robotics-env-calibration-layer/pull/21) |
 | B18 | Source open training datasets for mass that span grams to tens of kilograms (research only; reports before any large download or training) | in progress | research agent | |
-| B16 | Friction table fix pass driven by the measured scores: floor on uncertainty, no static rows for kinetic questions, counter-surface awareness, missing household surfaces; judged with a leave-one-dataset-out view so it isn't tuned to the answers | in progress | coding agent 2 | |
+| B19 | Search chain: fix what the held-out run exposed (size-scaling sanity, second-reading guard, variant weights, data sanity check) & fall back to the learned estimator when search finds no mass | in progress | coding agent 4 | |
+| B16 | Friction table fix pass. Uncertainty now honest (truth inside 1 std 68%, 2 std 97% over 37 measured values, up from 23% & 65% on IDPP). Best guess beats the default only when the counter-surface is known (0.107 vs 0.159); with it unknown the table is no better than the default | done | coding agent 2 | [#25](https://github.com/calebwang26/robotics-env-calibration-layer/pull/25) |
 
 ## Part C: joining the two & showing the payoff
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
 | C1 | Shared estimate format. Now version 2: optional note per value & a `similar_material` source; version 1 files still load | done | coding agents | [#3](https://github.com/calebwang26/robotics-env-calibration-layer/pull/3), [#10](https://github.com/calebwang26/robotics-env-calibration-layer/pull/10) |
-| C2 | Scene builder: object estimates to a MuJoCo scene (boxes on a table), built from means, from draws of each estimate's uncertainty, or from injected values; in-place re-parameterising | done (first version) | coding agent 6 | [#19](https://github.com/calebwang26/robotics-env-calibration-layer/pull/19), [#20](https://github.com/calebwang26/robotics-env-calibration-layer/pull/20) |
+| C2 | Scene builder: object estimates to a MuJoCo scene (boxes on a table), built from means, from draws of each estimate's uncertainty, or from injected values; overlap check, floor, center-of-mass default | done | coding agent 6 | [#19](https://github.com/calebwang26/robotics-env-calibration-layer/pull/19), [#20](https://github.com/calebwang26/robotics-env-calibration-layer/pull/20), [#24](https://github.com/calebwang26/robotics-env-calibration-layer/pull/24) |
 | C3 | Payoff experiment. First slice: plan pushes in a scene built from estimates of varying quality, execute in a scene with the true values, & measure how much estimate quality & honest uncertainty help (no policy training yet) | in progress | coding agent 6 | |
 | C4 | Real-robot check (optional) | not planned | unassigned | |
 | C5 | Scan intake | not planned | unassigned | |
@@ -120,8 +122,17 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Scene builder: boxes only; no overlap check when placing objects; no floor under the table; a missing com_x/com_y raises instead of defaulting; with both center-of-mass offsets the small turn after a push sometimes has the opposite sign (unexplained); tipping thresholds not verified; pushes are a force at the box center, so C3 needs its own pusher or robot.
 
+- Search chain (held-out): near-match scaling trusted a nonsense listed size (Leatherman Skeletool 12 g vs 142 g with a narrow std); the second reading miscorrected two sizes; only 5 of 13 masses came from the maker's site; 8 of 13 are "near" with 30 to 100% std. Unbranded objects need a search that starts from the image (reverse image search): re-ranking would have had nothing right to re-rank.
+- `tests/test_abo.py::test_read_listings_and_csv_round_trip` fails on Windows (splits paths on "/"). `ruff` reports one F811 in `tests/test_estimator_external.py`.
+- Part A wide range (A13): the stand-in nominal guesses are within a factor of 1.6 & equally reliable everywhere, better than Part B's real estimates; rerun with realistic guess errors. Editor checkpoints from before PR #22 no longer load.
+
+- Friction table after B16: registered but NOT applied rule, to be judged on fresh measured pairs only: "counter-surface unknown -> return the wide default". The 42 measured friction values have now been looked at twice & are no longer a clean test. Friction stds roughly doubled; nothing downstream (search chain, payoff experiment) has been re-run with them. `eval/answer_keys/README.md` & `docs/answer_keys.md` still list carpet, brick & concrete as unmapped. Grade A still worse than grade C.
+
+- Search chain on YCB (measured weights): net weight in a title or size line ("NET WT 12 OZ") is usually not extracted; pack & case listings are read as one item (markers +1120% & +2500%, padlock +795%); grocery pages list no dimensions so nothing is "exact" & the 50% std makes coverage meaningless; the density flag does not stop a bad mass being returned; second reading made 3 objects worse. Pages give net weight while the scale saw the package (12 to 24% low). YCB's own table has at least one wrong size (power drill) & old packaging (Windex, Master Chef can).
+
 ## Waiting on the owner
 
+- Reverse image search: on the held-out test, 0 of 6 unbranded objects were found & the right page was never among the candidates, so only a search that starts from the image can help. That means a paid service (Google Cloud Vision web detection, a few dollars per 1,000 images) & a Google Cloud account the owner sets up. Go ahead?
 - Should Part A gain a "calibrate a drawer or door" item? (B11 itself is now running in parallel, so no reordering is needed.)
 - Center of mass: the only answer key (XDen-1K) is computed from X-ray scans, not measured on a scale. Does that satisfy "numbers need to be based on ground truth", or should center of mass be scored only inside the simulator?
 - The only real pushing datasets (MIT Push, Omnipush) can't be downloaded. Emailing the MIT Push authors for a copy would be on the owner's behalf; want to do that?
@@ -148,7 +159,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $1.77 on the API, $0 on AWS. Allowed for work in progress: up to $4 for coding agent 4 & up to $3 for coding agent 5 (API).
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $4.24 on the API, $0 on AWS. Allowed for work in progress: up to $3 for coding agent 4 (API).
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -157,3 +168,5 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-19 | B11 joints: development & an 11-product run (45 requests, 23 web searches, 10 PDF manuals) | up to $4 | about $0.43 |
 | 2026-12-19 | B13 search chain: development & a 12-product end-to-end run, twice (108 requests, 24 web searches) | up to $3 | about $0.44 |
 | 2026-12-19 | B14 part 1: search hardening development & dev-set runs (223 requests, 36 web searches) | up to $4 (shared with part 2) | about $0.69 |
+| 2026-12-19 | B14 part 2: held-out 20-product run (B14 total 443 requests, 80 web searches, about $1.50) | up to $4 (shared with part 1) | about $0.81 |
+| 2026-12-19 | B9 part 2: search chain on 18 weighed YCB products, two chain versions (370 requests, 88 web searches) | up to $3 | about $1.66 |

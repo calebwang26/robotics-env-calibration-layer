@@ -16,12 +16,12 @@ import argparse
 import time
 
 import numpy as np
-import torch
 
 from baselines.cmaes_sysid import cmaes_sysid
 from datagen.generate import generate
-from editor.model import Editor
+from editor.model import load_editor
 from envs.push_box import PARAM_HIGH, PARAM_LOW, PARAM_NAMES, make_model, rollout
+from envs.setup import NARROW
 
 SPAN = PARAM_HIGH - PARAM_LOW
 
@@ -68,8 +68,8 @@ def main():
     true = ds["theta_real"]
     all_envs, traj_envs, cma_envs = np.arange(a.n), np.arange(a.n_traj), np.arange(a.n_cma)
 
-    editor = Editor()
-    editor.load_state_dict(torch.load(a.ckpt, map_location="cpu"))
+    editor = load_editor(a.ckpt)
+    assert editor.setup == NARROW, "this scoreboard is for the narrow setup; see eval.run_wide_mass"
     theta_editor, std_editor = editor.predict_theta(ds)
     # Time the editor one environment at a time, the same way CMA-ES is timed.
     one = {k: v[:1] for k, v in ds.items()}

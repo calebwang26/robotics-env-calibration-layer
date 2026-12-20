@@ -108,16 +108,23 @@ BASE = {"category": "kettle", "brand": "Acme", "model_text": "", "features": [],
 def test_contact_material_goes_first_in_materials():
     d = parse_description({**BASE, "materials": ["stainless steel", "Rubber", "plastic"],
                            "contact_material": "rubber"})
+    assert d.contact_material == "rubber"
     assert d.materials == ("rubber", "stainless steel", "plastic")
     d = parse_description({**BASE, "materials": ["steel"], "contact_material": "felt"})
-    assert d.materials == ("felt", "steel")
+    assert d.contact_material == "felt" and d.materials == ("felt", "steel")
 
 
 def test_description_without_a_contact_material_still_parses():
     # Replies saved before the field existed, or an empty answer.
-    assert parse_description({**BASE, "materials": ["steel"]}).materials == ("steel",)
+    d = parse_description({**BASE, "materials": ["steel"]})
+    assert d.materials == ("steel",) and d.contact_material == ""
     assert parse_description({**BASE, "materials": ["steel"],
                               "contact_material": ""}).materials == ("steel",)
+
+
+def test_contact_material_defaults_to_empty_in_the_contract():
+    from physest.search.types import ObjectDescription
+    assert ObjectDescription(category="kettle").contact_material == ""
 
 
 def test_product_specs_variant_fields_default_to_empty():

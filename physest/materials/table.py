@@ -17,6 +17,8 @@ The data files (plain CSV, so they open in any spreadsheet & diff well)
                         ranges, each pointing at its sources
     families.csv        groups of similar materials, used to derive a labelled
                         guess for a material that has no sourced friction
+    surface_classes.csv which kind of surface each material category is
+                        (hard, fibrous, rubbery, foam, rough mineral)
 
 Friction depends on context, so the lookup takes the context
     friction_estimate("cast iron")                      kinetic, dry, any counter-surface
@@ -25,9 +27,11 @@ Friction depends on context, so the lookup takes the context
     friction_estimate("steel", against="steel", condition="lubricated")
 
     & answers from the most specific evidence it has (the "tier"):
-        1  the exact pair, in that state
-        2  this material in that state, against any counter-surface
-        3  this material, static & kinetic rows together
+        1  the exact pair (converted if its rows are in the other state)
+        2  this material in that state: rows against the same kind of
+           counter-surface if there are any, else all its rows
+        3  this material, rows of another state, CONVERTED with the table's
+           own kinetic/static ratio & labelled as such
         4  derived from similar materials (its family), clearly labelled
         5  a wide default built from the whole table
 
@@ -83,10 +87,10 @@ RANGE_Z = 1.96
 # published value (paper: 0.20) would get std = 0, which the shared format
 # reads as "known exactly", & that would be false.
 #
-# Friction, 20%: in the one source that measured several samples per material
-# (Zhang et al. 2016, Table 1), the largest spread inside a single class is
-# about 22% of its mean (leather: std 0.108 on mean 0.494). A table value for
-# an unknown counter-surface can't be known better than that.
+# Friction, 20%: THE OLD RULE, no longer the default. It is kept so that
+# LookupRules(spread_floor=False) can reproduce the table as it was scored
+# before tracker item B16. Scored against measured friction it was far too
+# small; the floor now comes from the table's own disagreement (see Spread).
 FRICTION_MIN_REL_STD = 0.20
 # Density, 5%: a plain choice, not taken from a source. It stands for grade,
 # moisture & manufacturing differences that a single handbook value hides.
@@ -103,10 +107,16 @@ DENSITY_MIN_REL_STD = 0.05
 #   C  a single independent source
 #   D  no source for this material: derived from similar materials
 #
-# The std (after the floor) is multiplied by the factor below, so the estimate
-# widens as the grade drops. The factors are OUR choice, not measured: they
-# only make "one handbook said so" & "guessed from a cousin" visibly less
-# certain than "two labs agree". Change them here if you disagree.
+# For DENSITY the std (after the floor) is multiplied by the factor below, so
+# the estimate widens as the grade drops. The factors are our choice, not
+# measured.
+#
+# For FRICTION the grade is a label only & no longer multiplies the std. The
+# floor measured from the table's own disagreement (see `Spread` below) does
+# that job, & a leave-one-source-out check inside the table (selfcheck.py)
+# shows single-source answers are then covered as often as multi-source ones.
+# Scored against measured friction, grade A answers had also been worse than
+# grade C ones (RESULTS.md, B9 part 1 & B16).
 GRADES = ("A", "B", "C", "D")
 GRADE_STD_FACTOR = {"A": 1.0, "B": 1.25, "C": 1.5, "D": 2.0}
 
@@ -142,11 +152,51 @@ _DRY_LIKE = ("dry", "clean", "not_stated")
 
 TIER_NAMES = {
     1: "exact pair",
-    2: "this material in this state, any counter-surface",
-    3: "this material, static & kinetic rows combined",
+    2: "this material in this state, other counter-surfaces",
+    3: "this material, rows of another state",
     4: "derived from similar materials",
     5: "wide default",
 }
+
+# ---- How wide an answer must be: measured on the table itself --------------
+#
+# The std of an answer used to describe only how far apart the published rows
+# sit. That is the wrong question. What matters is how far the rows are from
+# the thing being asked about: another counter-surface, the other friction
+# state, another material of the same family. A single row has no spread at
+# all, yet it says little about a surface it was not measured against.
+#
+# So the table measures, on its own rows, how much two published values differ
+# when they differ in exactly that way (`Spread`, filled in when the files are
+# loaded), & no answer is allowed a std smaller than that. Nothing here is
+# fitted to measured answer keys; the only input is the table.
+#
+#   d = the 68th percentile of |ln(value 1 / value 2)| over pairs of rows.
+#       68% because one std of a Gaussian covers 68%.
+#   A difference of two draws is sqrt(2) wider than one draw, so one draw has
+#   relative std d / sqrt(2). Answering from n rows & then meeting one more,
+#   new situation gives a relative std of (d / sqrt 2) * sqrt(1 + 1/n).
+#
+# The kinds of difference measured (per friction state):
+#   pair         two rows for the SAME pair of materials (other source, finish, load)
+#   same_class   same material, two counter-surfaces of the same surface class
+#   cross_class  same material, two counter-surfaces of different classes
+#   any          same material, any two different counter-surfaces
+SPREAD_KINDS = ("pair", "same_class", "cross_class", "any")
+# A statistic from fewer row pairs than this is not trusted; the lookup then
+# uses the same statistic pooled over both states, & after that the "any" one.
+SPREAD_MIN_PAIRS = 20
+SPREAD_QUANTILE = 0.683
+# Used only when a table is too small to measure anything (the tiny tables in
+# the tests). They are the shipped table's own values, rounded.
+FALLBACK_D = 0.55
+FALLBACK_KINETIC_OVER_STATIC = 0.78
+FALLBACK_RATIO_LOG_SD = 0.2
+
+# Surface classes (surface_classes.csv maps each material category to one).
+# A counter-surface of the same class as the one asked about is better
+# evidence than one of another class.
+SURFACE_CLASSES = ("hard", "fibrous", "rubbery", "foam", "rough_mineral")
 
 
 class MaterialTableError(ValueError):
@@ -244,6 +294,7 @@ class Material:
     friction_kinetic_high: float | None = None
     friction_static_low: float | None = None
     friction_static_high: float | None = None
+    surface_class: str = ""   # one of SURFACE_CLASSES, from surface_classes.csv
 
     @property
     def has_density(self):
@@ -305,7 +356,13 @@ class FrictionResult:
     material      canonical name of the material, or None if it was unknown
     against       canonical name of the counter-surface asked for, or None
     state_asked   what the caller asked for: "kinetic", "static" or "combined"
-    state_used    the state of the rows actually used ("combined" at tier 3)
+    state_used    the state of the rows actually used ("combined" if mixed)
+    match         how the rows relate to the counter-surface asked about:
+                  "pair" (the exact pair), "same_class" (other counter-surfaces
+                  of its class), "cross_class" (only counter-surfaces of other
+                  classes) or "any" (counter-surface not given or unknown)
+    converted     True when rows of another friction state were converted
+    floor_rel     the smallest std allowed, as a fraction of the mean
     condition     the condition asked for
     low, high     the range before it was turned into mean +- std (None at tier 5)
     grade         "A" to "D"; None at tier 5
@@ -331,6 +388,9 @@ class FrictionResult:
     family: str = ""
     members: tuple[str, ...] = ()
     note: str = ""
+    match: str = ""
+    converted: bool = False
+    floor_rel: float | None = None
 
     @property
     def tier_name(self):
@@ -364,6 +424,180 @@ def _grade(n_independent, has_primary):
 
 
 @dataclass(frozen=True)
+class LookupRules:
+    """Switches for the rules that widen or convert an answer.
+
+    All on by default. They exist so each rule's effect can be measured on
+    its own (eval/answer_keys); nothing else should turn one off.
+
+    convert_state    a kinetic question answered from static rows multiplies
+                     them by the table's kinetic/static ratio (& the reverse)
+    spread_floor     the std floor measured from the table's own disagreement
+                     (off: the old flat 20% of the mean)
+    surface_classes  prefer rows against the asked counter-surface's class, &
+                     widen when only other classes are available
+    grade_factor     multiply the friction std by GRADE_STD_FACTOR, as before
+                     B16 (off by default)
+    """
+
+    convert_state: bool = True
+    spread_floor: bool = True
+    surface_classes: bool = True
+    grade_factor: bool = False
+
+
+@dataclass(frozen=True)
+class Spread:
+    """How much the table's own rows disagree. Measured at load time.
+
+    kinetic_over_static  median of kinetic / static over pairs that publish both
+    ratio_log_sd         half the width of the central 68% of ln(that ratio)
+    n_ratio              how many such pairs
+    d                    {(state, kind): (value, number of row pairs)}; see the
+                         comment above SPREAD_KINDS. state is "kinetic",
+                         "static" or "both" (the two pooled)
+    family_d             {state: (value, n)}: the same statistic between the
+                         midpoints of two members of one family
+    """
+
+    kinetic_over_static: float
+    ratio_log_sd: float
+    n_ratio: int
+    d: dict
+    family_d: dict
+
+    def value(self, state, kind):
+        """d for a state & kind, falling back to pooled statistics when the
+        sample is too small. Returns (value, where it came from)."""
+        states = ("kinetic", "static") if state == "combined" else (state,)
+        best = None
+        for st in states:
+            for key in ((st, kind), ("both", kind), (st, "any"), ("both", "any")):
+                v, n = self.d.get(key, (None, 0))
+                if v is not None and n >= SPREAD_MIN_PAIRS:
+                    # Rows against another class are never taken to agree
+                    # BETTER than rows against any counter-surface.
+                    if kind == "cross_class" and key[1] == "cross_class":
+                        v = max(v, self.value(st, "any")[0])
+                    found = (v, f"{key[0]} {key[1]}, {n} row pairs")
+                    break
+            else:
+                found = (FALLBACK_D, "fallback constant (table too small to measure)")
+            # "combined" asks about either state: take the wider of the two.
+            if best is None or found[0] > best[0]:
+                best = found
+        return best
+
+    def family(self, state):
+        states = ("kinetic", "static") if state == "combined" else (state,)
+        out = []
+        for st in states:
+            for key in (st, "both"):
+                v, n = self.family_d.get(key, (None, 0))
+                if v is not None and n >= SPREAD_MIN_PAIRS:
+                    out.append(v)
+                    break
+            else:
+                out.append(FALLBACK_D)
+        return max(out)
+
+
+def _mid(p):
+    return (p.low + p.high) / 2
+
+
+def _quantile(values, q):
+    """The q-th quantile (0 to 1) by linear interpolation; None if empty."""
+    xs = sorted(values)
+    if not xs:
+        return None
+    i = q * (len(xs) - 1)
+    lo = int(i)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (i - lo)
+
+
+def _log_gap(a, b):
+    return abs(math.log(_mid(a) / _mid(b)))
+
+
+def measure_spread(materials, pairs, families):
+    """Measure a Spread from the rows themselves (see SPREAD_KINDS).
+
+    Only dry rows that state static or kinetic are used, & recommended design
+    values are left out: they are chosen to be safe, not measured.
+    """
+    rows = [p for p in pairs if p.condition in _DRY_LIKE and p.state in ("static", "kinetic")
+            and p.source.type != "design_standard"]
+
+    # Kinetic / static, where one source gives both for the same surfaces.
+    both = {}
+    for p in rows:
+        key = (p.source.key, p.surface_a, p.surface_b, p.condition, p.surface_finish, p.load)
+        both.setdefault(key, {}).setdefault(p.state, []).append(p)
+    ratios = [_mid(d["kinetic"][0]) / _mid(d["static"][0]) for d in both.values()
+              if len(d.get("kinetic", ())) == 1 and len(d.get("static", ())) == 1]
+    if len(ratios) >= SPREAD_MIN_PAIRS:
+        logs = [math.log(r) for r in ratios]
+        k = statistics.median(ratios)
+        k_sd = (_quantile(logs, 0.5 + SPREAD_QUANTILE / 2) - _quantile(logs, 0.5 - SPREAD_QUANTILE / 2)) / 2
+    else:
+        k, k_sd = FALLBACK_KINETIC_OVER_STATIC, FALLBACK_RATIO_LOG_SD
+
+    gaps = {}   # (state, kind) -> list of |ln ratio|
+
+    def add(state, kind, gap):
+        gaps.setdefault((state, kind), []).append(gap)
+        gaps.setdefault(("both", kind), []).append(gap)
+
+    for state in ("kinetic", "static"):
+        in_state = [p for p in rows if p.state == state]
+        # Two rows for the same pair of materials.
+        by_pair = {}
+        for p in in_state:
+            if p.material_a and p.material_b:
+                by_pair.setdefault(frozenset((p.material_a, p.material_b)), []).append(p)
+        for same in by_pair.values():
+            for i, a in enumerate(same):
+                for b in same[i + 1:]:
+                    add(state, "pair", _log_gap(a, b))
+        # Same material, two different counter-surfaces.
+        for name in materials:
+            mine = [(p, p.material_b if p.material_a == name else p.material_a)
+                    for p in in_state if name in (p.material_a, p.material_b)]
+            mine = [(p, other) for p, other in mine if other]
+            for i, (a, other_a) in enumerate(mine):
+                for b, other_b in mine[i + 1:]:
+                    if other_a == other_b:
+                        continue
+                    gap = _log_gap(a, b)
+                    add(state, "any", gap)
+                    same_class = materials[other_a].surface_class == materials[other_b].surface_class
+                    add(state, "same_class" if same_class else "cross_class", gap)
+
+    d = {key: (_quantile(v, SPREAD_QUANTILE), len(v)) for key, v in gaps.items()}
+
+    # Between two members of one family: their sourced midpoints per state.
+    fam = {}
+    for state in ("kinetic", "static"):
+        for f in families.values():
+            mids = []
+            for name in f.members:
+                m = materials[name]
+                low, high = m.friction_range(state)
+                if low is not None and not m.friction_as:
+                    mids.append((low + high) / 2)
+            for i, a in enumerate(mids):
+                for b in mids[i + 1:]:
+                    gap = abs(math.log(a / b))
+                    fam.setdefault(state, []).append(gap)
+                    fam.setdefault("both", []).append(gap)
+    family_d = {key: (_quantile(v, SPREAD_QUANTILE), len(v)) for key, v in fam.items()}
+    return Spread(kinetic_over_static=k, ratio_log_sd=k_sd, n_ratio=len(ratios),
+                  d=d, family_d=family_d)
+
+
+@dataclass(frozen=True)
 class MaterialTable:
     """Everything read from the data files, already checked."""
 
@@ -372,6 +606,35 @@ class MaterialTable:
     sources: dict[str, Source]       # key -> source
     index: dict[str, str]            # normalised name or alias -> canonical name
     families: dict[str, Family]      # family name -> family
+    spread: Spread | None = None     # the table's own disagreement, measured at load
+    rules: LookupRules = LookupRules()
+
+    def counter_of(self, pair, material_name):
+        """The counter-surface of a pair row, seen from one material.
+
+        Returns the table entry on the OTHER side of the row, or "" when the
+        source does not name it. A row can apply to a material without naming
+        it (an oak row applies to "wood"), so "this material's side" is the
+        side that is the material or shares its family.
+        """
+        m = self.lookup(material_name)
+        key = m.friction_as or m.name
+        fam = self.family_of(key)
+
+        def mine(side):
+            return bool(side) and (side == key or (fam is not None and side in fam.members))
+
+        a, b = pair.material_a, pair.material_b
+        if mine(a):
+            return b
+        if mine(b):
+            return a
+        return ""
+
+    def class_of(self, material_name):
+        """The surface class of an entry ("" if the name is empty or unknown)."""
+        m = self.lookup(material_name) if material_name else None
+        return m.surface_class if m else ""
 
     def lookup(self, material_name):
         """Material for a free-text name, or None if it is not in the table."""
@@ -516,6 +779,7 @@ _MATERIAL_COLS = ["name", "aliases", "category",
                   "friction_static_low", "friction_static_high",
                   "friction_sources", "friction_as", "friction_note"]
 _FAMILY_COLS = ["family", "members", "justification"]
+_CLASS_COLS = ["category", "surface_class", "reason"]
 
 
 def _read_csv(path, columns):
@@ -657,6 +921,22 @@ def _load_families(path, materials):
     return families
 
 
+def _load_classes(path):
+    """category -> surface class, from surface_classes.csv."""
+    classes = {}
+    for line, row in _read_csv(path, _CLASS_COLS):
+        where = f"{path.name} line {line}"
+        if not row["category"] or not row["reason"]:
+            raise MaterialTableError(f"{where}: category & reason are required")
+        if row["category"] in classes:
+            raise MaterialTableError(f"{where}: duplicate category {row['category']!r}")
+        if row["surface_class"] not in SURFACE_CLASSES:
+            raise MaterialTableError(
+                f"{where}: surface_class must be one of {SURFACE_CLASSES}, got {row['surface_class']!r}")
+        classes[row["category"]] = row["surface_class"]
+    return classes
+
+
 def _same(a, b):
     """Float comparison that forgives rounding in the last digits."""
     return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
@@ -680,9 +960,14 @@ def load_table(data_dir=DATA_DIR):
         its kinetic pair rows, & its static range that of its static rows
         (empty when it has no row of that kind). So a friction number can't
         be typed into materials.csv without a published pair row behind it;
-      - every family member exists & sits in one family only.
+      - every family member exists & sits in one family only;
+      - every material category has a surface class in surface_classes.csv.
+
+    After the checks the table measures its own disagreement (`measure_spread`),
+    which the friction lookup uses as a floor on its std.
     """
     data_dir = Path(data_dir)
+    classes = _load_classes(data_dir / "surface_classes.csv")
     sources = _load_sources(data_dir / "sources.csv")
     pairs = _load_pairs(data_dir / "friction_pairs.csv", sources)
 
@@ -695,6 +980,9 @@ def load_table(data_dir=DATA_DIR):
             raise MaterialTableError(f"{where}: name & category are required")
         if row["name"] in materials:
             raise MaterialTableError(f"{where}: duplicate material name")
+        if row["category"] not in classes:
+            raise MaterialTableError(
+                f"{where}: category {row['category']!r} has no row in surface_classes.csv")
 
         # Every spelling this row answers to: its name plus its aliases.
         aliases = _split(row["aliases"])
@@ -737,7 +1025,8 @@ def load_table(data_dir=DATA_DIR):
             friction_kinetic_low=ranges["friction_kinetic"][0],
             friction_kinetic_high=ranges["friction_kinetic"][1],
             friction_static_low=ranges["friction_static"][0],
-            friction_static_high=ranges["friction_static"][1])
+            friction_static_high=ranges["friction_static"][1],
+            surface_class=classes[row["category"]])
 
     if not materials:
         raise MaterialTableError(f"{path.name}: no materials")
@@ -794,7 +1083,8 @@ def load_table(data_dir=DATA_DIR):
 
     families = _load_families(data_dir / "families.csv", materials)
     return MaterialTable(materials=materials, pairs=pairs, sources=sources,
-                         index=index, families=families)
+                         index=index, families=families,
+                         spread=measure_spread(materials, pairs, families))
 
 
 @lru_cache(maxsize=1)
@@ -875,27 +1165,162 @@ _STATE_LABEL = {"kinetic": "kinetic", "static": "static",
                 "combined": "combined (static, kinetic & unspecified rows)"}
 
 
-def _sourced_result(table, rows, tier, m, a, state, state_used, condition, note, what):
-    """Build the FrictionResult for tiers 1 to 3 from the pair rows used."""
+_MATCH_TEXT = {
+    "pair": "rows for this exact pair",
+    "same_class": "rows against other {cls} surfaces (no row for this exact pair)",
+    "cross_class": "no row against a {cls} surface, so rows against other kinds of surface are used & the std is widened",
+    "any": "counter-surface not known, so every row is used",
+}
+
+
+def _interval(p, state, k, convert):
+    """A row's range, expressed in the friction state that was asked for.
+
+    Static friction is higher than kinetic. k is the table's own median
+    kinetic / static ratio. A row that does not say which it is could be
+    either, so it is stretched to cover both readings.
+    """
+    if state == "combined" or p.state == state or not convert:
+        return p.low, p.high
+    if state == "kinetic":
+        return (p.low * k, p.high * k) if p.state == "static" else (p.low * k, p.high)
+    return (p.low / k, p.high / k) if p.state == "kinetic" else (p.low, p.high / k)
+
+
+def _n_situations(table, rows, material, match):
+    """How many separate situations the rows cover: rows for an exact pair,
+    else distinct counter-surfaces (an unnamed one counts once per source)."""
+    if match == "pair":
+        return len(rows)
+    return len({table.counter_of(p, material) or ("?", p.source.key) for p in rows})
+
+
+def _floor_rel(table, rows, material, state, match, converted, derived=False):
+    """The smallest relative std an answer built from these rows may have."""
+    rules = table.rules
+    if not rules.spread_floor or table.spread is None:
+        return FRICTION_MIN_REL_STD, "flat 20% floor"
+    kind = match if rules.surface_classes or match == "pair" else "any"
+    d, where = table.spread.value(state, kind)
+    n = _n_situations(table, rows, material, match)
+    floor = d / math.sqrt(2) * math.sqrt(1 + 1 / n)
+    parts = [f"{d:.2f}/sqrt2 x sqrt(1+1/{n}) from the table's own {where}"]
+    if converted and rules.convert_state:
+        floor = math.hypot(floor, table.spread.ratio_log_sd)
+        parts.append(f"state conversion {table.spread.ratio_log_sd:.2f}")
+    if derived:
+        fam = table.spread.family(state) / math.sqrt(2)
+        floor = math.hypot(floor, fam)
+        parts.append(f"family members differ {fam:.2f}")
+    return floor, "; ".join(parts)
+
+
+def _by_counter_class(table, rows, material, against):
+    """Pick the rows to use given the counter-surface asked about (rule R3).
+
+    Returns (rows, match). With a known counter-surface: the rows against
+    surfaces of its class if there are any ("same_class"), else every row
+    ("cross_class"). With none: every row ("any").
+    """
+    if against is None:
+        return rows, "any"
+    if not table.rules.surface_classes:
+        return rows, "any"
+    cls = table.class_of(against)
+    same = tuple(p for p in rows if table.class_of(table.counter_of(p, material)) == cls)
+    if same:
+        return same, "same_class"
+    return rows, "cross_class"
+
+
+def _candidates(table, m, a, state, condition):
+    """Every way the table could answer, as (rows, tier, match, converted)."""
+    against = a.name if a else None
+    out = []
+
+    def split(rows):
+        """(rows in the asked state, rows of any other state)."""
+        if state == "combined":
+            return tuple(rows), ()
+        return (tuple(p for p in rows if p.state == state),
+                tuple(p for p in rows if p.state != state))
+
+    if a is not None:
+        hit, other = split(table.exact_pairs(m.name, a.name, "combined", condition))
+        if hit:
+            out.append((hit, 1, "pair", False))
+        elif other and table.rules.convert_state:
+            # Only offered when it can be converted: a static value for the
+            # right pair is not a kinetic answer as it stands.
+            out.append((other, 1, "pair", True))
+    hit, other = split(table.pairs_for(m.name, "combined", condition))
+    if hit:
+        rows, match = _by_counter_class(table, hit, m.name, against)
+        out.append((rows, 3 if state == "combined" else 2, match, False))
+    elif other:
+        rows, match = _by_counter_class(table, other, m.name, against)
+        out.append((rows, 3, match, True))
+    return out
+
+
+def _answer(table, rows, m, a, state, condition, tier, match, converted, note,
+            family=None, members=()):
+    """Turn the chosen rows into a FrictionResult (tiers 1 to 4)."""
+    spread, rules = table.spread, table.rules
+    k = spread.kinetic_over_static if spread else FALLBACK_KINETIC_OVER_STATIC
+    spans = [_interval(p, state, k, rules.convert_state) for p in rows]
+    low, high = min(lo for lo, _ in spans), max(hi for _, hi in spans)
     ev = summarise(rows)
-    spread = f", their midpoints {ev.spread:.2f} apart" if ev.n_independent > 1 else ""
-    # The human-readable story goes in the estimate's note; its reference
-    # holds only the URLs, so a reader can follow them.
-    text = (
-        f"tier {tier} of 5 ({TIER_NAMES[tier]}): {_STATE_LABEL[state_used]} friction of {what}, "
-        f"{condition}, {ev.low:g} to {ev.high:g} from {ev.n_rows} pair row{'s' if ev.n_rows != 1 else ''}; "
-        f"grade {ev.grade}, {ev.n_independent} independent source{'s' if ev.n_independent != 1 else ''}"
-        f" [{_groups_text(ev)}]{spread}"
-        f"{'; ' + note if note else ''}")
+    if family is not None:
+        ev = replace(ev, grade="D")
+    floor, floor_why = _floor_rel(table, rows, m.name, state, match, converted,
+                                  derived=family is not None)
+    mean = (low + high) / 2
+    std = max((high - low) / (2 * RANGE_Z), floor * mean)
+    if rules.grade_factor:
+        std *= GRADE_STD_FACTOR[ev.grade]
+
+    states = {p.state for p in rows}
+    state_used = states.pop() if len(states) == 1 else "combined"
+    what = f"{m.name} against {a.name}" if (a and match == "pair") else m.name
+    cls = table.class_of(a.name) if a else ""
+    text = [f"tier {tier} of 5 ({TIER_NAMES[tier]}): "]
+    if family is not None:
+        text.append(
+            f"DERIVED, not sourced. No friction source for {m.name}; this uses the sourced "
+            f"members of family '{family.name}' ({', '.join(members)}). Why they are grouped: "
+            f"{family.justification} ")
+    text.append(f"{_STATE_LABEL[state]} friction of {what}, {condition}, {low:.3g} to {high:.3g} "
+                f"from {ev.n_rows} pair row{'s' if ev.n_rows != 1 else ''}")
+    if converted and rules.convert_state:
+        text.append(
+            f"; CONVERTED: no {state} row, so {state_used if state_used != 'combined' else 'static, kinetic & unspecified'} "
+            f"rows (published {ev.low:g} to {ev.high:g}) were scaled by the table's kinetic/static "
+            f"ratio {k:.2f}")
+    elif converted:
+        text.append(f"; no {state} row, so rows of another state are used as they are")
+    text.append("; " + _MATCH_TEXT[match].format(cls=cls.replace("_", " ")))
+    text.append(
+        f"; grade {ev.grade}, {ev.n_independent} independent source"
+        f"{'s' if ev.n_independent != 1 else ''} [{_groups_text(ev)}]")
+    if ev.n_independent > 1:
+        text.append(f", their midpoints {ev.spread:.2f} apart")
+    text.append(f"; std is at least {floor:.0%} of the mean ({floor_why})")
+    if note:
+        text.append("; " + note)
     estimate = ParamEstimate(
-        mean=(ev.low + ev.high) / 2,
-        std=_std(ev.low, ev.high, FRICTION_MIN_REL_STD, ev.grade),
-        units=FRICTION_UNITS, source="material_table",
-        reference=_urls(ev.sources), note=text)
+        mean=mean, std=std, units=FRICTION_UNITS,
+        # "similar_material" is the shared format's source value for a number
+        # derived from similar materials; the reference then points at the
+        # MEMBERS' sources, since nothing was published for this material.
+        source="similar_material" if family is not None else "material_table",
+        reference=_urls(ev.sources), note="".join(text))
     return FrictionResult(
         estimate=estimate, tier=tier, material=m.name, against=a.name if a else None,
         state_asked=state, state_used=state_used, condition=condition,
-        low=ev.low, high=ev.high, grade=ev.grade, evidence=ev, pairs=tuple(rows), note=note)
+        low=low, high=high, grade=ev.grade, evidence=ev, pairs=tuple(rows),
+        family=family.name if family else "", members=tuple(members), note=note,
+        match=match, converted=converted, floor_rel=floor)
 
 
 def friction_lookup(material_name, against=None, state="kinetic", condition="dry", table=None):
@@ -907,22 +1332,35 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
                    (to start it moving) or "combined" (every row)
     condition      "dry" (default), "lubricated" or "wet"
 
-    The answer comes from the first tier that has data:
-      1  exact pair      rows for exactly material vs `against`, in that state
-      2  this state      the material's rows in that state, any counter-surface
-      3  combined        all the material's rows, whatever their state
-      4  family-derived  the envelope of similar materials' sourced rows
-                         (families.csv), graded D & labelled as derived
+    The tiers, from most to least specific:
+      1  exact pair      rows for exactly material vs `against`
+      2  this state      the material's rows in the asked state, against other
+                         counter-surfaces
+      3  another state   the material's rows of another state, converted with
+                         the table's own kinetic/static ratio (or, for
+                         state="combined", every row as published)
+      4  family-derived  the rows of similar materials (families.csv), graded
+                         D, source "similar_material"
       5  default         a wide value built from the whole table
+
+    Which of tiers 1 to 3 answers is not fixed. Each candidate has a floor on
+    its std that says how far its rows are from the question (another
+    counter-surface, another state; see SPREAD_KINDS), & the candidate with
+    the smallest floor wins. So a static row for the exact pair, converted,
+    can beat kinetic rows against unrelated surfaces, & the reverse.
+
+    When `against` is given but has no exact row, the rows against surfaces
+    of its class (hard, fibrous, rubbery, ...) are used if there are any;
+    otherwise all rows, with a wider floor.
 
     Tiers 4 & 5 hold dry data only. A lubricated or wet lookup that finds no
     row of its own therefore goes straight to tier 5, & the result says the
     default is a dry one.
 
     Returns a FrictionResult. Its `estimate` is the ParamEstimate to pass on;
-    the note of that estimate repeats the tier, state, range & grade, & its
-    reference lists the source URLs, so the reasoning survives being saved to
-    JSON.
+    the note of that estimate says the tier, what the rows were, whether they
+    were converted & what the floor was, & its reference lists the source
+    URLs.
     """
     table = table or default_table()
     _check_state(state)
@@ -944,26 +1382,19 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
     if m is None:
         return default(f"unknown material {material_name!r}")
 
-    # Tier 1: the exact pair.
-    if a is not None:
-        rows = table.exact_pairs(m.name, a.name, state, condition)
-        if rows:
-            return _sourced_result(table, rows, 1, m, a, state, state, condition, note,
-                                   f"{m.name} against {a.name}")
-        miss = f"no {condition} {state} row for {m.name} against {a.name}"
-        note = f"{note}; {miss}" if note else miss
+    candidates = _candidates(table, m, a, state, condition)
+    if candidates:
+        # The candidate whose rows are nearest the question: smallest floor.
+        # min() keeps the first of equals, & candidates come most specific first.
+        def floor_of(c):
+            rows, _tier, match, converted = c
+            return _floor_rel(table, rows, m.name, state, match, converted)[0]
 
-    # Tier 2: this material in the asked state. Tier 3: all its rows.
-    if state != "combined":
-        rows = table.pairs_for(m.name, state, condition)
-        if rows:
-            return _sourced_result(table, rows, 2, m, a, state, state, condition, note, m.name)
-    rows = table.pairs_for(m.name, "combined", condition)
-    if rows:
-        if state != "combined":
-            miss = f"no {state} row for {m.name}"
+        rows, tier, match, converted = min(candidates, key=floor_of)
+        if a is not None and match != "pair":
+            miss = f"no {condition} row for {m.name} against {a.name}"
             note = f"{note}; {miss}" if note else miss
-        return _sourced_result(table, rows, 3, m, a, state, "combined", condition, note, m.name)
+        return _answer(table, rows, m, a, state, condition, tier, match, converted, note)
 
     # Tier 4: similar materials. Dry only.
     if condition == "dry":
@@ -975,42 +1406,27 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
 
 
 def _family_result(table, m, a, state, note):
-    """Tier 4: the envelope of the family's sourced members, graded D."""
+    """Tier 4: the rows of the family's sourced members, graded D."""
     family = table.family_of(m.name)
     if family is None:
         return None
     others = [name for name in family.members if name != m.name]
-    # Prefer the members' rows in the asked state; else all their rows.
-    for state_used in dict.fromkeys((state, "combined")):
-        by_member = {name: table.pairs_for(name, state_used) for name in others}
-        by_member = {name: rows for name, rows in by_member.items() if rows}
-        if by_member:
-            break
-    else:
+    by_member = {name: table.pairs_for(name, "combined") for name in others}
+    by_member = {name: rows for name, rows in by_member.items() if rows}
+    if not by_member:
         return None
     # A row can feed two members (a wood row feeds oak & pine): count it once.
     rows = tuple(dict.fromkeys(p for member_rows in by_member.values() for p in member_rows))
-    ev = replace(summarise(rows), grade="D")
-    members = tuple(by_member)
-    text = (
-        f"tier 4 of 5 ({TIER_NAMES[4]}): DERIVED, not sourced. No friction source for {m.name}; "
-        f"this is the {_STATE_LABEL[state_used]} envelope {ev.low:g} to {ev.high:g} of the sourced "
-        f"members of family '{family.name}' ({', '.join(members)}), std doubled; grade D. "
-        f"Why they are grouped: {family.justification}"
-        f"{' ' + note + '.' if note else ''} The reference lists the members' sources.")
-    estimate = ParamEstimate(
-        mean=(ev.low + ev.high) / 2,
-        std=_std(ev.low, ev.high, FRICTION_MIN_REL_STD, "D"),
-        # "similar_material" is the shared format's source value for a number
-        # derived from similar materials. The reference points at the MEMBERS'
-        # sources: nothing was published for this material itself.
-        units=FRICTION_UNITS, source="similar_material",
-        reference=_urls(ev.sources), note=text)
-    return FrictionResult(
-        estimate=estimate, tier=4, material=m.name, against=a.name if a else None,
-        state_asked=state, state_used=state_used, condition="dry",
-        low=ev.low, high=ev.high, grade="D", evidence=ev, pairs=rows,
-        family=family.name, members=members, note=note)
+    # Prefer the members' rows in the asked state; else convert the others.
+    hit = tuple(p for p in rows if state == "combined" or p.state == state)
+    converted = not hit
+    rows = hit or rows
+    members = tuple(n for n, member_rows in by_member.items() if set(member_rows) & set(rows))
+    # Counter-surfaces are judged from the first member's side of each row.
+    against = a.name if a else None
+    picked, match = _by_counter_class(table, rows, members[0], against)
+    return _answer(table, picked, m, a, state, "dry", 4, match, converted, note,
+                   family=family, members=members)
 
 
 def friction_estimate(material_name, against=None, state="kinetic", condition="dry", table=None):
@@ -1019,9 +1435,10 @@ def friction_estimate(material_name, against=None, state="kinetic", condition="d
     The same lookup as friction_lookup (read its docstring for the tiers),
     returning only the estimate. By default: kinetic, dry, counter-surface
     unknown. The estimate's note starts with the tier used, e.g.
-        "tier 2 of 5 (this material in this state, any counter-surface):
+        "tier 2 of 5 (this material in this state, other counter-surfaces):
          kinetic friction of cast_iron, dry, 0.15 to 0.56 from 6 pair rows;
-         grade C, 1 independent source [...]"
+         counter-surface not known, so every row is used; grade C,
+         1 independent source [...]; std is at least 44% of the mean (...)"
     & its reference holds the source URL(s), joined with "; ".
 
     source is "material_table" for tiers 1 to 3, "similar_material" for tier

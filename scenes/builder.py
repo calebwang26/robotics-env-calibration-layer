@@ -52,6 +52,7 @@ import mujoco
 import numpy as np
 
 from envs.push_box import PARAM_NAMES  # ["friction", "mass", "com_x", "com_y"]
+from physest.estimator.estimate import center_of_mass_default
 from scenes.description import SceneError
 
 # Same integrator & step as envs/push_box.py (Euler: implicitfast was unstable
@@ -61,6 +62,13 @@ INTEGRATOR = "Euler"
 CONE = "elliptic"  # see "Friction cone" above
 
 TABLE_THICKNESS = 0.04  # m; the slab hangs below z = 0
+# The floor is this far below the table top (a usual table height), so a box
+# pushed off the edge lands & stops instead of falling forever.
+FLOOR_DEPTH = 0.75
+
+# The parameters that get a default when an estimate lacks them. Mass &
+# friction never do: a made-up mass would quietly decide the whole result.
+DEFAULTABLE = ("com_x", "com_y")
 
 # Physically valid ranges. A random draw outside them is clipped to the edge.
 MIN_MASS = 1e-3      # kg. Mass must be > 0; 1 gram is the floor.
@@ -101,6 +109,24 @@ def _as_rng(rng):
     raise SceneError("mode='sample' needs rng: a numpy Generator or an integer seed")
 
 
+def object_estimates(obj):
+    """One object's four parameter estimates, with defaults filled in.
+
+    Returns ({name: ParamEstimate}, [names that were defaulted]). An estimate
+    without com_x or com_y gets the project-wide default from
+    `physest.estimator.estimate.center_of_mass_default`: centered, with a wide
+    std that is a fixed fraction of the box's side. Using that one function
+    means every layer hands out the same default. Mass & friction are never
+    defaulted; if missing they are simply absent from the result.
+    """
+    params = {n: obj.estimate.params[n] for n in PARAM_NAMES if n in obj.estimate.params}
+    defaults = center_of_mass_default(obj.size_m)
+    defaulted = [n for n in DEFAULTABLE if n not in params]
+    for name in defaulted:
+        params[name] = defaults[name]
+    return params, defaulted
+
+
 def choose_params(scene, mode="mean", rng=None, overrides=None):
     """Pick mass, friction, com_x & com_y for every object in the scene.
 
@@ -120,7 +146,17 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
 
     Overrides are never clipped: an invalid one raises SceneError, because a
     hand-given number that is impossible is a mistake, not noise.
+
+    An estimate with no com_x or com_y gets the shared default (see
+    `object_estimates`); `build_scene` lists those in info["defaulted"]. A
+    missing mass or friction raises unless an override supplies it.
     """
+    params, clipped, _ = _choose(scene, mode, rng, overrides)
+    return params, clipped
+
+
+def _choose(scene, mode, rng, overrides):
+    """`choose_params` plus the list of defaulted values, for the info dict."""
     if mode not in MODES:
         raise SceneError(f"unknown mode {mode!r}; allowed: {', '.join(MODES)}")
     if mode == "sample":
@@ -130,8 +166,9 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
     if unknown:
         raise SceneError(f"overrides name object(s) not in the scene: {', '.join(sorted(unknown))}")
 
-    params, clipped = {}, []
+    params, clipped, defaulted = {}, [], []
     for obj in scene.objects:
+        estimates, defaulted_names = object_estimates(obj)
         limits = param_limits(obj.size_m)
         given = overrides.get(obj.id, {})
         bad = set(given) - set(PARAM_NAMES)
@@ -152,11 +189,14 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
                         f"object {obj.id!r}: override {name} = {value} is outside "
                         f"the valid range [{low}, {high}]")
             else:
-                if name not in obj.estimate.params:
+                if name not in estimates:
                     raise SceneError(
                         f"object {obj.id!r}: its estimate has no {name!r}; "
                         f"add it to the estimate or pass it in overrides")
-                p = obj.estimate.params[name]
+                p = estimates[name]
+                if name in defaulted_names:
+                    defaulted.append({"object": obj.id, "param": name,
+                                      "mean": p.mean, "std": p.std})
                 requested = p.mean if noise is None else p.mean + p.std * float(noise[i])
                 value = float(np.clip(requested, low, high))
                 if value != requested:
@@ -164,7 +204,7 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
                                     "requested": float(requested), "used": value})
             values[name] = value
         params[obj.id] = values
-    return params, clipped
+    return params, clipped, defaulted
 
 
 def _fmt(numbers):
@@ -189,6 +229,10 @@ def scene_xml(scene):
     ET.SubElement(world, "geom", name="table", type="box",
                   size=_fmt([tx / 2, ty / 2, TABLE_THICKNESS / 2]),
                   pos=_fmt([0, 0, -TABLE_THICKNESS / 2]), rgba="0.6 0.5 0.4 1")
+    # A floor far below, so a box pushed off the table lands instead of
+    # falling forever. It is a plane: infinite, nothing can get past it.
+    ET.SubElement(world, "geom", name="floor", type="plane", size="0 0 1",
+                  pos=_fmt([0, 0, -FLOOR_DEPTH]), rgba="0.8 0.8 0.8 1")
     for obj in scene.objects:
         sx, sy, sz = obj.size_m
         half_yaw = obj.yaw_rad / 2
@@ -275,6 +319,8 @@ def build_scene(scene, mode="mean", rng=None, overrides=None):
         "mode"     the mode used
         "params"   {object id: {"friction", "mass", "com_x", "com_y"}} as built
         "clipped"  values moved into their valid range (see `choose_params`)
+        "defaulted"  center-of-mass values the estimate did not have, filled
+                   with the shared default: {"object", "param", "mean", "std"}
         "objects"  {object id: {"body_id", "geom_id", "qpos_adr", "dof_adr"}}:
                    where each object lives in the model. qpos_adr is the start
                    of its 7 position numbers (x, y, z, then a quaternion) in
@@ -282,10 +328,10 @@ def build_scene(scene, mode="mean", rng=None, overrides=None):
 
     Make the simulation state with `mujoco.MjData(model)`.
     """
-    params, clipped = choose_params(scene, mode=mode, rng=rng, overrides=overrides)
+    params, clipped, defaulted = _choose(scene, mode, rng, overrides)
     model = mujoco.MjModel.from_xml_string(scene_xml(scene))
     apply_params(model, mujoco.MjData(model), params)
-    return model, _info(model, scene, mode, params, clipped)
+    return model, _info(model, scene, mode, params, clipped, defaulted)
 
 
 def update_scene(model, data, scene, mode="mean", rng=None, overrides=None):
@@ -309,9 +355,9 @@ def update_scene(model, data, scene, mode="mean", rng=None, overrides=None):
     so call mj_resetData yourself when you want a fresh episode.
     """
     _check_same_layout(model, scene)
-    params, clipped = choose_params(scene, mode=mode, rng=rng, overrides=overrides)
+    params, clipped, defaulted = _choose(scene, mode, rng, overrides)
     apply_params(model, data, params)
-    return _info(model, scene, mode, params, clipped)
+    return _info(model, scene, mode, params, clipped, defaulted)
 
 
 def _check_same_layout(model, scene):
@@ -327,7 +373,7 @@ def _check_same_layout(model, scene):
                              f"update_scene cannot change the layout")
 
 
-def _info(model, scene, mode, params, clipped):
+def _info(model, scene, mode, params, clipped, defaulted):
     """The info dict `build_scene` & `update_scene` return."""
     objects = {}
     for obj in scene.objects:
@@ -338,4 +384,5 @@ def _info(model, scene, mode, params, clipped):
             "qpos_adr": int(model.jnt_qposadr[joint]),
             "dof_adr": int(model.jnt_dofadr[joint]),
         }
-    return {"mode": mode, "params": params, "clipped": clipped, "objects": objects}
+    return {"mode": mode, "params": params, "clipped": clipped, "defaulted": defaulted,
+            "objects": objects}

@@ -17,7 +17,8 @@ import time
 
 import numpy as np
 
-from envs.push_box import make_model, rollout, sample_pushes, sample_theta
+from envs.push_box import make_model, rollout
+from envs.setup import NARROW, PRESETS
 
 
 CHUNK = 500  # pairs per job. Fixed, so the data never depends on the core count.
@@ -26,13 +27,12 @@ SPLITS = {"train": 0, "test": 1}  # separate random streams, so they can't overl
 
 def make_pairs(args):
     """Worker: generate n pairs from its own random stream."""
-    split, seed, job, n = args
+    split, seed, job, n, setup, real = args
     rng = np.random.default_rng([SPLITS[split], seed, job])
     model, data = make_model()
     out = {k: [] for k in ["theta_nom", "theta_real", "actions", "obs_nom", "obs_real"]}
     for _ in range(n):
-        theta_nom, theta_real = sample_theta(rng), sample_theta(rng)
-        start, actions = sample_pushes(rng)
+        theta_nom, theta_real, start, actions = setup.sample_pair(rng, real)
         out["theta_nom"].append(theta_nom)
         out["theta_real"].append(theta_real)
         out["actions"].append(actions)
@@ -41,9 +41,10 @@ def make_pairs(args):
     return {k: np.array(v, dtype=np.float32) for k, v in out.items()}
 
 
-def generate(n, seed=0, split="train", workers=None):
-    """Same (n, seed, split) gives the same data on any machine."""
-    jobs = [(split, seed, j, CHUNK) for j in range(int(np.ceil(n / CHUNK)))]
+def generate(n, seed=0, split="train", workers=None, setup=NARROW, real=None):
+    """Same (n, seed, split, setup, real) gives the same data on any machine.
+    real: see Setup.sample_pair."""
+    jobs = [(split, seed, j, CHUNK, setup, real) for j in range(int(np.ceil(n / CHUNK)))]
     workers = min(workers or os.cpu_count(), len(jobs))
     if workers == 1:
         parts = [make_pairs(j) for j in jobs]
@@ -58,11 +59,12 @@ if __name__ == "__main__":
     ap.add_argument("--n", type=int, default=20000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="data/train.npz")
+    ap.add_argument("--setup", choices=PRESETS, default="narrow", help="see envs/setup.py")
     a = ap.parse_args()
     t0 = time.time()
-    ds = generate(a.n, a.seed)
+    ds = generate(a.n, a.seed, setup=PRESETS[a.setup])
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
-    np.savez_compressed(a.out, **ds)
+    np.savez_compressed(a.out, setup=a.setup, **ds)
     print(f"saved {a.n} pairs to {a.out} in {time.time() - t0:.1f}s")
     for k, v in ds.items():
         print(f"  {k:11s} {v.shape}")

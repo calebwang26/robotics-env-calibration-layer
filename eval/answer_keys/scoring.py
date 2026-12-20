@@ -1,8 +1,8 @@
 """Scoring an estimate ("best guess +- uncertainty") against a measured truth.
 
 This file is plain arithmetic: no material table, no datasets, no network.
-`friction.py` builds the cases; this file turns a list of cases into the
-numbers reported in RESULTS.md.
+`friction.py` & `ycb_mass.py` build the cases; this file turns a list of
+cases into the numbers reported in RESULTS.md.
 
 Two questions are asked of every estimator:
 
