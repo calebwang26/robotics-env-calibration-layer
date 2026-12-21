@@ -82,16 +82,16 @@ props.method, props.note     # how the mesh was integrated (exact, or a voxel fi
 scene = SceneDescription(objects=[mug])
 ```
 
-It returns an ordinary `SceneObject`. The difference is in its estimate, which now also holds `com_z` & `inertia_xx`, `inertia_yy`, `inertia_zz`, with stds measured on real objects (see `physest/geometry/README.md`), & `com_x`, `com_y` from the shape unless the estimate already had better ones (anything but a default). Saved & loaded scene files keep these values, so the mesh is only needed once. An estimate that already carries the values (precomputed elsewhere) works the same way without any mesh.
+It returns an ordinary `SceneObject`. The difference is in its estimate, which now also holds `com_z` & `inertia_xx`, `inertia_yy`, `inertia_zz` (plus `inertia_xy`, `inertia_xz`, `inertia_yz` when they are not zero), with stds measured on real objects (see `physest/geometry/README.md`), & `com_x`, `com_y` from the shape unless the estimate already had better ones (anything but a default). Saved & loaded scene files keep these values, so the mesh is only needed once. An estimate that already carries the values (precomputed elsewhere) works the same way without any mesh.
 
 What the builder does with them:
 
 - **Center of mass** sits at (`com_x`, `com_y`, `com_z`) from the box's center.
-- **Inertia** is taken from the estimate instead of the uniform-box formula. Inertia is mass times a shape factor, so the builder keeps the estimate's inertia / mass ratio & applies it to whatever mass it chose: a sampled or overridden mass carries its inertia along. In `mode="sample"` the ratio also gets one random factor, shared by the three axes, as wide as the uniform-density doubt.
-- **Overrides** may give `com_z` & the three inertia values (all three or none) directly; they are used as given.
+- **Inertia** is taken from the estimate instead of the uniform-box formula. Inertia is mass times a shape factor, so the builder keeps the estimate's inertia / mass ratio & applies it to whatever mass it chose: a sampled or overridden mass carries its inertia along. In `mode="sample"` the ratio also gets one random factor, shared by the whole tensor, as wide as the uniform-density doubt.
+- **Overrides** may give `com_z` & the three inertia values (all three or none) directly; they are used as given. Off-diagonal terms may be added to those three; left out, they are zero.
 - **Collision is still the bounding box.** The object collides, rests & slides as a box the size of the mesh's bounding box. Only the mass distribution follows the real shape. A convex-hull or mesh collision shape is not built yet.
-- **Not used:** the off-diagonal inertia terms. They are zero when the mesh's x, y, z are the object's natural spin axes & are dropped otherwise (`props.inertia` has the full tensor).
-- The mesh's z axis must point up: the object stands on the table the way the mesh stands on z.
+- **Off-diagonal inertia.** A rod lying diagonally in its mesh has natural spin axes that are not x & y. The estimate then carries `inertia_xy`, `inertia_xz` & `inertia_yz`, & the builder gives MuJoCo the natural axes & the inertia about each. An estimate without them is built as before.
+- **Which way is up.** The object stands on the table the way the mesh stands on its upward axis: y for `.glb` files (the glTF standard), z for the other formats. Pass `up="z"` (or `"x"`, `"y"`) for a file that breaks the convention.
 
 Plain box objects are built exactly as before.
 

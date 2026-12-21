@@ -88,7 +88,10 @@ COM_MAX_FRACTION = 0.9
 # Optional parameters that describe the real shape (B23). An object "has a
 # shape" when its estimate holds all three inertia values.
 INERTIA_NAMES = ("inertia_xx", "inertia_yy", "inertia_zz")
-SHAPE_NAMES = ("com_z",) + INERTIA_NAMES
+# The off-diagonal terms, for objects whose natural spin axes are not the box's.
+# Optional on top of those three; a missing one is zero.
+INERTIA_OFF_NAMES = ("inertia_xy", "inertia_xz", "inertia_yz")
+SHAPE_NAMES = ("com_z",) + INERTIA_NAMES + INERTIA_OFF_NAMES
 MIN_INERTIA = 1e-12  # kg*m^2; inertia must be > 0
 # A sampled shape factor is kept at least this far above zero.
 MIN_SHAPE_FACTOR = 0.05
@@ -126,9 +129,10 @@ def shape_limits(size_m):
 def _check_shape_values(object_id, values, size_m):
     """Refuse shape values that are incomplete, out of range or impossible."""
     given = [n for n in INERTIA_NAMES if n in values]
-    if given and len(given) != len(INERTIA_NAMES):
+    off = [n for n in INERTIA_OFF_NAMES if n in values]
+    if (given or off) and len(given) != len(INERTIA_NAMES):
         raise SceneError(f"object {object_id!r}: give all of {', '.join(INERTIA_NAMES)} "
-                         f"or none; got only {', '.join(given)}")
+                         f"or none; got only {', '.join(given + off)}")
     for name, (low, high) in shape_limits(size_m).items():
         if name in values and not low <= values[name] <= high:  # also catches NaN
             raise SceneError(f"object {object_id!r}: {name} = {values[name]} is outside "
@@ -137,10 +141,36 @@ def _check_shape_values(object_id, values, size_m):
         # No real body can have one inertia larger than the other two together
         # (each is a sum of two of the same three non-negative spreads).
         ixx, iyy, izz = (values[n] for n in INERTIA_NAMES)
-        if max(ixx, iyy, izz) > (ixx + iyy + izz) / 2 * (1 + 1e-9):
-            raise SceneError(f"object {object_id!r}: inertia ({ixx}, {iyy}, {izz}) is not "
+        what = f"inertia ({ixx}, {iyy}, {izz})"
+        if off:  # the rule holds about the natural spin axes
+            if not np.all(np.isfinite([values[n] for n in off])):
+                raise SceneError(f"object {object_id!r}: {', '.join(off)} must be finite")
+            ixx, iyy, izz = np.linalg.eigvalsh(_inertia_matrix(values))
+            what += f" with {', '.join(f'{n} = {values[n]}' for n in off)}"
+        if min(ixx, iyy, izz) <= 0 or max(ixx, iyy, izz) > (ixx + iyy + izz) / 2 * (1 + 1e-9):
+            raise SceneError(f"object {object_id!r}: {what} is not "
                              f"possible for a real body: one value exceeds the sum of "
                              f"the other two")
+
+
+def _inertia_matrix(values):
+    """The 3x3 inertia tensor along the box's axes; missing off-diagonals are 0."""
+    xy, xz, yz = (values.get(n, 0.0) for n in INERTIA_OFF_NAMES)
+    xx, yy, zz = (values[n] for n in INERTIA_NAMES)
+    return np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+
+
+def _principal(values):
+    """Inertia values -> (moments about the natural spin axes [3], the rotation
+    to those axes as a quaternion [4]): the two things MuJoCo stores."""
+    if not any(values.get(n, 0.0) for n in INERTIA_OFF_NAMES):
+        return np.array([values[n] for n in INERTIA_NAMES]), np.array([1.0, 0.0, 0.0, 0.0])
+    moments, axes = np.linalg.eigh(_inertia_matrix(values))
+    if np.linalg.det(axes) < 0:  # a mirror image, not a rotation: flip one axis
+        axes[:, 2] *= -1
+    quat = np.zeros(4)
+    mujoco.mju_mat2Quat(quat, axes.flatten())
+    return moments, quat
 
 
 def _as_rng(rng):
@@ -184,11 +214,11 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
 
     Returns (params, clipped):
         params   {object id: {"friction":, "mass":, "com_x":, "com_y":}}, plus
-                 "com_z" & "inertia_xx/yy/zz" for objects whose estimate (or
+                 "com_z" & "inertia_xx/yy/zz" (& "_xy/xz/yz") for objects whose estimate (or
                  override) has them; see "Real shape" in the module docstring.
                  In sample mode com_z is drawn like the others. Inertia is
                  the chosen mass x the estimate's inertia / mass ratio x one
-                 random factor shared by the three axes, whose spread is the
+                 random factor shared by all its terms, whose spread is the
                  part of the inertia's std that the mass's std does not
                  explain (the uniform-density doubt).
         clipped  one record per value that fell outside its valid range & was
@@ -290,10 +320,11 @@ def _choose_shape(obj, values, given, mode, rng, clipped):
         p = est["com_z"]
         values["com_z"] = clip("com_z", p.mean if noise is None
                                else p.mean + p.std * float(noise[0]))
-    if any(n in given for n in INERTIA_NAMES):
-        # Hand-given inertia is used as it is: it does not follow the mass.
-        # (_check_shape_values below insists on all three together.)
-        for name in INERTIA_NAMES:
+    if any(n in given for n in INERTIA_NAMES + INERTIA_OFF_NAMES):
+        # Hand-given inertia is used as it is: it does not follow the mass, &
+        # the estimate's off-diagonal terms are not mixed into it.
+        # (_check_shape_values below insists on the main three together.)
+        for name in INERTIA_NAMES + INERTIA_OFF_NAMES:
             if name in given:
                 values[name] = float(given[name])
     elif has_inertia:
@@ -312,6 +343,9 @@ def _choose_shape(obj, values, given, mode, rng, clipped):
             factor = max(1.0 + shape_only * float(noise[1]), MIN_SHAPE_FACTOR)
         for name in INERTIA_NAMES:
             values[name] = clip(name, est[name].mean * values["mass"] / mass.mean * factor)
+        for name in INERTIA_OFF_NAMES:
+            if name in est:
+                values[name] = est[name].mean * values["mass"] / mass.mean * factor
     _check_shape_values(obj.id, values, obj.size_m)
 
 
@@ -394,7 +428,8 @@ def apply_params(model, data, params):
     outside the valid ranges raise SceneError (nothing is clipped here).
 
     Optional per object: "com_z", & all three of "inertia_xx", "inertia_yy",
-    "inertia_zz" (about the center of mass, along the box's own axes).
+    "inertia_zz" (about the center of mass, along the box's own axes), with
+    "inertia_xy", "inertia_xz" & "inertia_yz" if those are not zero.
     Without them the center of mass is at mid-height & the inertia is that
     of a uniform box.
 
@@ -407,10 +442,17 @@ def apply_params(model, data, params):
         body, geom = model.body(object_id).id, model.geom(object_id).id
         size_m = 2 * model.geom_size[geom]  # geom_size holds half-lengths
         model.body_mass[body] = values["mass"]
+        turn = np.array([1.0, 0.0, 0.0, 0.0])  # no rotation
         if INERTIA_NAMES[0] in values:
-            model.body_inertia[body] = [values[n] for n in INERTIA_NAMES]
+            model.body_inertia[body], turn = _principal(values)
         else:
             model.body_inertia[body] = box_inertia(values["mass"], size_m)
+        if not np.array_equal(model.body_iquat[body], turn):
+            model.body_iquat[body] = turn
+            # MuJoCo skips the rotation for a body it was told has none.
+            same = np.array_equal(turn, [1.0, 0.0, 0.0, 0.0])
+            model.body_sameframe[body] = (mujoco.mjtSameFrame.mjSAMEFRAME_BODYROT if same
+                                          else mujoco.mjtSameFrame.mjSAMEFRAME_NONE)
         model.body_ipos[body] = [values["com_x"], values["com_y"], values.get("com_z", 0.0)]
         # Entry 0 is sliding friction; 1 & 2 (spinning, rolling) stay default.
         model.geom_friction[geom, 0] = values["friction"]
