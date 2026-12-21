@@ -427,9 +427,10 @@ def friction_from_materials(names, against=None, surface=None, surface_alone=Fal
     surface_alone  what to do when no name has friction data but `surface` is
              given. False (the default): the wide default, as without a
              surface. True: look the recognised surface up on its own (rule R4
-             of `friction_with_surface`). Off since C17: on the 18 measured
-             pairs of B24 it was closer 8 times & farther 7, it reads high
-             (bias +0.105 against +0.089), & on towels it was far off.
+             of `friction_with_surface`). Off since C17, as unproven: on the 18
+             measured pairs of B24 its mean error was a little smaller (0.173
+             against 0.196), but it was closer 8 times & farther 7, reads
+             higher (bias +0.105 against +0.089) & was far off on towels.
     """
     if surface is not None and against is None:
         return _friction_on_surface(names, surface, surface_alone)

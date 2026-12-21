@@ -129,7 +129,7 @@ A run costs what a pipeline run costs (every call is cached, so a rerun is free;
 
 - **Measured size & mesh.** Give the size in the mesh's x, y, z order. If the two differ by up to 10% on each axis, the mesh is stretched to the measured size, so the box, center of mass & inertia agree. More than that is refused: it means wrong units, up axis or axis order.
 - **Support surface.** State it (`against="oak"`), pass a `SurfaceEstimate` you already have (`surface=`), or ask for it to be recognised from the photo (`detect_surface=True`, one small paid vision call whose cost is in the ledger but not in the pipeline's own cost line). Stated beats recognised. By default nothing is detected.
-- **Unknown object material.** A surface alone does not set friction: with no usable object material the answer is the table's wide default. Looking the surface up on its own (`surface_alone=True`) is there to try but did not prove itself: on the 18 measured pairs of B24 it was closer 8 times & farther 7, & on towels it was far too high.
+- **Unknown object material.** A surface alone does not set friction: with no usable object material the answer is the table's wide default. Looking the surface up on its own (`surface_alone=True`) is there to try but is unproven: on the 18 measured pairs of B24 its mean error was a little smaller (0.173 against 0.196), but it was closer 8 times & farther 7, & on towels it was far too high.
 - **No support geom is added.** The builder's table stands for the surface, & its contact pair holds the object's friction exactly. If you add a shelf or tray yourself, see "Friction against anything added later" below.
 
 ## Scene files
