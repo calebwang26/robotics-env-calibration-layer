@@ -3567,3 +3567,108 @@ Median over episodes (before = the starting estimate):
 - The returned std is still CMA-ES's final spread, not a tested uncertainty; only the means go to the planner.
 
 Reproduce: `uv run python -m payoff.search_fix --check` & `uv run python -m payoff.search_fix` (needs C6's Part B estimates in `data/payoff/part_b_ycb/`; see `payoff/README.md`).
+
+## Benchmark v1: the whole pipeline on 14 YCB objects it never saw (C10, 2026-12-20)
+
+**Mass guessing holds up on new objects: B30's combination C1 is best (median error 0.42, i.e. a factor of 1.5; truth inside its range for 13 of 14), & Part B's full pipeline is far better than the default (paired 0.95 lower mean error). The pushing task does not: once "reality" is the scanned shape with other contact settings, even planning with the true numbers lands 26.8 cm from the target on average, worse than not pushing at all (24.8 cm). Calibration recovers most of what a bad mass costs, the editor beats CMA-ES from defaults, & Part B adds nothing once you can push.**
+
+Rules: `docs/bench_v1_rules.md`, committed (`e977146`) before any paid call or result. Code: `payoff/bench_v1.py` (objects, reality world, pushing task), `eval/bench_v1_mass.py` (mass guesses). Everything else frozen as on `origin/main` `03c72a8`. One run, no crash fixes needed.
+
+### Objects
+
+YCB Table 2 rows not among C6's 18, after rules by category (no single mass, no scan, no closed Google 16k mesh, sets of pieces, deformables, free rollers, under 3 g) & two geometric rules (table size within 1.5x of the scan on every side; rests untouched for 1 s). **14 objects:** pitcher base, bowl, mug, plate, fork, spatula, wood block, scissors, Phillips & flat screwdriver, large & extra-large clamp, foam brick, dice (5 g to 729 g). Excluded by the geometric rules: banana, skillet lid, spoon, adjustable wrench, hammer (table size does not fit the scan), knife & medium clamp (tilt at rest). Search found a mass ("branded") for only 3: pitcher base, scissors, flat screwdriver; these are mostly generic objects, unlike C6's branded groceries.
+
+### Part 1: guessing the mass
+
+e = |ln(pred / true)|; ranges are each method's ~68% range. All 14 objects have all five answers.
+
+| objects | method | n | median e | mean e | within 1.5x | within 2x | truth in range |
+|---|---|---|---|---|---|---|---|
+| pooled | C3 default | 14 | 1.42 | 1.65 | 0% | 14% | 21% |
+| pooled | Part B (full pipeline) | 14 | 0.63 | 0.70 | 29% | 57% | 71% |
+| pooled | estimator alone | 14 | 0.54 | 0.64 | 36% | 64% | 86% |
+| pooled | direct (Haiku) | 14 | 0.50 | 0.70 | 43% | 71% | 29% |
+| pooled | **C1** | 14 | **0.42** | **0.57** | **50%** | **79%** | **93%** |
+| branded | Part B | 3 | 0.82 | 0.69 | 33% | 33% | 33% |
+| branded | C1 | 3 | 0.16 | 0.30 | 67% | 100% | 100% |
+| not branded | Part B | 11 | 0.60 | 0.70 | 27% | 64% | 82% |
+| not branded | C1 | 11 | 0.50 | 0.65 | 45% | 73% | 91% |
+
+Paired mean e differences, 95% bootstrap over objects (negative = first better): C1 vs estimator -0.07 [-0.26, +0.13]; C1 vs direct -0.13 [-0.38, +0.10]; Part B vs C1 +0.13 [-0.10, +0.36]; **Part B vs default -0.95 [-1.55, -0.45]**.
+
+- **C1 repeats B30's ranking on fresh objects:** best on every summary, with an honest range (93% inside a ~68% range: if anything too wide). With 14 objects none of its leads over the estimator or direct is shown by the intervals.
+- **Search barely helps these objects.** On the 11 without a search hit Part B *is* the estimator (same answers). On the 3 hits search was worse than the photo methods: the scissors page gave 243 g for 82 g, the pitcher base 406 g for 178 g. Direct reasoning got all three within 1.5x.
+- **Direct's ranges are again too narrow** (29% inside), as in B29 & B30.
+- Worst cases: spatula (52 g; estimator 365 g), foam brick (28 g; direct 450 g), the two clamps (direct 40 g for 125 g & 202 g).
+
+### Part 2: the pushing task, reality differing from the planner
+
+Reality is a separate MuJoCo world: the object's scan (convex hull, standing as scanned), its measured mass, center of mass & inertia from the mesh, contact changed from the planner's (pusher friction 0.5 not 0.3, spinning friction on the table, pyramidal cone), & `envs/noise.py` camera noise on the test pushes (2 mm & 1 degree per frame plus 2 mm per push). The planner, CMA-ES & the editor still use a box of the table's size. 30 draws per object (friction 0.2 to 0.8 & target), 420 episodes, 15 rows, 25.9 minutes on 7 processes.
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | lost |
+|---|---|---|---|---|---|---|
+| truth (the mismatch floor) | 26.8 [16.5, 38.9] | 12.8 | 4% | 16% | 28.5 [15.1, 44.3] | 22% |
+| truth + 5 pushes, CMA-ES | 28.2 [19.0, 39.2] | 15.2 | 3% | 16% | 31.1 [18.1, 46.6] | 25% |
+| truth + 5 pushes, editor | 27.7 [19.1, 38.5] | 15.4 | 2% | 15% | 27.7 [16.1, 42.6] | 20% |
+| defaults | 70.5 [57.9, 82.5] | 100.0 | 0% | 51% | 74.3 [62.1, 86.1] | 65% |
+| defaults + 2 pushes, CMA-ES | 34.2 [25.9, 44.8] | 19.0 | 0% | 19% | 34.4 [23.0, 48.6] | 24% |
+| defaults + 2 pushes, editor | 32.0 [23.1, 43.2] | 17.2 | 2% | 18% | 31.8 [20.7, 45.4] | 23% |
+| defaults + 5 pushes, CMA-ES | 34.0 [25.2, 45.0] | 18.1 | 1% | 20% | 34.7 [23.1, 47.6] | 26% |
+| defaults + 5 pushes, editor | 30.0 [21.4, 40.6] | 16.6 | 1% | 16% | 30.2 [19.5, 43.3] | 22% |
+| Part B | 59.2 [44.3, 73.2] | 57.2 | 1% | 42% | 62.5 [48.0, 76.4] | 51% |
+| Part B + 2 pushes, CMA-ES | 34.2 [25.3, 45.0] | 18.2 | 1% | 20% | 33.7 [22.6, 47.1] | 25% |
+| Part B + 2 pushes, editor | 31.8 [24.0, 41.0] | 16.8 | 1% | 18% | 32.9 [22.1, 46.1] | 24% |
+| Part B + 5 pushes, CMA-ES | 33.9 [25.8, 42.8] | 18.6 | 1% | 19% | 33.4 [23.7, 45.1] | 24% |
+| Part B + 5 pushes, editor | 31.1 [22.9, 40.7] | 17.2 | 1% | 17% | 32.6 [21.5, 45.6] | 24% |
+| (not pushing at all) | 24.8 | 24.9 | 0% | 0% | 24.8 | 0% |
+
+The truth + 2 pushes rows (27.4 & 29.7 cm) are in the run's output (`data/bench_v1/robot_run.txt`, not committed).
+
+Paired differences, open-loop (first minus second, cm), 95% bootstrap over the 14 objects:
+
+| comparison | open-loop | closed-loop |
+|---|---|---|
+| A. defaults vs Part B | 11.3 [-4.3, 28.4] | 11.8 [-2.7, 27.1] |
+| B. defaults vs Part B, + 2 pushes, CMA-ES | 0.0 [-3.3, 3.4] | 0.7 [-2.2, 3.7] |
+| B. defaults vs Part B, + 5 pushes, CMA-ES | 0.1 [-4.2, 4.8] | 1.2 [-2.9, 6.1] |
+| B. defaults vs Part B, + 2 pushes, editor | 0.2 [-3.6, 4.6] | -1.2 [-4.9, 2.6] |
+| B. defaults vs Part B, + 5 pushes, editor | -1.1 [-4.0, 1.6] | -2.4 [-5.6, 0.6] |
+| C. CMA-ES vs editor, Part B + 2 pushes | 2.4 [-0.7, 5.4] | 0.7 [-2.2, 4.0] |
+| C. CMA-ES vs editor, Part B + 5 pushes | 2.8 [-1.3, 6.8] | 0.8 [-3.2, 4.7] |
+| C. CMA-ES vs editor, defaults + 2 pushes | **2.2 [0.3, 4.2]** | 2.6 [-1.1, 6.1] |
+| C. CMA-ES vs editor, defaults + 5 pushes | **4.0 [1.3, 7.1]** | 4.4 [-0.2, 9.2] |
+| Part B vs Part B + 2 pushes, editor | **27.3 [9.7, 44.8]** | **29.6 [11.5, 47.7]** |
+| D. truth vs truth + 5 pushes, CMA-ES | -1.3 [-6.3, 3.4] | -2.6 [-6.7, 1.5] |
+| D. truth vs truth + 5 pushes, editor | -0.8 [-4.0, 2.9] | 0.9 [-3.5, 6.0] |
+| D. Part B + 5 pushes, editor vs truth | 4.3 [-0.4, 9.0] | 4.1 [-2.0, 10.3] |
+
+Per object, open-loop truth / Part B + 5 pushes, editor (cm): foam brick 6.7 / 8.2, large clamp 9.1 / 13.3, extra-large clamp 9.4 / 13.2, bowl 9.8 / 23.2, scissors 10.5 / 16.7, spatula 12.7 / 17.1, plate 14.5 / 20.6, mug 18.2 / 42.6, fork 24.6 / 28.9, pitcher base 32.7 / 36.2, wood block 39.6 / 49.7, dice 42.4 / 39.9, flat screwdriver 61.5 / 59.6, Phillips screwdriver 83.8 / 66.3.
+
+#### What it says
+
+- **The mismatch is the story.** In C6 (box reality) planning with the truth landed 1.1 cm away; here 26.8 cm, with 16% of episodes lost. Calibrating from the truth does not help (D: -1.3 & -0.8 cm, no difference shown): fitting four box numbers to a scanned shape does not buy back the shape. No row beats leaving the object where it is (24.8 cm). With this planner & this reality, the chain does not yet do the task.
+- **The damage is uneven.** Flat, low objects (foam brick, clamps, bowl, scissors, spatula, plate) land 7 to 15 cm off from the truth & 8 to 23 cm after Part B + 5 pushes. Objects that roll or tip are where it fails: the two screwdrivers (round handles; a roll past 30 degrees counts as lost by the rules), the tall wood block & pitcher, & the 16 mm dice. The mug's handle sticks out of the table's 8 cm footprint, so some of the planner's pushes land on it & are skipped.
+- **A. Part B without pushing:** 11.3 cm better than defaults, interval includes 0 (C6: shown). Part B's mean masses are far too high here (median 206% off as handed to the planner, because a wide lognormal's mean sits well above its median: the bowl's 385 g median becomes 967 g), so it loses less than defaults but still loses 42% of objects.
+- **B. Once you push, Part B adds nothing:** every defaults vs Part B difference after calibration is within 2.4 cm of 0, intervals include 0.
+- **C. The editor beats CMA-ES from defaults** (2.2 & 4.0 cm, intervals exclude 0) with 6 simulated worlds instead of 104 or 304, & leans the same way from Part B. Its parameters are also closer to the truth (mass median 33 to 41% off vs 46 to 68% for CMA-ES), even though neither can fit this reality well.
+- **Calibration still does most of the work:** Part B to Part B + 2 pushes with the editor is 27.3 cm better [9.7, 44.8].
+- **Branded split:** 3 objects only; the same pattern, no difference shown anywhere it was not shown pooled, except closed-loop defaults vs Part B (13.7 [0.1, 22.5]) & defaults + 5 vs Part B + 5 with the editor (-5.2 [-9.8, -2.7], Part B worse). Too few objects to read.
+
+### Limits
+
+- **Small:** 14 objects, 30 draws each; intervals over objects are wide. Branded vs not is 3 vs 11.
+- **YCB masses** come from a 2015 paper's table; how they were weighed is not stated, & lab copies differ. The table's sizes are wrong for several objects, which is why the size rule dropped five.
+- **Same simulator family:** reality is MuJoCo too. The mismatch is shape, center of mass (from the mesh at one density; hollow objects counted as their walls), contact settings & camera, chosen by us, not measured. A real robot could be closer to the box world or further from it.
+- **The tilt rule is harsh on cylinders:** a screwdriver that rolls more than 30 degrees about its long axis counts as lost though it is still on the table. Seen in the 2-object timing run, kept as written. The rest check (rule 9) did not foresee objects that rest still but roll when pushed.
+- **Branded products may be in the vision model's training data;** here that is at most the 3 search hits & every photo method.
+- **Fixed before the run, then seen:** the timing run (2 objects x 5 draws) & a 4-push check that the scan's mass & center of mass are set as computed; nothing was changed after either.
+- **Spend:** 163 API requests, 30 web searches, 60 page fetches, about $0.59 (ledger, all runs in the cache), within the $10 budget; the 3-object check cost $0.12.
+
+Reproduce (data under `data/`, not committed):
+
+```
+uv run python -m payoff.bench_v1 --check                       # object list & geometric checks (downloads the meshes)
+uv run --env-file <repo .env> python -m eval.bench_v1_mass     # paid, cached: Part B & the photo guesses
+uv run python -m eval.bench_v1_mass --score
+uv run python -m payoff.bench_v1                               # 420 episodes x 15 rows, ~26 min on 7 processes
+```

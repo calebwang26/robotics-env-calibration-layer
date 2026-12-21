@@ -107,3 +107,12 @@ uv run python -m payoff.search_fix           # 270 episodes x 19 rows, about 25 
 ## Not in this slice
 
 No trained policy, no robot arm, one box shape & size, one task, no real-world data, no camera noise (the closed-loop planner sees the box's exact pose), & no position-controlled pusher for comparison.
+
+## Benchmark v1: new objects & a reality that is not the planner's box (tracker item C10)
+
+`payoff/bench_v1.py` runs C6's task on 14 YCB objects C6 never used, with "reality" built from each object's scan (shape, center of mass from the mesh) & contact settings that differ from the planner's; the planner & calibrators still use a box. C6's code path is unchanged (`Simulator.blocked` is the only new hook). Rules: `docs/bench_v1_rules.md`; results: `RESULTS.md`, "Benchmark v1".
+
+```
+uv run python -m payoff.bench_v1 --check   # object list & geometric checks
+uv run python -m payoff.bench_v1           # ~26 minutes on 7 processes (needs eval/bench_v1_mass's Part B files)
+```
