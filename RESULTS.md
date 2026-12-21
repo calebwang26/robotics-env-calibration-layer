@@ -4546,3 +4546,124 @@ Paired differences (per-fold means, mm), 95% bootstrap over the 20 folds; the or
 **What changes.** The direction of the friction-cone mismatch decided the original headline. In C10's direction the true center of mass is worth having (-0.15 mm, not shown before), chosen pushes no longer hurt the editor, & which calibrator to use matters little (0.06 to 0.07 mm). On random pushes neither CMA-ES nor the editor is shown to gain, so under this gap those two need the chosen pushes to pay. **What stands:** a contact gap, not the center of mass, limits prediction: even the true numbers miss by 0.74 mm.
 
 **Limits.** Those of the original run. The editor was trained with the pyramidal cone & not retrained; it still gains 0.76 mm in same_c10, so the cost is not large, but a retrained one could do better in both realities. C10's gap is invented too: two gaps of similar kind gave different answers for the editor, so expect the real one to differ again.
+
+## C16: keep-start, chosen test pushes & a tested uncertainty (2026-12-21)
+
+**Choosing the test pushes made CMA-ES land 4.0 cm closer [0.7, 8.3] with 2 pushes from Part B, but that average rests on 3 of 90 episodes where random pushes ended in a lost box; for the editor the gain is not shown (1.2 cm closer, [3.0 closer, 0.9 further]). The editor almost never needed its starting guess back. The new std covers the truth far more often than the calibrators' own, mostly by being cautious; when the simulator is only robot-calibrated its 95% range holds the truth 90 to 91% of the time.** All three options are off by default. Rules: `docs/c16_rules.md`, committed before the run (`b66bc8a`).
+
+**Read this before the numbers.** Reality is simulated; only mass & size are measured, friction & center of mass are drawn; Part B was tuned on these YCB objects. "same": reality is the planner's simulator (90 episodes: 18 objects x 5 draws). "robot": reality has Part A's pusher & the simulator was corrected by one of 3 robot calibrations (54 episodes: 18 x 3, from Part B only). One run, 22.4 minutes, 3 processes, no fixes. Intervals: 95% bootstrap over the 18 objects.
+
+```
+uv run python -m payoff.bench_c16 score --processes 3
+```
+
+### Main comparisons ("same" world, open-loop)
+
+| | result | verdict by the rules |
+|---|---|---|
+| M1: chosen minus random, editor, Part B, 2 pushes | -1.2 cm [-3.0, +0.9] | not shown |
+| M2: chosen minus random, CMA-ES, Part B, 2 pushes | **-4.0 cm [-8.3, -0.7]** | helps, but see below |
+| M3: editor keep-start on minus off | 0.0 cm; start kept in 0 of 720 runs | not shown |
+| M4: tested std, CMA-ES: truth inside 68% / 95% | 75 [72, 78] / 95 [93, 97] | overcautious at 68%, honest at 95% |
+| M4: tested std, editor | 87 [84, 90] / 98 [96, 99] | overcautious |
+
+**M2 is fragile.** Checked after the run, not in the rules: without the 3 episodes that random pushes lost (scored as 1 m) the difference is -1.2 cm [-3.2, 0.5], the median difference is -0.5 cm [-1.5, 0.9], & chosen pushes were closer in 53% of episodes. What is supported is "fewer disasters", not "closer in general".
+
+### Chosen minus random pushes, all rows (negative: chosen lands closer)
+
+| world | start, pushes, calibrator | open-loop, cm | closed-loop, cm |
+|---|---|---|---|
+| same | Part B, 2, CMA-ES | **-4.0 [-8.3, -0.7]** | **-2.4 [-5.4, -0.2]** |
+| same | Part B, 2, editor | -1.2 [-3.0, 0.9] | -1.4 [-3.8, 0.1] |
+| same | Part B, 5, CMA-ES | -1.9 [-4.8, 0.6] | -0.7 [-2.5, 0.3] |
+| same | Part B, 5, editor | -1.6 [-4.6, 0.4] | -0.5 [-1.1, 0.0] |
+| same | defaults, 2, CMA-ES | -0.8 [-3.4, 1.2] | -0.3 [-1.3, 0.7] |
+| same | defaults, 2, editor | -1.1 [-3.2, 1.0] | -0.5 [-1.4, 0.1] |
+| same | defaults, 5, CMA-ES | +0.4 [-0.9, 2.0] | **-1.1 [-2.5, -0.2]** |
+| same | defaults, 5, editor | -0.7 [-2.7, 1.3] | **-0.8 [-1.5, -0.2]** |
+| robot | Part B, 2, CMA-ES | +0.3 [-1.2, 1.8] | -0.1 [-1.0, 0.8] |
+| robot | Part B, 2, editor | 0.0 [-1.8, 1.7] | -0.8 [-1.9, 0.3] |
+| robot | Part B, 5, CMA-ES | -0.5 [-2.2, 1.5] | +0.4 [-0.6, 1.4] |
+| robot | Part B, 5, editor | -1.2 [-3.3, 0.7] | 0.0 [-1.0, 1.0] |
+
+### Landing, numbers & cost
+
+Mean landing error, cm. Number errors are medians. A run is one push simulated in one world; seconds are on a shared M1 Pro. The tested std costs another 160 worlds, each through every push (0.5 s on average).
+
+| world | row | open-loop | closed-loop | friction | mass | center of mass, mm | runs | seconds |
+|---|---|---|---|---|---|---|---|---|
+| same | truth | 1.1 [0.9, 1.2] | 0.4 [0.3, 0.6] | 0% | 0% | 0 | 0 | 0 |
+| same | Part B, no pushes (prior only) | 17.1 [14.9, 19.3] | 11.5 [8.3, 15.1] | 60% | 16% | 7.2 | 0 | 0 |
+| same | Part B + 2 random, CMA-ES | 11.6 [7.4, 17.3] | 4.7 [1.9, 8.6] | 32% | 26% | 7.2 | 208 | 0.24 |
+| same | Part B + 2 chosen, CMA-ES | 7.6 [6.2, 9.3] | 2.3 [1.4, 3.3] | 19% | 21% | 4.5 | 1,072 | 1.13 |
+| same | Part B + 2 random, editor | 7.2 [5.9, 8.8] | 2.7 [1.0, 5.6] | 6% | 7% | 3.5 | 12 | 0.03 |
+| same | Part B + 2 chosen, editor | 6.0 [4.0, 8.9] | 1.3 [1.0, 1.8] | 5% | 3% | 1.8 | 876 | 0.91 |
+| same | Part B + 5 random, CMA-ES | 7.2 [4.5, 11.1] | 1.8 [0.8, 3.6] | 9% | 7% | 1.8 | 1,520 | 1.47 |
+| same | Part B + 5 chosen, CMA-ES | 5.3 [3.8, 6.9] | 1.1 [0.9, 1.3] | 6% | 5% | 1.3 | 3,824 | 3.83 |
+| same | Part B + 5 random, editor | 6.2 [3.8, 9.8] | 1.3 [0.8, 2.0] | 5% | 4% | 1.6 | 30 | 0.05 |
+| same | Part B + 5 chosen, editor | 4.6 [3.3, 6.0] | 0.9 [0.7, 1.0] | 2% | 2% | 1.0 | 2,334 | 2.39 |
+| same | defaults, no pushes (prior only) | 40.4 [28.6, 52.7] | 40.3 [26.9, 54.6] | 57% | 100% | 7.2 | 0 | 0 |
+| same | defaults + 2 random, CMA-ES | 10.7 [8.3, 13.9] | 3.9 [3.1, 4.7] | 46% | 32% | 8.1 | 208 | 0.23 |
+| same | defaults + 2 chosen, CMA-ES | 9.9 [8.5, 11.5] | 3.6 [2.7, 4.7] | 30% | 28% | 7.5 | 1,072 | 1.10 |
+| same | defaults + 2 random, editor | 7.5 [5.8, 9.5] | 2.0 [1.3, 3.2] | 8% | 4% | 2.9 | 12 | 0.03 |
+| same | defaults + 2 chosen, editor | 6.4 [5.4, 7.6] | 1.5 [1.2, 1.9] | 5% | 3% | 2.1 | 876 | 0.89 |
+| same | defaults + 5 random, CMA-ES | 5.1 [3.8, 6.6] | 2.2 [1.2, 3.7] | 9% | 8% | 1.5 | 1,520 | 1.37 |
+| same | defaults + 5 chosen, CMA-ES | 5.5 [4.4, 6.8] | 1.1 [0.9, 1.3] | 8% | 6% | 1.3 | 3,824 | 3.74 |
+| same | defaults + 5 random, editor | 5.4 [3.9, 7.2] | 1.5 [0.9, 2.3] | 5% | 2% | 1.0 | 30 | 0.05 |
+| same | defaults + 5 chosen, editor | 4.7 [3.6, 5.9] | 0.7 [0.6, 0.9] | 2% | 2% | 0.8 | 2,334 | 2.35 |
+| robot | truth | 4.6 [2.8, 6.6] | 3.7 [1.8, 5.9] | 0% | 0% | 0 | 0 | 0 |
+| robot | Part B, no pushes (prior only) | 14.1 [11.7, 16.6] | 9.7 [6.6, 13.3] | 64% | 16% | 5.8 | 0 | 0 |
+| robot | Part B + 2 random, CMA-ES | 8.6 [6.3, 10.9] | 5.0 [3.1, 7.2] | 39% | 35% | 5.2 | 208 | 0.25 |
+| robot | Part B + 2 chosen, CMA-ES | 8.9 [6.7, 11.0] | 4.9 [2.9, 7.1] | 33% | 33% | 4.2 | 1,072 | 1.19 |
+| robot | Part B + 2 random, editor | 7.9 [5.6, 10.2] | 4.4 [2.5, 6.7] | 37% | 28% | 4.4 | 12 | 0.03 |
+| robot | Part B + 2 chosen, editor | 7.9 [5.9, 9.9] | 3.7 [1.8, 5.8] | 23% | 13% | 2.9 | 876 | 0.96 |
+| robot | Part B + 5 random, CMA-ES | 7.1 [5.0, 9.4] | 4.2 [2.3, 6.4] | 30% | 25% | 1.8 | 1,520 | 1.56 |
+| robot | Part B + 5 chosen, CMA-ES | 6.6 [4.3, 9.2] | 4.6 [2.6, 6.9] | 18% | 19% | 1.7 | 3,824 | 4.06 |
+| robot | Part B + 5 random, editor | 8.1 [5.7, 10.4] | 3.6 [1.8, 5.9] | 53% | 38% | 2.2 | 30 | 0.05 |
+| robot | Part B + 5 chosen, editor | 6.8 [4.5, 9.2] | 3.7 [1.9, 5.7] | 15% | 11% | 2.0 | 2,334 | 2.54 |
+
+Keep-start rows equal their editor rows, except in the robot world, where the start was kept in 2 of 216 runs: with 2 random pushes -0.2 cm [-0.5, 0.0], with 2 chosen 0.0 [-0.1, 0.0].
+
+Chosen pushes are stronger where the estimate is good & gentler where it is not: from defaults 17% of random pushes sent the object out of view, 0.4% of chosen ones.
+
+### Coverage
+
+Share of the four numbers whose truth lies inside the 68% / 95% range, pooled over all rows of a calibrator without keep-start (friction & mass on a log scale). Std: median over episodes, friction & mass, log scale (0.17 is about 17%).
+
+| world | estimate | whose std | inside 68% | inside 95% | std |
+|---|---|---|---|---|---|
+| same | Part B, prior only | Part B's | 83 [77, 89] | 96 [92, 100] | 0.51, 0.48 |
+| same | defaults, prior only | defaults' | 78 [72, 83] | 93 [88, 97] | 0.55, 0.86 |
+| same | CMA-ES | own | 45 [42, 49] | 68 [65, 70] | 0.11, 0.10 |
+| same | CMA-ES | tested | 75 [72, 78] | 95 [93, 97] | 0.29, 0.24 |
+| same | editor | own | 63 [58, 67] | 84 [79, 87] | 0.05, 0.04 |
+| same | editor | tested | 87 [84, 90] | 98 [96, 99] | 0.17, 0.13 |
+| robot | Part B, prior only | Part B's | 83 [77, 89] | 96 [92, 100] | 0.51, 0.48 |
+| robot | CMA-ES | own | 37 [33, 42] | 55 [51, 58] | 0.08, 0.08 |
+| robot | CMA-ES | tested | 66 [60, 72] | **90 [84, 94]** | 0.29, 0.27 |
+| robot | editor | own | 41 [35, 48] | 62 [57, 68] | 0.06, 0.06 |
+| robot | editor | tested | 69 [64, 74] | **91 [87, 95]** | 0.26, 0.25 |
+
+Per number, tested std, 68% / 95%, 5 random pushes in the robot world (the worst rows): CMA-ES friction 44 / 67, mass 57 / 76, com x 87 / 94, com y 85 / 96; editor friction 37 / 81, mass 59 / 87, com x 80 / 98, com y 94 / 100. The script prints every row.
+
+### What it says
+
+- **Chosen pushes give better numbers; closer landings are mostly not shown.** The editor's errors drop in both worlds (robot, 5 pushes: mass 38% to 11%, friction 53% to 15%), but the open-loop interval excludes 0 in only 1 of 12 rows, the fragile M2. In the robot world no landing difference is shown.
+- **The price is simulation:** 876 runs instead of 12 for the editor with 2 pushes, about 1 s. The robot makes no extra pushes.
+- **Part of the gain may come from sizing, not choosing.** Chosen pushes are also re-sized after every push. In development a random safe push from the same candidates got part of the way (editor friction error, Part B, 2 pushes: random 11%, re-sized 7%, chosen 4%); this was not scored.
+- **keep-start is a free safeguard that nearly never acts here.** In all but 2 of 936 runs one of the editor's rounds fitted the recording better than the start.
+- **The calibrators' own stds are too small,** worst for CMA-ES (95% ranges that hold the truth 68% of the time, 55% in the robot world). The tested std repairs most of that, & for the editor in the easy world is still about 3 times narrower than Part B's own. By the rules' test its 95% range is still too narrow in the robot world, & worst for friction & mass. A wrong robot setting shifts every push the same way, which no number of pushes reveals.
+
+### Recommendations
+
+- **Chosen pushes:** worth a benchmark row, not a new default. M2 passes its rule, with the caveat above.
+- **Tested std:** use it wherever a calibrated std is read; treat its 95% as about 90% when the simulator is not exact.
+- **keep-start:** harmless & free, no measured benefit; no row of its own needed.
+
+### Limits
+
+- 5 & 3 draws per object: intervals are wide. One editor, one held-out reality, 3 robot fits. Many rows were compared, so single rows that just pass are not settled.
+- The development pick for the std pooled both worlds, including the robot world it is scored in (other draws, same reality & the same 3 robots), & its 95% range still fell short there.
+- The width is limited by 160 worlds & a floor of 8 effective worlds, more than by the recordings; hence the overcaution for the editor. The center of mass's prior is twice as wide as the truth's spread, which makes its coverage generous.
+- **Scanned objects are harder for the chooser.** Measured by the C15 agent, not here, on one draw per object: on scans that slide, no candidate was under the 5% risk limit in 24% of choices (59% for the first push), & on scans that roll in 88%; in this box world it was 0%. There the chooser falls back on the least risky pushes, so it is partly handicapped. The rule stays as scored; `max_tilt=math.inf` (added after the run, default unchanged) lets rolling objects turn over.
+- **Coverage may not carry over to Benchmark v2,** whose camera also has a 2 mm offset per push that this noise model lacks.

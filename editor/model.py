@@ -114,7 +114,7 @@ def save_editor(model, path):
 
 
 def load_editor(path):
-    ckpt = torch.load(path, map_location="cpu")
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
     if ckpt.get("space") == "C6Space":
         from payoff.editor import C6Space  # C6's pushing world, see payoff/editor.py
         setup = C6Space(**ckpt["setup"])

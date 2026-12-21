@@ -249,12 +249,19 @@ class EditorCalibrator:
     predict again from that comparison, `rounds` times. Keeps the round whose
     simulation is closest to the recording (payoff.calibrate.path_loss), which
     needs no ground truth. Simulates rounds + 1 worlds, each through every push.
+
+    keep_start=True (C16) lets the starting estimate compete too: its simulation is
+    the first one made anyway, so this costs nothing, & the answer can then never
+    fit the recording worse than the start did. If the start wins, the estimate's
+    own means & stds come back (inside the editor's ranges). `kept_start` says so.
+    Off by default, which is C6's behaviour.
     """
 
-    def __init__(self, sim, editor, rounds=5):
+    def __init__(self, sim, editor, rounds=5, keep_start=False):
         import torch
         torch.set_num_threads(1)  # C6 runs one process per core
         self.sim, self.editor, self.rounds = sim, editor, rounds
+        self.keep_start, self.kept_start = keep_start, False
         self.worlds_used = 0
 
     def __call__(self, estimate, pushes):
@@ -264,6 +271,8 @@ class EditorCalibrator:
                 "context": context_of(self.sim)[None], "push_mask": (np.arange(N_PUSH) < k)[None]}
         best, best_loss, best_std = None, np.inf, None
         paths = box_paths(self.sim, [self.sim.model_with(to_params(cur, size))], pushes)
+        if self.keep_start:
+            best, best_loss = cur, path_loss(paths, pushes.seen)[0]
         for _ in range(self.rounds):
             ds = {**base, "obs_nom": pad(recording(paths[0]))[None], "theta_nom": cur[None].astype(np.float32)}
             unit, unit_std = self.editor.predict_unit(ds)
@@ -273,6 +282,12 @@ class EditorCalibrator:
             if loss < best_loss:
                 best, best_loss, best_std = cur, loss, unit_std[0]
         self.worlds_used = self.rounds + 1
+        self.kept_start = best_std is None
+        if self.kept_start:
+            std = np.array([estimate.params[n].std for n in NAMES]) / [1, 1, size[0], size[1]]
+            note = (f"the starting estimate: no round of Part A's editor on {k} pushes fitted "
+                    "better; std is the starting estimate's own")
+            return replace(estimate, params={**estimate.params, **as_estimate(best, size, std, note).params})
         std = best_std * (SPACE.high - SPACE.low)
         for i in SPACE.log_params:
             std[i] = best_std[i] * best[i] * math.log(SPACE.high[i] / SPACE.low[i])
