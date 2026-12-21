@@ -286,8 +286,9 @@ def test_predict_accepts_a_ready_embedding_and_rejects_bad_sizes(checkpoint_dir)
     est = predictor.predict("never_opened.jpg", (0.2, 0.3, 0.4), embedding=emb[r["item_id"]],
                             item_id="obj-7")
     assert est.id == "obj-7" and predictor._encoder.calls == 0
-    with pytest.raises(ValueError, match="positive"):
-        predictor.predict("never_opened.jpg", (0.2, 0.0, 0.4), embedding=emb[r["item_id"]])
+    # A zero side is an impossible size: ignored, with a note (B35; it used to raise).
+    est = predictor.predict("never_opened.jpg", (0.2, 0.0, 0.4), embedding=emb[r["item_id"]])
+    assert est.dimensions_m is None and "SIZE IGNORED" in est.params["mass"].note
 
 
 def test_missing_checkpoint_says_how_to_make_one(tmp_path):

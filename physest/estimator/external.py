@@ -179,9 +179,9 @@ def evaluate(predictor, embeddings, masses, volumes=None, checked=False):
 
     checked=False scores the heads' raw output (what B15 reported).
     checked=True scores what predict() returns now: the same output after the
-    familiarity check has widened or replaced it (see familiarity.py). Each
+    familiarity check has widened its range (see familiarity.py). Each
     score then also carries "declined" & "widened", the share of objects
-    handed the wide prior outright or blended with it.
+    given the wide prior's full range or part of it.
     """
     ids = sorted(embeddings)
     true = [masses[i] for i in ids]

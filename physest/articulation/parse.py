@@ -152,12 +152,18 @@ def pick_matching(found, claimed, tolerance=0.02):
 _TRAVEL_WORDS = re.compile(
     r"pull[\s-]*out|pulls?\s+out|extend|extension|travel|stroke|slides?\s+out|"
     r"opens?\b|opening", re.IGNORECASE)
+# How big an opening is ("Drawer opening width: 40 cm") is a size, not a distance
+# moved, though it contains "opening". These phrases are removed before looking.
+_SIZE = r"(?:width|height|size|dimensions?|diameter|area)"
+_OPENING_SIZE = re.compile(
+    rf"\bopening\s*\(?\s*(?:{_SIZE}\b|w\s*x\s*h\b|h\s*x\s*w\b)"
+    rf"|\b{_SIZE}\s+of\s+(?:the\s+)?(?:\w+\s+)?opening\b", re.IGNORECASE)
 _SWING_WORDS = re.compile(
     r"open|angle|hinge|swing|tilt|recline|rotat|pivot|fold", re.IGNORECASE)
 
 
 def mentions_travel(quote):
-    return bool(_TRAVEL_WORDS.search(quote or ""))
+    return bool(_TRAVEL_WORDS.search(_OPENING_SIZE.sub(" ", quote or "")))
 
 
 def mentions_swing(quote):

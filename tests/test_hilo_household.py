@@ -7,6 +7,7 @@ made up inside the tests.
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -147,9 +148,11 @@ def test_household_load(tmp_path):
     assert e.label == "Big Elephant" and e.values["mass"] == pytest.approx(0.90718474)
     assert (e.values["size_x_m"], e.values["size_y_m"], e.values["size_z_m"]) == pytest.approx((0.254, 0.127, 0.0508))
     assert e.values["density_kg_m3"] == pytest.approx(0.90718474 / (0.254 * 0.127 * 0.0508))
-    assert e.files["images"] == ("photos/big_elephant_2.jpg", "photos/big_elephant_10.jpg")   # numeric order
+    # The loader joins paths the system's way (\\ on Windows), so compare them with "/".
+    assert [Path(p).as_posix() for p in e.files["images"]] == [
+        "photos/big_elephant_2.jpg", "photos/big_elephant_10.jpg"]   # numeric order
     assert [float(x) for x in e.info["human_guesses_kg"].split()] == pytest.approx([0.4536, 1.8144], abs=1e-4)
-    assert recs[1].files["images"] == ("photos/ivans_phone_1.jpg",)
+    assert [Path(p).as_posix() for p in recs[1].files["images"]] == ["photos/ivans_phone_1.jpg"]
     assert e.is_measured("mass")
 
 

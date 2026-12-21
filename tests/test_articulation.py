@@ -160,6 +160,12 @@ def test_motion_words():
     assert parse.mentions_travel("fully extending drawers, 40 cm")
     assert not parse.mentions_travel("Depth of drawer (inside) 43 cm")
     assert not parse.mentions_travel("Width 80 cm")
+    # The size of an opening is not a distance moved (B33).
+    assert not parse.mentions_travel("Drawer opening width: 40 cm")
+    assert not parse.mentions_travel("Height of the drawer opening 12 cm")
+    assert not parse.mentions_travel("Opening (W x H): 40 x 12 cm")
+    assert parse.mentions_travel("Drawer opening: 27 cm")
+    assert parse.mentions_travel("Drawer opening width 40 cm, pull-out 27 cm")
     assert parse.mentions_swing("110° opening angle")
     assert not parse.mentions_swing("wash at 40°")
 

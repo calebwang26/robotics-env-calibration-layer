@@ -126,5 +126,7 @@ def test_the_search_fallback_picks_up_the_default_and_passes_the_note_through(fo
 def test_search_fallback_with_no_bundle_at_all_gives_no_mass_and_a_note(folders, tmp_path):
     photo = str(tmp_path / "thing.jpg")
     Image.new("RGB", (8, 8), "white").save(photo)
-    mass, problem = learned_mass(ObjectQuery(id="thing", image_paths=(photo,)))
-    assert mass is None and "not available" in problem and "run_image2mass" in problem
+    with pytest.warns(RuntimeWarning, match="NO WEIGHT GUESS"):       # said out loud, not only in a note
+        mass, problem = learned_mass(ObjectQuery(id="thing", image_paths=(photo,)))
+    assert mass is None and problem.startswith("NO WEIGHT GUESS")
+    assert "not available" in problem and "run_image2mass" in problem and "run_v2 --save" in problem

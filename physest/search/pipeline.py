@@ -18,6 +18,8 @@ This file joins the steps that were built separately (tracker item B13):
                        corrected the name or no page gave a weight (verify.py)
       -> pick the best candidate, the maker's own page first
       -> to_estimate   mass +- std                        (to_estimate.py, B6)
+      -> fuse          combine it with the photo estimate (fuse.py,     B34)
+                       (no mass found: the photo estimate alone, fallback.py)
       -> fill in what search can't give: friction from the material table,
          the project's wide default for center of mass
     = ObjectEstimate (the shared format in estimates/) + a trace
@@ -51,6 +53,7 @@ import dataclasses
 import json
 import math
 import os
+import statistics
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -61,9 +64,11 @@ from physest.search import ledger, reverse_image as image_search
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
 from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
-from physest.search.fetch import FetchError, fetch_page
+from physest.search.fetch import FetchError, fetch_page, is_challenge_page
 from physest.search.extract import object_counts, pack_count
 from physest.search.fallback import C1_MARK, learned_mass
+from physest.search.fuse import (add_note, from_log, fuse, log_parts, median_and_spread,
+                                 with_median)
 from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
                                   stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
@@ -104,16 +109,16 @@ MAKER_FIRST_PAGES = 2
 # then pages not checked yet, then the ones the check could not settle or
 # called a sibling.
 _CHECK_RANK = {"same": 3, None: 2, "unclear": 1, "sibling": 0, "different": 0}
-# When the pages read name the product but none of them lists a weight, one
-# more search is run with these words added to the product's name: spec
+# When none of the pages read gives a weight for our object, one more search is run with these words added to the product's name: spec
 # sheets & comparison pages answer to them, shop listings often don't.
 WEIGHT_QUERY_SUFFIX = "weight specifications"
 
 # Search's page text is capped at about 5,000 tokens (search.MAX_CONTENT_TOKENS),
-# which is roughly 15,000 to 20,000 characters. Text at least this long has
-# probably hit that cap, so the spec table may be missing: we then fetch the
+# which was seen to bite at 12,000 to 15,000 characters (spec tables are full
+# of numbers, which take more tokens per character than prose). Text at least
+# this long has probably hit that cap, so the spec table may be missing: we then fetch the
 # page ourselves & use our copy if it is longer.
-SEARCH_TEXT_PROBABLY_CUT_CHARS = 15_000
+SEARCH_TEXT_PROBABLY_CUT_CHARS = 12_000
 
 # ---- density cross-check ----------------------------------------------------------
 # "Bounding-box density" = mass / (width x depth x height). An object can't be
@@ -125,9 +130,15 @@ SEARCH_TEXT_PROBABLY_CUT_CHARS = 15_000
 DENSITY_OVER_FACTOR = 1.2
 # At the other end, a real object fills SOME of its box. Below 1% of the
 # lightest named material's density it would be thinner-walled than a drinks
-# can for its size, so the mass or size is suspect. A first guess: hollow
-# objects such as mugs & bottles sit at roughly 5 to 30%.
+# can for its size, so the mass or size MAY be wrong. A first guess: hollow
+# objects such as mugs & bottles sit at roughly 5 to 30%. But an open frame is
+# mostly air: an aluminium chair of 3.2 kg is at 0.7% & right. So this only
+# raises a flag for a person (LIGHT_MARK); the mass keeps its source & std.
 MIN_FILL_FRACTION = 0.01
+LIGHT_MARK = "unusually light for its size: flagged only"
+# Lighter than the air its box holds (1.2 kg/m^3 at room temperature) is no
+# chair either (0.28 g for a kettle): that still fails the check.
+AIR_DENSITY = 1.2
 
 # The same checks failing means the chosen page's data can't be right for
 # this object, however well its text matched. The mass is then kept only as a
@@ -149,8 +160,8 @@ SANITY_FAIL_REL_STD = 0.50
 #     judgment call, set with one case in view: a cordless drill described
 #     as rubber & plastic at 2.8 times solid rubber, where the weight was
 #     right & the size table was wrong.
-# A mass that is far too LIGHT is always downgraded, never blocked: there
-# the measured size is as likely to be the wrong number.
+# A mass that is too LIGHT is never blocked: there the measured size is as
+# likely to be the wrong number (see MIN_FILL_FRACTION).
 SANITY_BLOCK_FACTOR = 3.0
 SANITY_BLOCK_DENSITY = 8050.0  # kg/m^3, the top of the range for steel
 BLOCK_MARK = "Too dense to be this object: BLOCKED"
@@ -170,7 +181,8 @@ EDITION_TOL = 0.02
 # one of them is wrong, or they are different variants. The chosen page's
 # value is kept (the maker's own page is preferred when choosing), the
 # disagreement goes into the mass's note & a flag, & the std is widened so
-# the other value lies within one std.
+# the other value lies within one std. "Near" pages that differ by more than
+# this are pooled instead: see step 5 of run_pipeline.
 EXACT_DISAGREE_TOL = 0.10
 
 # ---- center of mass: the project's default ---------------------------------------
@@ -209,6 +221,7 @@ class CandidateTrace:
     photo_check: PhotoCheck | None = None  # None: this page was not checked
     round: int = 1             # 1: first search; 2: found after the second reading
     insane: str = ""           # if set, this page's mass failed the data sanity check: why
+    units: int = 1             # how many units the listed weight was divided by
     pack: str = ""             # if set, the listing is for several units: what was done
 
 
@@ -228,6 +241,7 @@ class PipelineTrace:
     extra_query: str = ""              # the one extra search that was run, if any
     blocked_mass: ParamEstimate | None = None  # a mass the sanity check refused, if any
     fallback: str = ""         # set when search gave no mass: why, & what the estimator did
+    fusion: str = ""           # how search's mass & the photo estimate were combined
     candidates: list = field(default_factory=list)  # CandidateTrace, in reading order
     chosen: int | None = None          # index into `candidates`
     chosen_why: str = ""
@@ -252,9 +266,12 @@ def page_text_for(candidate, fetch, blocked_domains=()):
 
     The rule: use search's copy when it exists & looks complete. When it is
     missing, or long enough to have hit search's cap, fetch the page ourselves
-    & use our copy if we got one (& it is the longer of the two).
+    & use our copy if we got one (& it is the longer of the two). A shop's bot
+    check (fetch.is_challenge_page) is not page text, from either source.
     """
     have = candidate.page_text or ""
+    if is_challenge_page(have):
+        have = ""
     probably_cut = len(have) >= SEARCH_TEXT_PROBABLY_CUT_CHARS
     if have and not probably_cut:
         return candidate.title, have, "search fetch", ""
@@ -270,6 +287,11 @@ def page_text_for(candidate, fetch, blocked_domains=()):
                     f"probably cut off at {len(have):,} characters; own fetch failed ({e})")
         return candidate.title, "", "none", f"search did not fetch it; own fetch failed ({e})"
 
+    if is_challenge_page(own):
+        if have:
+            return (candidate.title, have, "search fetch",
+                    f"probably cut off at {len(have):,} characters; own fetch got a bot check")
+        return candidate.title, "", "none", "the site answered with a bot check, not the page"
     if have and len(own) <= len(have):
         return (candidate.title, have, "search fetch",
                 f"probably cut off at {len(have):,} characters, but our own fetch was "
@@ -383,7 +405,7 @@ def resolve_material(name):
     return None
 
 
-def friction_from_materials(names, against=None, surface=None):
+def friction_from_materials(names, against=None, surface=None, surface_alone=False):
     """(friction estimate, material name or None, note) for a list of material
     names, best first.
 
@@ -399,13 +421,19 @@ def friction_from_materials(names, against=None, surface=None):
              `SurfaceEstimate` from `physest.surface.identify_surface`
              (tracker item B24). The friction is then
              `friction_with_surface`'s confidence-weighted mix of table
-             lookups, for the first name the table has friction data for; if
-             it has none for any name, the recognised surface is looked up on
-             its own (that function's rule R4). Ignored when `against` is
-             given: a surface the caller states outright beats a recognised one.
+             lookups, for the first name the table has friction data for.
+             Ignored when `against` is given: a surface the caller states
+             outright beats a recognised one.
+    surface_alone  what to do when no name has friction data but `surface` is
+             given. False (the default): the wide default, as without a
+             surface. True: look the recognised surface up on its own (rule R4
+             of `friction_with_surface`). Off since C17, as unproven: on the 18
+             measured pairs of B24 its mean error was a little smaller (0.173
+             against 0.196), but it was closer 8 times & farther 7, reads
+             higher (bias +0.105 against +0.089) & was far off on towels.
     """
     if surface is not None and against is None:
-        return _friction_on_surface(names, surface)
+        return _friction_on_surface(names, surface, surface_alone)
     tried = []
     for name in names:
         row = resolve_material(name)
@@ -421,7 +449,7 @@ def friction_from_materials(names, against=None, surface=None):
     return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
 
 
-def _friction_on_surface(names, surface):
+def _friction_on_surface(names, surface, surface_alone):
     """`friction_from_materials` for a recognised support surface."""
     # Imported here so that a run without a surface never loads this code.
     from physest.surface.friction import friction_with_surface
@@ -433,6 +461,11 @@ def _friction_on_surface(names, surface):
                 return (estimate, row.name,
                         f"friction for '{row.name}' (named as '{name}') on the recognised "
                         f"support surface ({surface.what_it_is or 'no description'})")
+    if not surface_alone:
+        why = ("no material named by the page or the description has friction data in the "
+               f"material table; the support surface ({surface.what_it_is or 'no description'}) "
+               "alone is not used")
+        return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
     estimate = friction_with_surface(None, surface)
     return (estimate, None,
             "friction from the recognised support surface alone "
@@ -446,7 +479,8 @@ def density_check(mass_kg, dimensions_m, names, packaged=False):
     Returns (note, flag): exactly one is a non-empty string, or both are empty
     when the check can't be made. A flag means the mass is not to be trusted:
     the caller downgrades it, or drops it when the flag carries BLOCK_MARK
-    (see SANITY_BLOCK_FACTOR).
+    (see SANITY_BLOCK_FACTOR), or only shows the flag when it carries
+    LIGHT_MARK (see MIN_FILL_FRACTION).
 
     packaged=True is for a packaged consumable (a box of sugar, a can of
     soup): the named material is the packaging, & what is inside is often
@@ -476,27 +510,35 @@ def density_check(mass_kg, dimensions_m, names, packaged=False):
                     f"({densest.density_high:,.0f}). The mass, the size or the material is "
                     f"wrong.{block}")
     if box_density < lightest.density_low * MIN_FILL_FRACTION:
-        return "", (f"density check FAILED: {box_density:,.1f} kg/m^3 for the bounding box is "
-                    f"under {MIN_FILL_FRACTION:.0%} of solid {lightest.name} "
-                    f"({lightest.density_low:,.0f}). The mass or the size is wrong")
+        what = (f"{box_density:,.3g} kg/m^3 for the bounding box is under "
+                f"{MIN_FILL_FRACTION:.0%} of solid {lightest.name} ({lightest.density_low:,.0f})")
+        if box_density < AIR_DENSITY:
+            return "", (f"density check FAILED: {what} & lighter than air. "
+                        "The mass or the size is wrong")
+        return "", (f"density check: {what}. An open frame can be, a solid or hollow "
+                    f"object can't; {LIGHT_MARK}")
     main = rows[0]
     main_density = (main.density_low + main.density_high) / 2
     return (f"density check passed: bounding-box density {box_density:,.0f} kg/m^3 is "
             f"{box_density / main_density:.0%} of solid {main.name}", "")
 
 
-def page_density_flag(specs, names):
+def page_density_flag(specs, names, units=1):
     """A flag if the page's OWN weight & size can't both be right: together
-    they are denser than the solid material. Empty string otherwise."""
+    they are denser than the solid material. Empty string otherwise.
+
+    units  how many units the listing's weight is for (CandidateTrace.units).
+           The listed size is usually one unit's, so one unit's weight is used."""
     rows = [r for r in (resolve_material(n) for n in names) if r is not None and r.has_density]
     if not rows or specs is None or specs.item_weight is None or not specs.dimensions_m:
         return ""
     volume = specs.dimensions_m[0] * specs.dimensions_m[1] * specs.dimensions_m[2]
     densest = max(rows, key=lambda r: r.density_high)
-    box_density = specs.item_weight.value / volume
+    weight = specs.item_weight.value / units
+    box_density = weight / volume
     if box_density > densest.density_high * DENSITY_OVER_FACTOR:
-        return (f"page data check FAILED: the page's own weight ({specs.item_weight.value:.3g} "
-                f"kg) & size give {box_density:,.0f} kg/m^3, above solid {densest.name} "
+        return (f"page data check FAILED: the page's own weight ({weight:.3g} "
+                f"kg{f' for each of {units} units' if units > 1 else ''}) & size give {box_density:,.0f} kg/m^3, above solid {densest.name} "
                 f"({densest.density_high:,.0f}). Its weight or its size is wrong")
     return ""
 
@@ -582,7 +624,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
                  max_candidates=DEFAULT_MAX_CANDIDATES, estimator=None,
                  estimator_checkpoints=None, surface=None, reverse_image=False,
-                 image_post=None, vision=None):
+                 image_post=None, vision=None, surface_alone=False):
     """Run one object through the whole search layer.
 
     query            photos & (optionally) the measured size
@@ -607,15 +649,18 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      the friction lookup; None means unknown
     max_candidates   how many candidate pages are read (pages that cannot be
                      fetched at all are skipped & do not count)
-    estimator        what to do when search gives no mass. None (the default):
-                     ask the learned estimator (fallback.learned_mass). False:
-                     ask nothing, so a missing mass means "search found none"
+    estimator        the photo estimate, used alone when search gives no mass &
+                     combined with search's mass otherwise (fuse.fuse). None (the
+                     default): ask the learned estimator (fallback.learned_mass). False:
+                     ask nothing, so the mass is search's alone & a missing
+                     one means "search found none"
                      (the evaluation scripts that score search alone want
                      this). A function: a stand-in for
                      physest.estimator.predict.predict, for tests.
-    vision           B32: when the learned estimator answers, combine it with one
-                     vision-model call (C1: mean of log masses, the estimator's
-                     range; fallback.combine_with_vision). None or True: do so when
+    vision           B32: when the learned estimator answers (so for every object,
+                     unless estimator=False), combine it with one paid
+                     vision-model call (C1: mean of log masses, a range that
+                     grows with their disagreement; fallback.combine_with_vision). None or True: do so when
                      `client` is given or an API key is set; False: the estimator
                      alone, no API call (replays of cached runs pass False)
     estimator_checkpoints  folder with the estimator's trained heads; None
@@ -627,6 +672,9 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      pipeline never makes that vision call itself: None (the
                      default) leaves friction exactly as before. Ignored when
                      `against` is given.
+    surface_alone    True: when no material is known, take friction from
+                     `surface` alone instead of the wide default (off by
+                     default; see `friction_from_materials`)
     reverse_image    also look the photos up with Google Cloud Vision & add
                      the pages that show them to the candidates. Sends the
                      photos to Google; needs GOOGLE_CLOUD_VISION_API_KEY
@@ -635,7 +683,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
 
     Returns (estimate, trace). The estimate always validates against the
     shared format. "mass" comes from search when a matching page lists a
-    weight (source `exact_match` or `near_match`). When search gives none, it
+    weight (source `exact_match` or `near_match`); a near match is averaged
+    with the photo estimate, & `trace.fusion` says how. When search gives none, it
     is the learned estimator's own answer, passed through untouched: source
     `learned_estimator`, or `default` when the estimator itself declined
     because the photo is unlike its training photos. `trace.fallback` then
@@ -654,11 +703,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     google_before = len(image_search.read_ledger(cache.root))
     trace = PipelineTrace(query=query, blocked_domains=blocked_domains)
 
-    def finish(mass=None, material_names=(), specs=None):
+    def finish(mass=None, material_names=(), specs=None, units=1):
         """Assemble the estimate from whatever was found & close the trace."""
         params = {}
         friction, trace.material, note = friction_from_materials(material_names, against,
-                                                                 surface)
+                                                                 surface, surface_alone)
         params["friction"] = friction
         trace.notes.append(note)
         if mass is not None:
@@ -667,36 +716,44 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             # sane"): the mass against our measured size, & the page's own
             # weight against its own size, both against what the material
             # allows. A failure downgrades the mass & is flagged.
-            note, flag = density_check(mass.mean, query.dimensions_m, material_names,
+            note, flag = density_check(median_and_spread(mass)[0], query.dimensions_m, material_names,
                                        packaged=bool(specs and specs.net_weight))
             if note:
                 trace.notes.append(note)
-            failed = [f for f in (flag, page_density_flag(specs, material_names)) if f]
+            failed = [f for f in (flag, page_density_flag(specs, material_names, units)) if f]
             trace.flags += failed
+            failed = [f for f in failed if LIGHT_MARK not in f]
             if any(BLOCK_MARK in f for f in failed):
                 trace.notes.append("the mass found was blocked by the data sanity check "
                                    "(see the flags), so search gives no mass")
                 trace.blocked_mass = mass
                 mass = None
             elif failed:
-                mass = dataclasses.replace(
-                    mass, source="near_match",
-                    std=max(mass.std, SANITY_FAIL_REL_STD * mass.mean),
-                    note="; ".join(n for n in (
-                        mass.note, "the data sanity check failed (see the flags), so this "
-                                   "is a rough guide only & its std was widened") if n))
-        if mass is None and estimator is not False:
-            # Search has no mass: ask the learned estimator, & record why
-            # search failed next to whatever it answers.
-            blocked = trace.blocked_mass is not None
-            why = ("the weight found failed the data sanity check" if blocked else
-                   trace.chosen_why or "; ".join(trace.errors) or "no page was chosen")
+                middle, spread = median_and_spread(mass)
+                mass = with_median(
+                    mass, middle, max(spread, SANITY_FAIL_REL_STD * middle), source="near_match",
+                    note=add_note(mass, "the data sanity check failed (see the flags), so this "
+                                        "is a rough guide only & its std was widened"))
+        if estimator is not False:
+            # The photo estimate: one paid vision call when `vision` is on.
             names = [n for n in material_names if n]
-            mass, problem = learned_mass(
+            guess, problem = learned_mass(
                 query, material=names[0] if names else None,
                 checkpoint_dir=estimator_checkpoints,
                 predict_fn=estimator if callable(estimator) else None,
                 vision=vision, cache=cache, client=client)
+        if mass is not None and estimator is not False:
+            before = mass
+            mass, trace.fusion = fuse(before, guess, problem)
+            if mass is not before and before.source != "near_match":
+                trace.flags.append(trace.fusion)
+        elif estimator is not False:
+            # Search has no mass: the photo estimate stands alone, & the trace
+            # records why search failed next to whatever it answers.
+            blocked = trace.blocked_mass is not None
+            why = ("the weight found failed the data sanity check" if blocked else
+                   trace.chosen_why or "; ".join(trace.errors) or "no page was chosen")
+            mass = guess
             if mass is not None and (mass.note or "").startswith(C1_MARK):
                 trace.fallback = (f"search gave no mass ({why}); the mass is C1: the learned estimator's "
                                   f"answer combined with one vision-model call, source '{mass.source}'")
@@ -780,11 +837,18 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                 continue
             t.dropped = tuple(dropped)
             pages[id(t)] = page
-            judge(t, described)
+            judge(t)
             done += 1
 
-    def judge(t, described):
-        """(Re)compute one page's verdict & mass from everything known about it."""
+    def judge(t):
+        """(Re)compute one page's verdict & mass from everything known about it.
+
+        The evidence about our object is always the FIRST reading. A second
+        reading is made with the pages in view & often copies a page's title
+        into the product name; taken as text printed on the object it would
+        let that page confirm itself. The corrected name steers the search,
+        the choice between a page's variants & the label, & nothing else."""
+        described = trace.description
         relation = t.photo_check.relation if t.photo_check else None
         t.verdict = check_match(query, described, pages[id(t)], t.specs, photo_check=relation)
         # Without a brand read off the object, a page can only be a
@@ -822,6 +886,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         # A net weight alone needs the packaging added: by kind of package,
         # read from the describer's words or this page's title.
         kind, kind_from = package_kind(described, pages[id(t)].title) if net_only else (None, "")
+        t.units = count if count and not net_only else 1
         t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m, photo_check=relation,
                                  identified=bool(described.brand), pack_count=count,
                                  package_type=kind, package_from=kind_from)
@@ -831,9 +896,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         t.insane = ""
         if t.mass is not None:
             names = (*_material_names(described), *t.specs.materials)
-            _, flag = density_check(t.mass.mean, query.dimensions_m, names,
+            _, flag = density_check(median_and_spread(t.mass)[0], query.dimensions_m, names,
                                     packaged=bool(t.specs.net_weight))
-            t.insane = flag or page_density_flag(t.specs, names)
+            if LIGHT_MARK in flag:
+                flag = ""  # not a reason to prefer another page; `finish` shows it
+            t.insane = flag or page_density_flag(t.specs, names, t.units)
             if BLOCK_MARK in t.insane:
                 t.mass = None  # physically impossible for this object: not a candidate
 
@@ -858,7 +925,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                 # not stay "exact".
                 trace.errors.append(f"photo check failed for {t.url}: {e}")
                 t.photo_check = PhotoCheck("unclear", f"check failed: {e}")
-            judge(t, described)
+            judge(t)
 
     # 2. Search.
     candidates = search(description, blocked_domains=blocked_domains, max_queries=max_queries,
@@ -896,7 +963,10 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                                                      rejected=problem)
         # One more search, at most: for the corrected name if the second
         # reading changed it; otherwise, if no page read so far gives a mass,
-        # for the product's spec sheet.
+        # for the product's spec sheet. That includes the case where no page
+        # matched at all: the first queries may simply have found the wrong
+        # pages. Costs at most one paid search per object, plus reading up to
+        # REVISED_MAX_CANDIDATES pages.
         extra_query = ""
         no_mass = not any(t.mass is not None for t in trace.candidates)
         if trace.revision is not None and trace.revision.changed:
@@ -906,7 +976,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             extra_query = trace.revision.query
             if no_mass:
                 extra_query += " " + WEIGHT_QUERY_SUFFIX
-        elif no_mass and best_level != "none":
+        elif no_mass:
             # The describer's first query is its best guess at the product's
             # full name (model_text holds only what is printed on the object).
             name = description.search_queries[0] if description.search_queries \
@@ -922,10 +992,6 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                     if c.url not in seen]
             trace.candidates_found += len(more)
             trace.candidates_all += [(c.url, c.title) for c in more]
-            # Pages already read are judged again under the corrected name.
-            for t in trace.candidates:
-                if id(t) in pages:
-                    judge(t, description)
             read(reading_order(more, description), description, 2, REVISED_MAX_CANDIDATES)
             photo_check_best(description, photo_checks)
 
@@ -944,6 +1010,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         trace.notes += [f"{t.url}: {t.pack}" for t in trace.candidates
                         if t.pack and "no mass" in t.pack]
 
+    # From here on a mass is compared & changed by its median (`kg`), the
+    # weight the page lists, & its spread around that: see fuse.py.
+    def kg(t):
+        return median_and_spread(t.mass)[0]
+
     # Editions of one model (see EDITION_TOL): other exact pages on the chosen
     # page's site with a different weight.
     def editions():
@@ -951,37 +1022,57 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         return [t for t in trace.candidates
                 if t is not chosen and t.mass is not None and t.verdict.level == "exact"
                 and urlparse(t.url).netloc.lower() == host
-                and abs(t.mass.mean - chosen.mass.mean) > EDITION_TOL * chosen.mass.mean]
+                and abs(kg(t) - kg(chosen)) > EDITION_TOL * kg(chosen)]
 
     mass = chosen.mass
     same_model = editions() if mass is not None and chosen.verdict.level == "exact" else []
     if same_model:
-        values = [mass.mean] + [t.mass.mean for t in same_model]
-        middle, half_range = (max(values) + min(values)) / 2, (max(values) - min(values)) / 2
+        middle, spread = median_and_spread(mass)
+        values = [middle] + [kg(t) for t in same_model]
+        half_range = (max(values) - min(values)) / 2
         text = (f"{len(same_model)} other exact page(s) on the same site list this model at "
-                f"{', '.join(f'{t.mass.mean:.3g}' for t in same_model)} kg against "
-                f"{mass.mean:.3g} kg here (colours or editions); the midpoint is used & "
+                f"{', '.join(f'{v:.3g}' for v in values[1:])} kg against "
+                f"{middle:.3g} kg here (colours or editions); the midpoint is used & "
                 "half their range is added to the std")
         trace.flags.append(text)
-        mass = dataclasses.replace(mass, mean=middle, std=math.hypot(mass.std, half_range),
-                                   note="; ".join(n for n in (mass.note, text) if n))
+        mass = with_median(mass, (max(values) + min(values)) / 2,
+                           math.hypot(spread, half_range), note=add_note(mass, text))
 
     # Other "exact" pages that disagree on mass: keep the chosen value, say
     # so, & widen the std until the furthest of them is within one std.
     if mass is not None and chosen.verdict.level == "exact":
+        middle, spread = median_and_spread(mass)
         rivals = [t for t in trace.candidates
                   if t is not chosen and t.mass is not None and t.verdict.level == "exact"
                   and not any(t is e for e in same_model)
-                  and abs(t.mass.mean - mass.mean) > EXACT_DISAGREE_TOL * mass.mean]
+                  and abs(kg(t) - middle) > EXACT_DISAGREE_TOL * middle]
         if rivals:
             who = "the maker's page" if chosen.maker else "the chosen page"
-            listed = "; ".join(f"{t.url} gives {t.mass.mean:.3g} kg" for t in rivals)
-            text = (f"another exact match disagrees with {who} ({mass.mean:.3g} kg): {listed}; "
+            listed = "; ".join(f"{t.url} gives {kg(t):.3g} kg" for t in rivals)
+            text = (f"another exact match disagrees with {who} ({middle:.3g} kg): {listed}; "
                     "std widened to cover it")
             trace.flags.append(text)
-            gap = max(abs(t.mass.mean - mass.mean) for t in rivals)
-            mass = dataclasses.replace(mass, std=max(mass.std, gap),
-                                       note="; ".join(n for n in (mass.note, text) if n))
+            gap = max(abs(kg(t) - middle) for t in rivals)
+            mass = with_median(mass, middle, max(spread, gap), note=add_note(mass, text))
+
+    # "near" pages that disagree: none of them is our product for certain, so
+    # no single one is the authority. Take the middle one on the log scale
+    # (one page that is 3x off can't pull it) & add their scatter, the
+    # standard deviation of the log weights, to the chosen page's own std.
+    if mass is not None and chosen.verdict.level == "near":
+        near = [t for t in trace.candidates
+                if t.mass is not None and t.verdict.level == "near" and not t.insane]
+        if any(abs(kg(t) - kg(chosen)) > EXACT_DISAGREE_TOL * kg(chosen) for t in near) \
+                and not chosen.insane:
+            logs = [math.log(kg(t)) for t in near]
+            sigma = math.hypot(log_parts(mass)[1], statistics.stdev(logs))
+            text = (f"{len(near)} near pages disagree ("
+                    f"{', '.join(f'{kg(t):.3g}' for t in near)} kg); their log-median is used "
+                    "& their scatter is added to the std")
+            trace.flags.append(text)
+            mass = from_log(mass, statistics.median(logs), sigma, note=add_note(mass, text),
+                            reference="; ".join(dict.fromkeys(
+                                [chosen.url, *(t.url for t in near)])))
 
     # 6. Materials. The describer's contact material comes first: the surface
     # that touches the table, which is what friction is about (if it gave
@@ -996,7 +1087,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         names = (*contact, *page_materials, *others)
     else:
         names = (*contact, *others, *page_materials)
-    return finish(mass=mass, material_names=names, specs=chosen.specs)
+    return finish(mass=mass, material_names=names, specs=chosen.specs, units=chosen.units)
 
 
 # ---- printing & saving -------------------------------------------------------------------------
@@ -1063,7 +1154,8 @@ def format_trace(estimate, trace):
         for reason in t.verdict.reasons:
             out.append(f"      - {reason}")
         if t.mass is not None:
-            out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg")
+            out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg "
+                       f"(median {median_and_spread(t.mass)[0]:.4g})")
         if t.pack:
             out.append(f"    pack: {t.pack}")
         if t.insane:
@@ -1087,7 +1179,8 @@ def format_trace(estimate, trace):
     out.append(trace.chosen_why)
     out.append("\n== 4. Estimate ==")
     for name, p in estimate.params.items():
-        out.append(_param_line(name, p))
+        out.append(_param_line(name, p) + (
+            f"  (median {median_and_spread(p)[0]:.4g})" if name == "mass" else ""))
         if name in ("mass", "friction"):
             if p.reference:
                 out.append(f"            source: {p.reference}")
@@ -1097,6 +1190,8 @@ def format_trace(estimate, trace):
         out.append("  mass      (none)")
     if trace.fallback:
         out.append(f"  FALLBACK: {trace.fallback}")
+    if trace.fusion:
+        out.append(f"  photo estimate: {trace.fusion}")
     for note in trace.notes:
         out.append(f"  note: {note}")
     for flag in trace.flags:
@@ -1144,9 +1239,10 @@ def main(argv=None):
     ap.add_argument("--no-second-reading", action="store_true",
                     help="don't re-read the photo & search again when nothing is exact")
     ap.add_argument("--no-estimator", action="store_true",
-                    help="when search gives no mass, do not ask the learned estimator")
+                    help="search alone: do not ask the learned estimator, neither to combine "
+                         "with search's mass nor when search gives none")
     ap.add_argument("--no-vision", action="store_true",
-                    help="when the learned estimator answers, do not add the vision-model call (C1): "
+                    help="do not add the paid vision-model call (C1) to the learned estimator: "
                          "the estimator alone, no API call")
     ap.add_argument("--reverse-image", action="store_true",
                     help="also look the photo(s) up with Google Cloud Vision: SENDS THEM TO "

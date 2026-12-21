@@ -55,7 +55,7 @@ Each estimate in `params`:
 |---|---|
 | `mean` | Best guess. |
 | `std` | One standard deviation, same units as `mean`. Must be ≥ 0; `0` means known exactly. |
-| `units` | Required. The four shared parameters have fixed units: `mass` in `kg`, `friction` `dimensionless`, `com_x` & `com_y` in `m`. Other parameters may use any non-empty string. |
+| `units` | Required. Shared parameters have fixed units, listed in `KNOWN_UNITS` in `format.py`: `mass` in `kg`, `friction` `dimensionless`, `com_x`, `com_y` & `com_z` in `m`, the six inertia terms (`inertia_xx` to `inertia_yz`) in `kg*m^2`, & so on. Other parameters may use any non-empty string. |
 | `source` | Where the number came from; one of the values below. |
 | `reference` | Optional text saying **where to check it**: a URL, or a few URLs joined with `; `. |
 | `note` | Optional free text for humans saying **how the value was arrived at** or what to be careful about. Code should not parse it. New in version 2. |

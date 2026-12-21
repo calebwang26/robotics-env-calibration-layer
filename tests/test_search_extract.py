@@ -472,3 +472,81 @@ def test_no_warnings_on_a_normal_page():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         extract.extract_specs(KETTLE, complete=fake(GOOD_KETTLE_ANSWER))
+
+
+# ---- B33: which weight a label belongs to -----------------------------------------
+@pytest.mark.parametrize("quote, value, unit, field", [
+    # The package word belongs to the NEXT field, not to this weight.
+    ("Weight 0.2 lbs Package Width 3.88 in", 0.2, "lbs", "item"),
+    ("Weight 0.2 lbs\nPackage Weight 0.3 lbs", 0.2, "lbs", "item"),
+    ("Weight 0.2 lbs\nPackage Weight 0.3 lbs", 0.3, "lbs", "shipping"),
+    ("Package Width 3.88 in Weight 0.2 lbs", 0.2, "lbs", "item"),
+    ("Free shipping\nItem Weight 2 lb", 2, "lb", "item"),
+    ("Weight 1.9 lb (3 lb packaged)", 1.9, "lb", "item"),
+    ("Weight without packaging: 2 lb", 2, "lb", "item"),
+    # The package word is in the weight's own label.
+    ("Item Package Weight 1.2 lb", 1.2, "lb", "shipping"),
+    ("Product shipping weight: 3 lb", 3, "lb", "shipping"),
+    ("Item gross weight 3 lb", 3, "lb", "shipping"),
+    ("Item Weight (packaged): 3 lb", 3, "lb", "shipping"),
+    ("Weight: 0.2 lbs (package weight)", 0.2, "lbs", "shipping"),
+    ("Weight: 0.2 lbs (91 g) (package weight)", 0.2, "lbs", "shipping"),
+    ("0.2 lbs shipping weight", 0.2, "lbs", "shipping"),
+    ("Weight 1.9 lb (3 lb packaged)", 3, "lb", "shipping"),
+    ("Packaging\nWeight 2 lb", 2, "lb", "shipping"),
+    ("Package Weight 5 lb (2.27 kg)", 2.27, "kg", "shipping"),
+    ("Package Dimensions: 10 x 5 x 3 inches; 1.2 Pounds", 1.2, "Pounds", "shipping"),
+    ("Package size 10 x 5 x 3 in, weight 2 lb", 2, "lb", "shipping"),
+    ("Product Dimensions: 10 x 5 x 3 inches; 1.2 Pounds", 1.2, "Pounds", "item"),
+])
+def test_only_the_weights_own_label_decides_item_or_shipping(quote, value, unit, field):
+    page = Candidate(url="u", title="t", page_text=quote)
+    specs, _ = extract.specs_from_answer(
+        {"item_weights": [{"value": value, "unit": unit, "quote": quote, "variant": ""}]}, page)
+    assert (specs.item_weight is not None) == (field == "item")
+    assert (specs.shipping_weight is not None) == (field == "shipping")
+
+
+def test_a_later_fields_item_word_does_not_label_a_bare_weight():
+    quote = "Weight 0.2 lbs Product Width 3.88 in"
+    page = Candidate(url="u", title="t", page_text=quote)
+    specs, _ = extract.specs_from_answer(
+        {"item_weights": [{"value": 0.2, "unit": "lbs", "quote": quote, "variant": ""}]}, page)
+    assert specs.item_weight.note == extract.UNLABELLED_NOTE
+
+
+def test_regex_extractor_sees_a_package_word_after_weight():
+    for text in ("Weight (packaged): 3 lb", "Weight: 3 lb (package weight)"):
+        specs = extract.extract_specs_regex(Candidate(url="u", title="t", page_text=text))
+        assert specs.item_weight is None and specs.shipping_weight.value == pytest.approx(3 * LB)
+    specs = extract.extract_specs_regex(
+        Candidate(url="u", title="t", page_text="Weight 0.2 lbs Package Width 3.88 in"))
+    assert specs.item_weight.value == pytest.approx(0.2 * LB) and specs.shipping_weight is None
+
+
+# ---- B33: pack counts ---------------------------------------------------------------
+@pytest.mark.parametrize("text, count", [
+    ("24X Spring Clamps, Plastic Glue Clamps", 24),
+    ("4 x Dinner Plates, white", 4),
+    ("10pcs 2 Spring Clamps Woodworking Tool", 10),
+    ("21pcs Plastic Small Spring Clamps", 21),
+    ("Dice D6 16 mm 10pcs. White", 10),
+    ("Glass, Set/6", 6),
+    ("Sold per pkg of 16.", 16),
+    ("6 x 330 ml", 6),
+    ("330 ml x 6", 6),
+    ("Knife set, box set of 6", 6),
+    ("Lot of 8-6\" Clamp", 8),
+    # Not packs: sizes, volumes, magnification, parts of one product.
+    ("8 L x 20 cm pot", 1),
+    ("8 L x 20 W x 5 H", 1),
+    ("30 x 20 x 8 L", 1),
+    ("Storage box of 12 L", 1),
+    ("10X Magnifying Glass", 1),
+    ("8x Zoom Binoculars", 1),
+    ("2 x 4 Lumber Boards", 1),
+    ("Jigsaw puzzle 500pcs", 1),
+    ("Leatherman 14-in-1", 1),
+])
+def test_pack_counts(text, count):
+    assert extract.pack_count(text)[0] == count

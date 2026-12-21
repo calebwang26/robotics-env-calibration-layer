@@ -62,7 +62,7 @@ Written down on 2026-12-20 before anything was scored, & not to be tuned on the 
 - **R1 Fallback.** If `known` (1 − unknown) is below 0.5, return exactly the table's surface-unknown answer.
 - **R2 Mixture.** Otherwise mix table lookups with weights that add up to 1: each named candidate with its confidence (`friction_lookup(object, against=candidate)`); each class's leftover confidence shared equally between every table entry of that class; the unknown share as `friction_lookup(object, against=None)`.
 - **R3 Mean & std.** mean = Σ wᵢ·meanᵢ; variance = Σ wᵢ·(stdᵢ² + meanᵢ²) − mean². The std therefore covers each lookup's own std & the disagreement between the candidate surfaces.
-- **R4 Object not in the table.** Each candidate surface is looked up on its own instead (a known surface under an unknown object is still information about the pair); the unknown share is the table's wide default.
+- **R4 Object not in the table.** Each candidate surface is looked up on its own instead (a known surface under an unknown object is still information about the pair); the unknown share is the table's wide default. **The search pipeline does not use this rule unless asked** (`surface_alone=True`, since C17): it falls back to the wide default instead. On the 18 pairs it applies to, the evidence is mixed: a smaller mean error (0.173 against 0.196), nearly all of it from the 6 felt-pad points, but closer 8 times & farther 7, with a larger bias (+0.105 against +0.089).
 - **R5** No constant was fitted to a measurement. 0.5 is a round number chosen in advance.
 
 `surface_friction(...)` returns the same estimate together with every lookup that went into it.

@@ -240,7 +240,7 @@ def main():
                 mu, sigma = head.predict_log_mass(rows)
                 sims = fam.similarity(np.stack([embeddings[r["item_id"]] for r in rows]))
                 volume = log_volume(rows) if name == HEAD_WITH_SIZE else None
-                mu2, sigma2, w = fam.adjust(mu, sigma, sims, volume)
+                mu2, sigma2, w = fam.widen(mu, sigma, sims, volume)
                 true = log_mass(rows)
                 print(f"| {method}, {label} | {len(rows)} | {100 * np.mean(w < 1):.1f}% "
                       f"({100 * np.mean(w == 0):.1f}% declined) | {np.mean(np.abs(mu - true)):.3f} | "

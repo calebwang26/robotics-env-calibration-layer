@@ -3,7 +3,9 @@
 The match checker (B4) says how a product page relates to our object; the spec
 extractor (B5) says what the page lists. This file combines the two into the
 project's shared record, an `ObjectEstimate` (see estimates/README.md): mass as
-"best guess +- one standard deviation", with where it came from.
+"best guess +- one standard deviation", with where it came from. The weight a
+page lists is taken as the MEDIAN of a lognormal (as likely too low as too
+high), so the stored mean is a little above it: see fuse.py.
 
     verdict   what the page gave        result
     -------   ----------------------    -----------------------------------------
@@ -42,7 +44,9 @@ import re
 from estimates.format import ObjectEstimate, ParamEstimate
 from physest.containers import allowance as shell_allowance
 from physest.containers.package_types import package_type
+from physest.search import units
 from physest.search.extract import UNLABELLED_NOTE
+from physest.search.fuse import mean_and_std
 from physest.search.match import DIM_CLOSE_TOL
 from physest.search.types import MatchVerdict, ProductSpecs
 
@@ -50,8 +54,8 @@ from physest.search.types import MatchVerdict, ProductSpecs
 # weight scales with the weight (rounding to 2 digits, a missing lid), so a
 # fixed number of grams would be too loose for a mug & too tight for a chair.
 
-# Exact match, page states an item weight. What is still uncertain: listings
-# round (to 0.1 lb or 1 oz); the stated weight may or may not include a lid,
+# Exact match, page states an item weight. What is still uncertain, besides the
+# rounding of the printed number (`rounding_error`): the stated weight may or may not include a lid,
 # batteries or accessories; seller-entered weights are noisy (TRACKER.md notes
 # 1.0 lb is the most common value in ABO); & units vary slightly in
 # manufacture. 5% is a guess at the sum for a correctly matched product.
@@ -106,7 +110,7 @@ SCALE_STD_SHARE = 0.5
 # hard bound, so we centre the estimate below it: packaging is assumed to be
 # 15% of the parcel (light for dense goods, far more for fragile ones in foam),
 # & the std is also 15% of the parcel weight. That puts the listed shipping
-# weight exactly one std above the mean: about 84% of the probability sits
+# weight exactly one std above the middle: about 84% of the probability sits
 # below the bound, & masses down to 55% of the parcel weight are within 2 std.
 SHIPPING_ITEM_FRACTION = 0.85
 SHIPPING_REL_STD_OF_PARCEL = 0.15
@@ -192,6 +196,50 @@ PACK_REL_STD = 0.15
 MIN_MASS_STD_KG = 0.005
 
 
+# ---- The rounding of a printed weight ----------------------------------------------
+# "0.1 lb" is printed for anything from 0.05 to 0.15 lb (23 to 68 g). Half a
+# step of the last printed digit is therefore one more independent error. It is
+# negligible for "1.90 lb" & dominates for "0.1 lb" or "1 lb".
+_LAST_WEIGHT_RE = re.compile(
+    r"(\d+/\d+|\d[\d,]*(?:\.\d+)?|\.\d+)\s*-?\s*([a-z]+)\.?\s*$")
+_BARE_NUMBER_RE = re.compile(r"(?<![\w.,/])\d+(?:[.,]\d+)?(?![\w/])")
+
+
+def _last_digit(number):
+    """The size of one step of a printed number's last digit: 0.1 for "1.9",
+    1 for "150", 0.25 for "3/4"."""
+    if "/" in number:
+        return 1 / float(number.split("/")[1])
+    # "1.9", or a decimal comma as units.py reads it: "2,5", "0,250", "1250,375".
+    decimals = re.search(r"\.(\d+)$|^(?:0|\d{4,}),(\d+)$|^\d+,(\d{1,2})$", number)
+    return 10.0 ** -len(next(filter(None, decimals.groups()))) if decimals else 1.0
+
+
+def rounding_error(weight):
+    """Half the last printed digit of a page's weight, in kg.
+
+    weight  a SpecValue: its value in kg & the quote it was read from
+
+    When the quote prints one weight twice ("0.1 lb (45 g)") the finer print
+    counts. 0.0 when the number can't be found again in the quote.
+    """
+    text = units.normalize(weight.quote)
+    halves = []
+    for start, end, kg, _ in units.scan(text, "weight"):
+        last = _LAST_WEIGHT_RE.search(text[start:end])
+        if last:
+            half = units.convert(_last_digit(last.group(1)), last.group(2), "weight") / 2
+            if abs(kg - weight.value) <= half * 1.001:
+                halves.append(half)
+    if not halves:  # "Weight (g): 136": the unit is not next to the number
+        for number in _BARE_NUMBER_RE.findall(text):
+            value = float(number.replace(",", "."))
+            halves += [_last_digit(number) * factor / 2
+                       for factor in units.WEIGHT_TO_KG.values()
+                       if math.isclose(value * factor, weight.value, rel_tol=1e-6)]
+    return min(halves, default=0.0)
+
+
 def _volume(dims):
     return dims[0] * dims[1] * dims[2]
 
@@ -232,7 +280,8 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
                  allowance's "unknown" line is used.
     package_from where that kind was read from, for the note.
 
-    Returns a ParamEstimate (mean & std in kg, source, reference, note). The
+    Returns a ParamEstimate (mean & std in kg, source, reference, note), whose
+    MEDIAN is the weight worked out from the page (fuse.mean_and_std). The
     reference is the page URL alone; `note` holds a plain-language remark
     whenever the number is anything other than a straight item weight, so a
     reader of the saved file can see what was done to it.
@@ -246,7 +295,7 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
         return None
     net_only = specs.item_weight is None and specs.net_weight is not None
 
-    mean, notes = weight.value, []
+    median, notes = weight.value, []
     # Relative-std contributions, combined at the end as independent errors
     # (root of the sum of squares), the usual rule for unrelated uncertainties.
     rel_stds = []
@@ -256,8 +305,8 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
         # of package, with that line's own scatter (see the comment above).
         shell, shell_std, how = shell_allowance.shell_mass(
             package_type or shell_allowance.UNKNOWN, weight.value)
-        mean = weight.value + shell
-        rel_stds.append(shell_std / mean)
+        median = weight.value + shell
+        rel_stds.append(shell_std / median)
         known = (f"kind of package read from {package_from}" if package_type and package_from
                  else "kind of package given" if package_type
                  else "kind of package not recognised, so the all-packages line is used")
@@ -267,7 +316,7 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
         exact_std = EXACT_REL_STD
     elif specs.item_weight is None:
         # Shipping weight only: an upper bound (see the constants above).
-        mean = weight.value * SHIPPING_ITEM_FRACTION
+        median = weight.value * SHIPPING_ITEM_FRACTION
         rel_stds.append(SHIPPING_REL_STD_OF_PARCEL / SHIPPING_ITEM_FRACTION)
         notes.append(f"page lists only a shipping weight of {weight.value:.3g} kg, which is an "
                      f"upper bound; item assumed to be {SHIPPING_ITEM_FRACTION:.0%} of it")
@@ -277,6 +326,16 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
         notes.append("page says only 'weight', taken as the item weight")
     else:
         exact_std = EXACT_REL_STD
+
+    # The rounding of the printed number. For a midpoint of several weights,
+    # the coarsest of them.
+    printed = (specs.item_weight_options if specs.item_weight and specs.item_weight_spread
+               else (weight,))
+    rounding = max((rounding_error(w) for w in printed), default=0.0)
+    rel_stds.append(rounding / (median if net_only else weight.value))
+    if rel_stds[-1] > EXACT_REL_STD:
+        notes.append(f"the page's weight is rounded: +- {rounding * 1000:.3g} g from the last "
+                     "printed digit is in the std")
 
     if verdict.level == "exact":
         source = "exact_match"
@@ -301,7 +360,7 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
                 rel_stds.append(NEAR_NO_DIMS_REL_STD)
                 notes.append(f"similar product; weight used unscaled because {problem}")
             else:
-                mean *= ratio
+                median *= ratio
                 rel_stds.append(math.hypot(NEAR_REL_STD, SCALE_STD_SHARE * abs(ratio - 1)))
                 notes.append(f"similar product; its weight scaled by the volume ratio "
                              f"{ratio:.2f} (ours / theirs)")
@@ -314,25 +373,26 @@ def mass_from_match(verdict: MatchVerdict, specs: ProductSpecs, dimensions_m=Non
                          "of the same kind, not a known sibling: wide std")
 
     if pack_count > 1 and not net_only:
-        mean /= pack_count
+        median /= pack_count
         rel_stds.append(PACK_REL_STD)
         notes.append(f"the listing is for {pack_count} units, so its weight was divided by "
                      f"{pack_count}")
 
-    std = mean * math.sqrt(sum(r * r for r in rel_stds))
+    std = median * math.sqrt(sum(r * r for r in rel_stds))
 
     # The page listed several item weights (sizes, or with & without a battery)
     # & the extractor could not tell which is ours: it used their midpoint &
     # recorded half their range. Add that as one more independent error, so
-    # every listed weight ends up within one std of the mean. It is scaled
-    # like the mean was (a near match's volume ratio applies to it too).
+    # every listed weight ends up within one std of the middle. It is scaled
+    # like the middle was (a near match's volume ratio applies to it too).
     spread = specs.item_weight_spread
     if specs.item_weight is not None and spread:
-        scaled_spread = spread * (mean / weight.value)  # scaled & divided like the mean
+        scaled_spread = spread * (median / weight.value)  # scaled & divided like the median
         std = math.hypot(std, scaled_spread)
         notes.append(f"page lists several item weights; midpoint used & std widened by "
                      f"{scaled_spread:.3g} kg to cover them")
     std = max(std, MIN_MASS_STD_KG)
+    mean, std = mean_and_std(median, std)
     return ParamEstimate(mean=mean, std=std, units="kg", source=source, reference=specs.url,
                          note="; ".join(notes) if notes else None)
 

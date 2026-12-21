@@ -11,37 +11,41 @@ guess is more useful to the simulator than nothing.
 
 B32: unless told `vision=False`, or when no API key is available, the estimator's
 answer is combined with one vision-model call (C1 of B30: the mean of the two log
-masses, the estimator's own range; B29's direct prompt through the cached &
-ledgered client). C1 scored best on ABO-500 & the pooled sets (RESULTS.md, B30 &
-B31). The note says "C1:". With `vision=False` the rest of this text holds as is.
+masses, through the cached & ledgered client). C1 scored best on ABO-500 & the
+pooled sets (RESULTS.md, B30 & B31). The note says "C1:". With `vision=False` the
+rest of this text holds as is.
+
+B35 changed two things about C1 here (the benchmarks' own b30.combine is frozen):
+its range now grows when the two guesses disagree (b30.combine_live), & an object
+with no size, or an impossible one, gets a combined guess too, from B32's
+photo-only prompt.
 
 What it connects to: `pipeline.run_pipeline` calls it at the very end, only
 when search produced no mass. Without C1 the estimator's answer is passed through
 UNTOUCHED: its mean, its std, its source & its note are the estimator's own.
-In particular, when the estimator declines (the photo is unlike anything it
-was trained on, so it answers with a wide prior) it marks the mass with
-source "default" instead of "learned_estimator", & this module leaves that
-as it is. The pipeline only adds, in its trace, why search failed.
+In particular, when the photo is unlike anything the estimator was trained on,
+it answers with a very wide, low-trust guess & marks the mass with source
+"default" instead of "learned_estimator", & this module leaves that as it is
+(also through C1). The pipeline only adds, in its trace, why search failed.
 
 It never raises. The trained heads live in a git-ignored folder that a fresh
 checkout does not have; without them, or if the estimator fails for any
-other reason, the answer is "no mass" plus a note that says what to run.
+other reason, the answer is "no mass" plus a note that says what to run; for
+missing heads that is also raised as a Python warning, since it is a setup
+problem that would otherwise silently cost every unbranded object its mass.
 
 Known limit (RESULTS.md, B15 & B17): the estimator was trained on Amazon
 catalogue products & is badly wrong on small everyday objects outside that
-catalogue. Its std & its decline rule are the guard against that, which is
-the reason they are not touched here.
+catalogue. Its wide std on unfamiliar photos is the guard against that.
 """
 
 import dataclasses
 import math
 import os
+import warnings
 
 # A mass note that starts with this was made by combining the estimator with one vision-model call (C1).
 C1_MARK = "C1:"
-
-# The command that creates the trained heads (see physest/estimator/predict.py).
-CREATE_HINT = "uv run python -m physest.estimator.run_v2 --save checkpoints/physest_estimator"
 
 
 def vision_wanted(vision, client):
@@ -54,33 +58,43 @@ def vision_wanted(vision, client):
 def combine_with_vision(mass, query, cache, client=None, ask_fn=None):
     """C1 (B30): the estimator's mass combined with one vision-model guess.
 
-    The vision model sees the first photo & the measured size & is asked for a weight with B29's direct prompt
-    (unchanged; the call goes through the cached & ledgered client). The two log masses are averaged; the range is
-    the estimator's own (its relative std is kept). Returns (mass, problem): `mass` is the estimator's own
-    answer, untouched, when the vision call is impossible or fails, & `problem` says why ("" on success).
+    With a usable size the vision model sees the first photo & the size & gets B29's direct prompt; with no size, or
+    one the estimator refused as impossible, it sees the photo alone & gets B32's photo-only prompt. Both prompts are
+    unchanged, so answers cached by the benchmarks are reused. The two log masses are averaged; the range is
+    b30.combine_live's. `ask_fn` (tests) is called as ask_fn("direct" or "photo", item, cache, client).
+    Returns (mass, problem): `mass` is the estimator's own answer, untouched, when the vision call is impossible or
+    fails, & `problem` says why ("" on success).
     """
     from physest.estimator import b30
-    from physest.estimator.b29 import ask
-    if not query.dimensions_m or not query.image_paths:
-        return mass, "no vision call: the query has no size or no photo"
+    from physest.estimator.estimate import lognormal_mean_std, size_problem
+    if not query.image_paths:
+        return mass, "no vision call: the query has no photo"
+    item = {"photo": query.image_paths[0]}
+    kind, prompt = "photo", "B32 photo-only prompt"
+    if query.dimensions_m and not size_problem(query.dimensions_m):
+        item["dims"] = list(query.dimensions_m)
+        kind, prompt = "direct", "B29 direct prompt"
     s2 = math.log1p((mass.std / mass.mean) ** 2) if mass.mean > 0 else 0.0
     mu, sigma = math.log(mass.mean) - s2 / 2, math.sqrt(s2)
     est = (math.exp(mu), math.exp(mu - sigma), math.exp(mu + sigma))
     try:
-        d = (ask_fn or ask)("direct", {"photo": query.image_paths[0], "dims": list(query.dimensions_m)},
-                            cache, client)
+        if ask_fn is not None:
+            d = ask_fn(kind, item, cache, client)
+        elif kind == "direct":
+            from physest.estimator.b29 import ask
+            d = ask("direct", item, cache, client)
+        else:
+            from physest.estimator.b32 import ask_photo
+            d = ask_photo(item, cache, client)
         direct = (float(d["mass_kg"]), float(d["low_kg"]), float(d["high_kg"]))
     except Exception as error:  # noqa: BLE001 (a fallback must never crash the pipeline)
         return mass, f"vision call failed ({type(error).__name__}: {error})"
-    c1, _, note = b30.combine(est, direct)
+    c1, note = b30.combine_live(est, direct)
     if c1 is None or note in ("direct_missing", "both_missing"):
         return mass, "vision answer unusable"
-    mu_c = math.log(c1[0])
-    sigma_c = (math.log(c1[2]) - math.log(c1[1])) / 2
-    mean = math.exp(mu_c + sigma_c ** 2 / 2)
-    std = mean * math.sqrt(math.expm1(sigma_c ** 2))
+    mean, std = lognormal_mean_std(*b30.parts(c1))
     note = (f"{C1_MARK} mean of the log masses of the learned estimator (median {est[0]:.3g} kg) & one "
-            f"vision-model guess ({direct[0]:.3g} kg, B29 direct prompt), with the estimator's range. "
+            f"vision-model guess ({direct[0]:.3g} kg, {prompt}); the range widens with their disagreement. "
             f"The estimator's note: {mass.note}")
     return dataclasses.replace(mass, mean=mean, std=std, note=note), ""
 
@@ -93,7 +107,7 @@ def learned_mass(query, material=None, checkpoint_dir=None, predict_fn=None, vis
                     when a client or an API key is available; False: the estimator alone (replays of cached
                     runs & anything that must not call the API pass False)
     cache, client   the cached & ledgered client for that call (a Cache; None for the default one)
-    ask_fn          a stand-in for physest.estimator.b29.ask (tests)
+    ask_fn          a stand-in for the vision call (tests; see combine_with_vision)
 
     query           the ObjectQuery: its first photo & its dimensions are used
     material        the object's material if known (the estimator uses it only
@@ -121,8 +135,10 @@ def learned_mass(query, material=None, checkpoint_dir=None, predict_fn=None, vis
             extras["checkpoint_dir"] = checkpoint_dir
         estimate = predict_fn(photo, query.dimensions_m, **extras)
     except FileNotFoundError as error:
-        return None, (f"learned estimator not available: {error}. Its trained heads are "
-                      f"missing; create them with `{CREATE_HINT}`")
+        problem = (f"NO WEIGHT GUESS: learned estimator not available, its trained model is not on this "
+                   f"computer: {error}")
+        warnings.warn(problem, RuntimeWarning, stacklevel=2)
+        return None, problem
     except Exception as error:  # noqa: BLE001 (a fallback must never crash the pipeline)
         return None, f"learned estimator failed ({type(error).__name__}: {error})"
     mass = getattr(estimate, "params", {}).get("mass")
