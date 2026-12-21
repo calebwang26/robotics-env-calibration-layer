@@ -2909,6 +2909,57 @@ Examples of what the vision model called things (method 2's input, with the near
 
 Reproduce: `uv run --env-file .env python -m physest.estimator.b29` (needs the ABO + image2mass bundle & the test-set photos under `data/`), then `... b29 --score`.
 
+### B30: does combining two weight guesses beat each alone? (2026-12-20)
+
+Rules: `docs/b30_rules.md` (committed before any paid call). Code: `physest/estimator/b30.py`. Same two guesses as B29, rerun
+as merged (estimator; Haiku reasoning from photo & size), then combined in log space. C1 = mean of the two log masses with
+the estimator's log-std (primary). C2 = precision-weighted (secondary). 394 objects (B29's 393 plus one that only failed
+B29's classify step); all four methods scored on the same objects. Spend $0.14.
+
+| set | method | n | median e | mean e | within 1.5x | within 2x | truth in range |
+|---|---|---|---|---|---|---|---|
+| hilo | estimator | 237 | 0.46 | 0.64 | 43% | 66% | 73% |
+| hilo | direct | 237 | 0.50 | 0.71 | 43% | 65% | 45% |
+| hilo | C1 | 237 | 0.43 | 0.60 | 48% | 65% | 74% |
+| hilo | C2 | 237 | 0.43 | 0.63 | 47% | 67% | 42% |
+| phys101 | estimator | 101 | 0.58 | 0.99 | 41% | 56% | 64% |
+| phys101 | direct | 101 | 0.62 | 0.70 | 39% | 58% | 40% |
+| phys101 | C1 | 101 | 0.58 | 0.79 | 36% | 57% | 75% |
+| phys101 | C2 | 101 | 0.58 | 0.75 | 33% | 63% | 31% |
+| household | estimator | 56 | 0.34 | 0.42 | 57% | 86% | 84% |
+| household | direct | 56 | 0.26 | 0.32 | 71% | 93% | 57% |
+| household | C1 | 56 | 0.26 | 0.30 | 70% | 93% | 95% |
+| household | C2 | 56 | 0.25 | 0.30 | 79% | 91% | 48% |
+| **pooled** | estimator | 394 | 0.46 | 0.70 | 45% | 66% | 72% |
+| **pooled** | direct | 394 | 0.46 | 0.65 | 46% | 67% | 45% |
+| **pooled** | **C1** | 394 | **0.43** | 0.61 | 48% | 67% | **77%** |
+| **pooled** | C2 | 394 | 0.42 | 0.62 | 48% | 69% | 40% |
+
+Paired, mean e(C1) - e(other) with a 95% bootstrap interval over objects (seed 0, 4000; negative = C1 better):
+
+| comparison | pooled | HILO | Physics 101 | household |
+|---|---|---|---|---|
+| C1 vs estimator | -0.094 [-0.144, -0.044] | -0.045 [-0.107, +0.017] | -0.194 [-0.312, -0.079] | -0.120 [-0.201, -0.056] |
+| C1 vs direct | -0.045 [-0.095, +0.007] | -0.111 [-0.174, -0.050] | +0.095 [-0.024, +0.223] | -0.015 [-0.079, +0.046] |
+
+#### What it says
+
+- **C1 beats the estimator alone, clearly:** 0.094 lower mean error pooled, interval excludes 0 (better on all three sets, interval excludes 0 on two).
+- **C1 vs direct is a lean, not a win:** 0.045 lower pooled, interval just touches 0 [-0.095, +0.007]. Better on HILO, worse (not significantly) on Physics 101, a wash on household. The median error moves 0.46 -> 0.43, a small step.
+- **C1's range is the best of the four:** truth inside 77% (nominal about 68%), as the estimator's own log-std is kept & the centre is better.
+- **C2 (precision weighting) is not better than C1** on accuracy (median 0.42 vs 0.43, mean 0.62 vs 0.61) & its range is too tight (truth inside only 40%), because direct's stated ranges are narrow & overconfident (45% coverage) so C2 trusts them too much. C1 is the one to use.
+- **Verdict:** averaging helps, mostly by pulling the estimator toward the direct answer; against direct alone the gain is small & not clear-cut. Worth keeping C1 only if confirmed on fresh objects.
+
+#### Limits
+
+- These are the SAME objects B29 reported on; the combination was chosen after seeing B29's tie. A gain here needs confirming on fresh objects before it is believed.
+- Haiku answers vary a little between runs: the direct answers here are a fresh run (not B29's, whose cache was deleted), so numbers differ slightly from B29's (e.g. 0.46 vs 0.48 median for direct).
+- Physics 101 uses a cube from the measured volume as its size (not the true box); HILO objects are matte white. Objects in the three sets differ a lot in count (237, 101, 56), so pooled numbers lean on HILO.
+- Crash fixes: the first run lost 5 estimator answers (then 2) to threads racing on a lazy `transformers` import; the imports now happen once before the thread pool & the run was repeated (vision answers came from the cache, no extra spend). No prompt or rule was changed.
+- Only 394 objects & one weight-guessing model; the bootstrap treats objects as independent.
+
+Reproduce: `uv run python -m physest.estimator.b30 --score` (after the paid run, `uv run --env-file <.env> python -m physest.estimator.b30`).
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
