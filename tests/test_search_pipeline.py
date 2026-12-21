@@ -840,7 +840,7 @@ def test_cli_offline_prints_the_trace_and_writes_the_estimate(tmp_path, photo, c
                           cache=Cache(cache_dir), client=client)
     out, trace_out = tmp_path / "out" / "kettle.json", tmp_path / "out" / "trace.json"
     pipeline.main(["--image", photo, "--dims", *dims, "--block", "amazon.com",
-                   "--cache-dir", str(cache_dir), "--offline",
+                   "--cache-dir", str(cache_dir), "--offline", "--no-estimator",
                    "--out", str(out), "--trace-out", str(trace_out)])
     printed = capsys.readouterr().out
     assert "verdict: exact" in printed and f"estimate written to {out}" in printed
@@ -1384,14 +1384,12 @@ def test_a_crashing_estimator_never_crashes_the_pipeline(tmp_path, photo):
     assert "learned estimator failed (RuntimeError: encoder exploded)" in trace.fallback
 
 
-def test_estimator_is_not_asked_when_search_has_a_mass_or_when_turned_off(tmp_path, photo):
-    calls = []
-    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
-                        fetched=[(MAKER_URL, MAKER_PAGE)], answers={MAKER_URL: MAKER_ANSWER},
-                        estimator=fake_predict(calls=calls))
-    assert est.params["mass"].source == "exact_match" and not calls and trace.fallback == ""
-    est, trace, _ = no_weight_run(tmp_path / "off", photo, estimator=False)
+def test_estimator_is_not_asked_when_turned_off(tmp_path, photo):
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=False)
     assert "mass" not in est.params and trace.fallback == ""
+    # The search-only scoring (eval/answer_keys/ycb_mass.py) relies on this.
+    est, trace, _ = run(tmp_path / "near", photo, **near_pages(1.9), estimator=False, vision=True)
+    assert est.params["mass"] == trace.candidates[0].mass and trace.fusion == ""
 
 
 def test_a_blocked_mass_falls_back_and_says_why(tmp_path, photo):
@@ -1535,3 +1533,59 @@ def test_pages_that_all_miss_trigger_the_spec_sheet_search_too(tmp_path, photo):
                         fetched=[(url, "Garden hose reel.")], answers={url: EMPTY_ANSWER},
                         second_reading=False)
     assert trace.extra_query == ""
+
+
+# ---------- B34: a search mass is combined with the photo estimate ----------
+def test_a_near_mass_is_fused_with_the_photo_estimate(tmp_path, photo):
+    from physest.search.fuse import fuse
+    calls = []
+    est, trace, _ = run(tmp_path, photo, **near_pages(1.9), vision=False,
+                        estimator=fake_predict(std=0.5, calls=calls))
+    alone, mass = trace.candidates[0].mass, est.params["mass"]
+    assert len(calls) == 1 and calls[0][0] == photo
+    guess = _Param(mean=1.5, std=0.5, units="kg", source="learned_estimator",
+                   note="the estimator's own note")
+    assert mass == fuse(alone, guess)[0] and mid(alone) < mid(mass) < mid(guess)
+    assert mass.source == "near_match" and "the estimator's own note" in mass.note
+    assert "fused" in trace.fusion and trace.fallback == ""
+    assert trace.fusion in pipeline.format_trace(est, trace)
+    assert est_format.from_dict(est_format.to_dict(est)) == est
+
+
+def test_an_exact_mass_is_not_moved_by_the_photo_estimate(tmp_path, photo):
+    kwargs = dict(results=[(MAKER_URL, "Acme Kettle KT-200")], vision=False,
+                  fetched=[(MAKER_URL, MAKER_PAGE)], answers={MAKER_URL: MAKER_ANSWER})
+    est, trace, _ = run(tmp_path, photo, estimator=fake_predict(), **kwargs)
+    assert est.params["mass"] == trace.candidates[0].mass and "agrees" in trace.fusion
+    est, trace, _ = run(tmp_path / "b", photo, estimator=fake_predict(std=0.1), **{
+        **kwargs, "fetched": [(MAKER_URL, MAKER_PAGE.replace("1.9 lb", "0.5 lb"))],
+        "answers": {MAKER_URL: {**MAKER_ANSWER, "item_weights": [
+            {"value": 0.5, "unit": "lb", "variant": "", "quote": "Item Weight\n0.5 lb"}]}}})
+    mass = est.params["mass"]
+    assert mid(mass) == pytest.approx(0.5 * LB) and mass.source == "exact_match"
+    assert spread(mass) > spread(trace.candidates[0].mass) and "contradicts" in mass.note
+    assert any("contradicts" in f for f in trace.flags)
+
+
+def test_a_missing_or_declining_photo_estimate_leaves_the_search_mass(tmp_path, photo):
+    def broken(image_path, dimensions_m, **extras):
+        raise RuntimeError("encoder exploded")
+    est, trace, _ = run(tmp_path, photo, **near_pages(1.9), vision=False, estimator=broken)
+    assert est.params["mass"] == trace.candidates[0].mass and "encoder exploded" in trace.fusion
+    est, trace, _ = run(tmp_path / "b", photo, **near_pages(1.9), vision=False,
+                        estimator=fake_predict(source="default"))
+    assert est.params["mass"] == trace.candidates[0].mass and "default" in trace.fusion
+
+
+def test_the_vision_call_for_fusion_follows_the_vision_switch(tmp_path, photo, monkeypatch):
+    from physest.estimator import b29
+    asked = []
+
+    def ask(kind, item, cache, client=None):
+        asked.append(kind)
+        return {"mass_kg": 6.0, "low_kg": 3.0, "high_kg": 12.0}
+    monkeypatch.setattr(b29, "ask", ask)
+    run(tmp_path, photo, **near_pages(1.9), estimator=fake_predict(), vision=False)
+    assert asked == []
+    est, _, _ = run(tmp_path / "b", photo, **near_pages(1.9), estimator=fake_predict(), vision=True)
+    assert asked == ["direct"] and "C1:" in est.params["mass"].note

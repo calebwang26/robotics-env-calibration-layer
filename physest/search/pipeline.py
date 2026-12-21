@@ -18,6 +18,8 @@ This file joins the steps that were built separately (tracker item B13):
                        corrected the name or no page gave a weight (verify.py)
       -> pick the best candidate, the maker's own page first
       -> to_estimate   mass +- std                        (to_estimate.py, B6)
+      -> fuse          combine it with the photo estimate (fuse.py,     B34)
+                       (no mass found: the photo estimate alone, fallback.py)
       -> fill in what search can't give: friction from the material table,
          the project's wide default for center of mass
     = ObjectEstimate (the shared format in estimates/) + a trace
@@ -65,7 +67,8 @@ from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_
 from physest.search.fetch import FetchError, fetch_page, is_challenge_page
 from physest.search.extract import object_counts, pack_count
 from physest.search.fallback import C1_MARK, learned_mass
-from physest.search.fuse import add_note, from_log, log_parts, median_and_spread, with_median
+from physest.search.fuse import (add_note, from_log, fuse, log_parts, median_and_spread,
+                                 with_median)
 from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
                                   stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
@@ -238,6 +241,7 @@ class PipelineTrace:
     extra_query: str = ""              # the one extra search that was run, if any
     blocked_mass: ParamEstimate | None = None  # a mass the sanity check refused, if any
     fallback: str = ""         # set when search gave no mass: why, & what the estimator did
+    fusion: str = ""           # how search's mass & the photo estimate were combined
     candidates: list = field(default_factory=list)  # CandidateTrace, in reading order
     chosen: int | None = None          # index into `candidates`
     chosen_why: str = ""
@@ -634,13 +638,16 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      the friction lookup; None means unknown
     max_candidates   how many candidate pages are read (pages that cannot be
                      fetched at all are skipped & do not count)
-    estimator        what to do when search gives no mass. None (the default):
-                     ask the learned estimator (fallback.learned_mass). False:
-                     ask nothing, so a missing mass means "search found none"
+    estimator        the photo estimate, used alone when search gives no mass &
+                     combined with search's mass otherwise (fuse.fuse). None (the
+                     default): ask the learned estimator (fallback.learned_mass). False:
+                     ask nothing, so the mass is search's alone & a missing
+                     one means "search found none"
                      (the evaluation scripts that score search alone want
                      this). A function: a stand-in for
                      physest.estimator.predict.predict, for tests.
-    vision           B32: when the learned estimator answers, combine it with one
+    vision           B32: when the learned estimator answers (so for every object,
+                     unless estimator=False), combine it with one paid
                      vision-model call (C1: mean of log masses, the estimator's
                      range; fallback.combine_with_vision). None or True: do so when
                      `client` is given or an API key is set; False: the estimator
@@ -662,7 +669,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
 
     Returns (estimate, trace). The estimate always validates against the
     shared format. "mass" comes from search when a matching page lists a
-    weight (source `exact_match` or `near_match`). When search gives none, it
+    weight (source `exact_match` or `near_match`); a near match is averaged
+    with the photo estimate, & `trace.fusion` says how. When search gives none, it
     is the learned estimator's own answer, passed through untouched: source
     `learned_estimator`, or `default` when the estimator itself declined
     because the photo is unlike its training photos. `trace.fallback` then
@@ -712,18 +720,26 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                     mass, middle, max(spread, SANITY_FAIL_REL_STD * middle), source="near_match",
                     note=add_note(mass, "the data sanity check failed (see the flags), so this "
                                         "is a rough guide only & its std was widened"))
-        if mass is None and estimator is not False:
-            # Search has no mass: ask the learned estimator, & record why
-            # search failed next to whatever it answers.
-            blocked = trace.blocked_mass is not None
-            why = ("the weight found failed the data sanity check" if blocked else
-                   trace.chosen_why or "; ".join(trace.errors) or "no page was chosen")
+        if estimator is not False:
+            # The photo estimate: one paid vision call when `vision` is on.
             names = [n for n in material_names if n]
-            mass, problem = learned_mass(
+            guess, problem = learned_mass(
                 query, material=names[0] if names else None,
                 checkpoint_dir=estimator_checkpoints,
                 predict_fn=estimator if callable(estimator) else None,
                 vision=vision, cache=cache, client=client)
+        if mass is not None and estimator is not False:
+            before = mass
+            mass, trace.fusion = fuse(before, guess, problem)
+            if mass is not before and before.source != "near_match":
+                trace.flags.append(trace.fusion)
+        elif estimator is not False:
+            # Search has no mass: the photo estimate stands alone, & the trace
+            # records why search failed next to whatever it answers.
+            blocked = trace.blocked_mass is not None
+            why = ("the weight found failed the data sanity check" if blocked else
+                   trace.chosen_why or "; ".join(trace.errors) or "no page was chosen")
+            mass = guess
             if mass is not None and (mass.note or "").startswith(C1_MARK):
                 trace.fallback = (f"search gave no mass ({why}); the mass is C1: the learned estimator's "
                                   f"answer combined with one vision-model call, source '{mass.source}'")
@@ -1160,6 +1176,8 @@ def format_trace(estimate, trace):
         out.append("  mass      (none)")
     if trace.fallback:
         out.append(f"  FALLBACK: {trace.fallback}")
+    if trace.fusion:
+        out.append(f"  photo estimate: {trace.fusion}")
     for note in trace.notes:
         out.append(f"  note: {note}")
     for flag in trace.flags:
@@ -1207,9 +1225,10 @@ def main(argv=None):
     ap.add_argument("--no-second-reading", action="store_true",
                     help="don't re-read the photo & search again when nothing is exact")
     ap.add_argument("--no-estimator", action="store_true",
-                    help="when search gives no mass, do not ask the learned estimator")
+                    help="search alone: do not ask the learned estimator, neither to combine "
+                         "with search's mass nor when search gives none")
     ap.add_argument("--no-vision", action="store_true",
-                    help="when the learned estimator answers, do not add the vision-model call (C1): "
+                    help="do not add the paid vision-model call (C1) to the learned estimator: "
                          "the estimator alone, no API call")
     ap.add_argument("--reverse-image", action="store_true",
                     help="also look the photo(s) up with Google Cloud Vision: SENDS THEM TO "
