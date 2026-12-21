@@ -2960,6 +2960,83 @@ Paired, mean e(C1) - e(other) with a 95% bootstrap interval over objects (seed 0
 
 Reproduce: `uv run python -m physest.estimator.b30 --score` (after the paid run, `uv run --env-file <.env> python -m physest.estimator.b30`).
 
+### B31: our weight guessing on ABO-500, next to published numbers (2026-12-20)
+
+Rules fixed before any paid call: `docs/b31_rules.md`. Code: `physest/estimator/b31.py` (B29/B30 code unchanged). Spend $0.21 (677 requests, `claude-haiku-5-5`); one run, no crash fixes, no failed answers (500 of 500 objects, all three methods).
+
+Setup: ABO-500's 100 test objects (headline) & all 500. One input photo per object: the listing's main catalogue photo. Size: the listing's own length/width/height. Metrics as NeRF2Physics defines them (natural log, mean over objects). The published rows are copied from their papers' tables, so they use THEIR inputs, & differ among themselves in object set (see the rules file).
+
+| Method | objects | ALDE | ADE (kg) | APE | MnRE | source |
+|---|---|---|---|---|---|---|
+| NeRF2Physics | test, 100 | 0.771 | 8.730 | 1.061 | 0.552 | published, their inputs: 30 posed views + NeRF (their Table 1) |
+| NeRF2Physics (re-run) | 500 per PUGS | 0.736 | 12.725 | 1.040 | 0.564 | published, their inputs (PUGS Table I) |
+| PUGS | 500 per PUGS | 0.661 | 9.461 | 0.767 | 0.576 | published, their inputs: calibrated multi-view + 3D Gaussians |
+| VoMP | not stated | 0.631 | 8.433 | 0.887 | 0.576 | published, their inputs (via Gen2Physics Table 1) |
+| Gen2Physics | not stated | 0.651 | 8.447 | 1.170 | 0.600 | published, their inputs: generated meshes (its own Table 1) |
+| **Ours: estimator** | test, 100 | 0.374 | 5.212 | 0.461 | 0.714 | 1 photo + listed size |
+| **Ours: vision model direct** | test, 100 | 0.445 | 4.743 | 0.486 | 0.673 | 1 photo + listed size |
+| **Ours: C1** | test, 100 | 0.361 | 3.938 | 0.404 | 0.720 | 1 photo + listed size |
+| Ours: estimator / direct / C1 | all 500 | 0.462 / 0.553 / 0.470 | 4.917 / 4.962 / 4.189 | 0.498 / 0.585 / 0.474 | 0.724 / 0.697 / 0.729 | 1 photo + listed size |
+
+Truth inside our stated ~68% range (test, 100): estimator 72%, direct 46%, C1 67%. Median |ln(p/t)| on test: 0.36 / 0.37 / 0.33.
+
+**Training check:** 0 of the 500 ABO-500 ids are in the ABO train or validation pools the estimator used (printed by the run). image2mass has no Amazon ids, so that side was checked only by photo similarity.
+
+**Near-copy problem (important).** ABO lists variants of one product under different ids, often with the same photo & weight. 82 of the 100 test objects (409 of 500) have a training photo at embedding similarity >= 0.9; the default bundle was trained with these in (B15's "standard" protocol), & the checkpoint was not retrained. Where the near-copy is the same product with the same weight, that is partly memorising the answer. On the 18 test objects with no near-copy: estimator ALDE 0.525 (APE 0.834, MnRE 0.649), direct 0.488, C1 0.439 (MnRE 0.679), range hit 78% / 50% / 72%. On the 87 of 500 without: 0.418 / 0.423 / 0.377. The no-near-copy numbers are the more honest ones for the estimator, but n = 18 is small (no interval computed).
+
+**Verdict on comparability.** Not like-for-like, so no claim of "beating" the published methods. (1) They get no weight labels from ABO & use multi-view reconstructions (some may recover scale from dimensions or a VLM); we give a single photo plus the true box, which carries most of the information about mass. (2) Our estimator is trained on ~28k other ABO listings (& image2mass) with near-copies of the test products; they are zero-shot (NeRF2Physics' own regressor aside). (3) The direct vision-model guess, which has no ABO training, reaches ALDE 0.445 on test, also below the published numbers, which says that single photo + exact size is simply an easier input than what they use. What the table does show: with a size given, a photo-based guess lands near 0.4 to 0.5 ALDE on this benchmark; on objects with no near-copy the estimator is no better than the vision model alone (0.525 vs 0.488), so C1's gain over the estimator comes mostly from the no-copy cases.
+
+Limits: published numbers read via a page summariser (their text & tables, not re-derived; VoMP's own paper was not read; the test/all-500 split behind VoMP & Gen2Physics numbers is unstated); one run, no bootstrap intervals; 100 test objects; Haiku answers vary a little between runs; photos are 256 px catalogue images (ABO's own).
+
+Reproduce: `uv run python -m physest.estimator.b31 --score` (paid run: `uv run --env-file <.env> python -m physest.estimator.b31`).
+
+### B32: a clean ABO-500 comparison, with & without the size (2026-12-21)
+
+Rules fixed before any paid call or score (commit 1335fa2): `docs/b32_rules.md`. Code: `physest/estimator/b32.py`, the `--drop-abo500-copies` flag of `run_image2mass.py`. Spend $0.07 (one run of 472 requests plus a 3-object check, `claude-haiku-5-5`; version "size given" re-used B31's cached answers); one run, no crash fixes, no failed answers (500 of 500, all methods, both versions).
+
+**The clean bundle.** Same recipe & seeds as the default (ABO + image2mass, family split, seed 0), then every product that is a near-copy of ANY of the 500 ABO-500 objects removed (photo similarity >= 0.9, B31's rule, or the same listing title): ABO train 28,872 -> 25,741 (3,131 removed: 3,114 by photo, 5 by title, 12 both), ABO validation 2,608 -> 2,396 (212), image2mass train 128,958 -> 128,893 (65), image2mass validation 14,191 -> 14,186 (5). **3,413 products removed in all** (11% of ABO's, 0.05% of image2mass's). Validation ALDE 0.418 with size / 0.552 photo only (default: 0.430 / 0.549; different validation sets, so about equal). Training took 231 s on the M1 Pro (heads 70 s & 60 s; the rest is loading embeddings & building families). Saved to `checkpoints/b32_clean` (git-ignored; image2mass-trained, non-commercial only).
+
+**Two versions.** *Size given* = B31's setup (one catalogue photo + the listing's own box; vision model B29's direct prompt, unchanged). *Size not given* = the estimator's photo-only head; the vision model sees the photo alone with a new prompt (written in the rules before any call); C1 combines those two. Metrics as the papers define them (natural log, means over objects).
+
+| Method | objects | ALDE | ADE (kg) | APE | MnRE | source |
+|---|---|---|---|---|---|---|
+| NeRF2Physics | test, 100 | 0.771 | 8.730 | 1.061 | 0.552 | published, their inputs: 30 posed views + NeRF (their Table 1) |
+| NeRF2Physics (re-run) | 500 per PUGS | 0.736 | 12.725 | 1.040 | 0.564 | published (PUGS Table I) |
+| PUGS | 500 per PUGS | 0.661 | 9.461 | 0.767 | 0.576 | published: calibrated multi-view + 3D Gaussians |
+| VoMP | not stated | 0.631 | 8.433 | 0.887 | 0.576 | published (via Gen2Physics Table 1) |
+| Gen2Physics | not stated | 0.651 | 8.447 | 1.170 | 0.600 | published: generated meshes |
+| **Ours, size given: estimator** | test, 100 | 0.410 | 4.020 | 0.409 | 0.699 | 1 photo + listed size, clean bundle |
+| **Ours, size given: vision model** | test, 100 | 0.445 | 4.743 | 0.486 | 0.673 | same |
+| **Ours, size given: C1** | test, 100 | 0.370 | 3.569 | 0.376 | 0.715 | same |
+| Ours, size given: estimator / vision / C1 | all 500 | 0.519 / 0.553 / 0.490 | 5.033 / 4.962 / 4.401 | 0.475 / 0.585 / 0.451 | 0.692 / 0.697 / 0.716 | same |
+| **Ours, size not given: estimator** | test, 100 | 0.567 | 5.452 | 0.547 | 0.641 | 1 photo only, clean bundle |
+| **Ours, size not given: vision model** | test, 100 | 0.535 | 5.352 | 0.650 | 0.648 | same |
+| **Ours, size not given: C1** | test, 100 | 0.500 | 4.488 | 0.497 | 0.660 | same |
+| Ours, size not given: estimator / vision / C1 | all 500 | 0.556 / 0.516 / 0.486 | 6.403 / 6.055 / 5.533 | 0.525 / 0.645 / 0.504 | 0.637 / 0.670 / 0.673 | same |
+
+Truth inside our stated ~68% range, test (100): size given 73% / 46% / 73% (estimator / vision / C1); size not given 63% / 46% / 63%. All 500: 72% / 53% / 72% & 64% / 49% / 71%. Median |ln(p/t)|, test: 0.31 / 0.37 / 0.30 & 0.39 / 0.37 / 0.38.
+
+**Paired bootstrap, mean e(C1) - e(other) in ln units, 95% interval (over objects, seed 0, 4000 draws; negative = C1 better):**
+
+| | C1 vs estimator | C1 vs vision model |
+|---|---|---|
+| size given, test (100) | -0.040 [-0.090, +0.008] | -0.075 [-0.125, -0.027] |
+| size given, all 500 | -0.029 [-0.054, -0.002] | -0.063 [-0.090, -0.036] |
+| size not given, test (100) | -0.066 [-0.132, +0.002] | -0.035 [-0.096, +0.023] |
+| size not given, all 500 | -0.071 [-0.101, -0.042] | -0.030 [-0.057, -0.001] |
+
+**What it says.**
+- **Removing the near-copies costs the estimator about 0.04 ALDE on the test split** (size given: 0.374 with them, B31, to 0.410 without; C1 0.361 to 0.370; all 500: 0.462 to 0.519). The estimator still scores far better than the published methods, so most of its edge is not memorisation. (B31's 0.525 for the 18 test objects that had no near-copy is on a different, harder set of objects & is not comparable with 0.410 on all 100.)
+- **C1 is the best of the three in all four settings, but the margins are small.** Against the vision model it is clearly better with the size given (test & 500) & marginally on 500 without; against the estimator the 100-object intervals include 0 (just) & the 500-object ones exclude it. On 100 objects the data cannot separate C1 from its better half.
+- **Without the size the estimator is the weakest member** (0.567 test) & the vision model, which must also guess the scale, is about level with it; C1 gains most from the pairing here (-0.07 on 500 against the estimator). The range is better calibrated too (71% of truths inside on 500).
+
+**Verdict on comparability.** Closer than B31 but still not like-for-like, so no claim of "beating" the published methods. (1) Leakage is reduced, not shown to be gone: by B31's rule no product with a similar photo or the same title remains in training, but ABO-500 & our training data are the same kind of Amazon catalogue listings (same sellers, photo style, & weight conventions), the 0.9 rule can miss a differently photographed variant, & the vision model (Haiku) may have seen these products. The published methods are zero-shot on ABO-500 with no such catalogue training. (2) Inputs differ: they use 30 posed views reconstructed in 3D; we use ONE 256 px catalogue photo. "Size not given" is the closer setting (they are not listed as receiving a box), though a multi-view model can recover scale in ways we cannot; "size given" adds the exact box, which carries most of the information about mass. (3) Their object sets for the 500-object rows are as stated in PUGS & Gen2Physics, whose splits are not fully stated; their numbers are read from the papers' tables, not re-run. The fair reading: a catalogue-trained one-photo estimator with a vision-model second opinion is about 0.5 ALDE with no size & about 0.4 to 0.5 with it, below the published 0.63 to 0.77, but the comparison mixes training regimes & inputs.
+
+Limits: 100 test objects; one run (Haiku answers vary a little between runs); the vision model's photo-only prompt was written once (no variants tried); published numbers copied from papers; one training seed for the clean bundle (differences of about 0.02 ALDE are noise, per B20).
+
+Reproduce: `uv run python -m physest.estimator.run_image2mass --drop-abo500-copies --out-both checkpoints/b32_clean` (4 min), then `uv run --env-file <.env> python -m physest.estimator.b32` (paid, $0.07) & `uv run python -m physest.estimator.b32 --score`.
+
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
