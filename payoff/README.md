@@ -118,3 +118,12 @@ No trained policy, no robot arm, one box shape & size, one task, no real-world d
 uv run python -m payoff.bench_v1 --check   # object list & geometric checks
 uv run python -m payoff.bench_v1           # ~26 minutes on 7 processes (needs eval/bench_v1_mass's Part B files)
 ```
+
+## Benchmark v2: one friction cone, scored per class (tracker item C15)
+
+`payoff/bench_v2.py` replaces Benchmark v1 for new comparisons. Every world is the object's scan with the same numerics; reality differs in the pusher, the motor & the surface (`payoff/mismatch.py`). Objects are called slides, tips or rolls by a rule on the scan & never averaged together. New calibrators & push choosers plug in by name (`CALIBRATORS`, `PUSH_PLANS`, `STEP_PLANS`). Rules: `docs/bench_v2_rules.md`; results: `RESULTS.md`, "Benchmark v2".
+
+```
+uv run python -m payoff.bench_v2 --self-check
+uv run python -m payoff.bench_v2           # ~35 minutes on 6 processes, + ~10 for the robot fits the first time
+```

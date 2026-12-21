@@ -30,8 +30,9 @@ import mujoco
 import numpy as np
 
 from payoff import bench_v1 as bv
-from payoff.env import (BOX_ID, BOX_QUAT, BOX_XY, LOST_DISTANCE, PUSHER_BOX_FRICTION, Simulator, initial_state,
-                        pushing_xml)
+from payoff import mismatch
+from payoff.env import (_OWN, BOX_ID, BOX_QUAT, BOX_XY, LOST_DISTANCE, PUSHER_BOX_FRICTION, Simulator,
+                        initial_state, pushing_xml)
 from scenes.builder import COM_MAX_FRACTION
 
 CTX_DIM = 8  # scan_context's length
@@ -79,10 +80,12 @@ def true_numbers(obj, friction):
 
 class ScanSim(bv.RealSim):
     """The planner's simulator on the posed scan. model_with takes the four numbers
-    ({"friction", "mass", "com_x", "com_y"}), as payoff.env.Simulator's does."""
+    ({"friction", "mass", "com_x", "com_y"}), as payoff.env.Simulator's does.
+    reality: robot & surface settings (payoff.mismatch.Reality) every world built here
+    gets, as in Simulator (A19); None keeps the planner's own (C12, unchanged)."""
 
-    def __init__(self, obj, nthread=1, scale=None):
-        Simulator.__init__(self, nthread=nthread, size=tuple(obj["scan_size"]))
+    def __init__(self, obj, nthread=1, scale=None, reality=None):
+        Simulator.__init__(self, nthread=nthread, size=tuple(obj["scan_size"]), reality=reality)
         self.base = mujoco.MjModel.from_xml_string(planner_xml(obj, scale))
         self.base.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_AUTORESET
         self._datas = [mujoco.MjData(self.base) for _ in range(self.nthread)]
@@ -98,10 +101,14 @@ class ScanSim(bv.RealSim):
         # Where plans & test pushes start (payoff.calibrate.start_state); None = upright
         # at the origin. The benchmark sets it to reality's resting pose, as observed.
         self.start = None
+        # Tilted further than this counts as lost when the planner scores a plan.
+        self.tilt_lost = bv.TILT_LOST
 
-    def model_with(self, params):
-        """A copy of the world with these four numbers; the inertia is the scan's at that mass."""
+    def model_with(self, params, reality=_OWN):
+        """A copy of the world with these four numbers; the inertia is the scan's at that
+        mass. reality: as payoff.env.Simulator.model_with."""
         model = copy.copy(self.base)
+        mismatch.apply(model, self.reality if reality is _OWN else reality)
         b = self.body
         model.body_mass[b] = params["mass"]
         model.body_inertia[b] = self.unit_inertia * params["mass"]
@@ -121,7 +128,7 @@ class ScanSim(bv.RealSim):
         d = np.linalg.norm(states[:, BOX_XY] - target_xy, axis=1)
         with np.errstate(invalid="ignore"):
             ok = (np.isfinite(states).all(axis=1) & (d < LOST_DISTANCE)
-                  & (bv.tilt_of(states[:, BOX_QUAT]) <= bv.TILT_LOST))
+                  & (bv.tilt_of(states[:, BOX_QUAT]) <= self.tilt_lost))
         return np.where(ok, d, LOST_DISTANCE)
 
     def seen(self, real_state):
