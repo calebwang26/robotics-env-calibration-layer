@@ -33,14 +33,30 @@ Real shape (tracker item B23). An estimate may also carry `com_z` & all three
     inertia / mass ratio & multiplies it by whatever mass was chosen: a
     sampled or overridden mass carries its inertia along. What the object
     collides with is still its bounding box, whatever its real shape.
+    When the object's natural spin axes are not its box's x, y & z (a rod lying
+    diagonally), the estimate also has `inertia_xy`, `inertia_xz` &
+    `inertia_yz`. MuJoCo wants the inertia about the natural axes plus the
+    rotation to them (`body_inertia` & `body_iquat`); `apply_params` works
+    both out.
 
-Friction. The estimate's `friction` is "this object against the table". Each
-    object's geom carries that value & has priority 1; the table has priority
-    0. MuJoCo uses the friction of the higher-priority geom, so object-table
-    contact gets exactly the estimate's value. Two objects touching have equal
-    priority, & MuJoCo then uses the LARGER of their two values. That is a
-    stand-in: the estimates say nothing about object-on-object friction.
-    Careful: an explicit <contact><pair> added later overrides all of this.
+Friction. The estimate's `friction` is "this object against the table". Every
+    object gets two explicit <contact><pair>s, against the table & against the
+    floor, which hold exactly that value; `apply_params` writes it there. The
+    object's geom carries the value too, for contact with anything else, where
+    MuJoCo's normal rule applies: the LARGER of the two geoms' values. So a
+    rubber finger (1.5) keeps its grip on an object that slides easily on the
+    table (0.14). Between two objects the larger value is a stand-in: the
+    estimates say nothing about object-on-object friction.
+    A pair ignores the geoms' own contact settings, so to change softness or
+    contact dimension against the table, edit the pair ("<id>:table"), not
+    the geom.
+
+    The old route (`scene_xml(table_friction="priority")`) has no pairs. It
+    gives the object's geom priority 1, which makes its friction win against
+    EVERYTHING, a gripper included. `payoff/env.py` still uses it, because the
+    payoff worlds edit the geom's contact settings & their published numbers
+    must not move; there the only other thing that touches the box is a pusher
+    with a pair of its own.
 
 Friction cone. The scene uses MuJoCo's "elliptic" friction cone, unlike
     push_box, which uses the default "pyramidal" one. With the default,
@@ -97,6 +113,10 @@ MIN_INERTIA = 1e-12  # kg*m^2; inertia must be > 0
 MIN_SHAPE_FACTOR = 0.05
 
 MODES = ("mean", "sample")
+
+# What an object rests on. Its friction against these is the estimate's.
+SUPPORTS = ("table", "floor")
+TABLE_FRICTION_ROUTES = ("pair", "priority")
 
 
 def box_inertia(mass, size_m):
@@ -354,14 +374,25 @@ def _fmt(numbers):
     return " ".join(repr(float(v)) for v in numbers)
 
 
-def scene_xml(scene):
+def _pair_name(object_id, support):
+    return f"{object_id}:{support}"
+
+
+def scene_xml(scene, table_friction="pair"):
     """The scene's layout as a MuJoCo XML string.
 
     It holds shapes & poses only. Mass, inertia, center of mass & friction are
     placeholders here (1 kg, friction 0.5); `apply_params` writes the real
     ones after compiling. One code path for the physics numbers means a fresh
     build & an in-place update cannot disagree.
+
+    table_friction says how an object's own friction is made to win against
+    the table: "pair" (explicit contact pairs) or "priority" (the old route,
+    for payoff/ only); see "Friction" in the module docstring.
     """
+    if table_friction not in TABLE_FRICTION_ROUTES:
+        raise SceneError(f"unknown table_friction {table_friction!r}; "
+                         f"allowed: {', '.join(TABLE_FRICTION_ROUTES)}")
     root = ET.Element("mujoco", model="scene")
     ET.SubElement(root, "option", timestep=repr(TIMESTEP), integrator=INTEGRATOR, cone=CONE)
     world = ET.SubElement(root, "worldbody")
@@ -388,11 +419,20 @@ def scene_xml(scene):
         # or refused (new ones). apply_params overwrites this placeholder.
         ET.SubElement(body, "inertial", pos="0.001 0 0", mass="1",
                       diaginertia=_fmt(box_inertia(1.0, obj.size_m)))
-        # MuJoCo box sizes are half-lengths. priority=1 beats the table's 0,
-        # so this geom's friction is the one used against the table.
+        # MuJoCo box sizes are half-lengths. On the old route priority=1 beats
+        # the table's 0, so this geom's friction is the one used.
+        priority = {"priority": "1"} if table_friction == "priority" else {}
         ET.SubElement(body, "geom", name=obj.id, type="box",
-                      size=_fmt([sx / 2, sy / 2, sz / 2]), priority="1",
+                      size=_fmt([sx / 2, sy / 2, sz / 2]), **priority,
                       friction="0.5 0.005 0.0001")
+    if table_friction == "pair" and scene.objects:
+        contact = ET.SubElement(root, "contact")
+        for obj in scene.objects:
+            for support in SUPPORTS:
+                # Five numbers: sliding along two directions, spinning, & rolling
+                # about two. condim 3 (sliding only) is MuJoCo's default for geoms.
+                ET.SubElement(contact, "pair", name=_pair_name(obj.id, support), geom1=support,
+                              geom2=obj.id, condim="3", friction="0.5 0.5 0.005 0.0001 0.0001")
     return ET.tostring(root, encoding="unicode")
 
 
@@ -456,6 +496,12 @@ def apply_params(model, data, params):
         model.body_ipos[body] = [values["com_x"], values["com_y"], values.get("com_z", 0.0)]
         # Entry 0 is sliding friction; 1 & 2 (spinning, rolling) stay default.
         model.geom_friction[geom, 0] = values["friction"]
+        # Against the table & floor the pairs decide (absent on the old route).
+        # In a pair, entries 0 & 1 are the two sliding directions.
+        for support in SUPPORTS:
+            pair = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_PAIR, _pair_name(object_id, support))
+            if pair >= 0:
+                model.pair_friction[pair, :2] = values["friction"]
     # Recompute the constants MuJoCo derives from mass & inertia. mj_setConst
     # works them out in the model's starting pose & leaves `data` there, so
     # the positions are saved first & put back after.
