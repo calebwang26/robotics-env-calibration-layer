@@ -1,0 +1,381 @@
+set,id,name,familiar
+arc,avery_binder,avery binder,1
+arc,balloons,balloons,0
+arc,band_aid_tape,band aid tape,1
+arc,bath_sponge,bath sponge,1
+arc,black_fashion_gloves,black fashion gloves,1
+arc,burts_bees_baby_wipes,burts bees baby wipes,0
+arc,colgate_toothbrush_4pk,colgate toothbrush 4pk,1
+arc,composition_book,composition book,0
+arc,crayons,crayons,1
+arc,duct_tape,duct tape,1
+arc,epsom_salts,epsom salts,0
+arc,expo_eraser,expo eraser,1
+arc,fiskars_scissors,fiskars scissors,1
+arc,flashlight,flashlight,0
+arc,glue_sticks,glue sticks,0
+arc,hand_weight,hand weight,1
+arc,hanes_socks,hanes socks,0
+arc,hinged_ruled_index_cards,hinged ruled index cards,0
+arc,ice_cube_tray,ice cube tray,1
+arc,irish_spring_soap,irish spring soap,0
+arc,laugh_out_loud_jokes,laugh out loud jokes,0
+arc,marbles,marbles,0
+arc,mesh_cup,mesh cup,1
+arc,mouse_traps,mouse traps,0
+arc,pie_plates,pie plates,0
+arc,plastic_wine_glass,plastic wine glass,1
+arc,poland_spring_water,poland spring water,1
+arc,reynolds_wrap,reynolds wrap,0
+arc,robots_dvd,robots dvd,0
+arc,robots_everywhere,robots everywhere,0
+arc,scotch_sponges,scotch sponges,0
+arc,speed_stick,speed stick,1
+arc,table_cloth,table cloth,0
+arc,tennis_ball_container,tennis ball container,0
+arc,ticonderoga_pencils,ticonderoga pencils,1
+arc,tissue_box,tissue box,0
+arc,toilet_brush,toilet brush,1
+arc,white_facecloth,white facecloth,1
+asos,alcohol_wipes,Alcohol Wipes,0
+asos,aluminum_foil,Aluminum Foil,0
+asos,baked_beans,Baked Beans,0
+asos,bathroom_cleaner,Bathroom Cleaner,1
+asos,bbq_sauce,BBQ Sauce,0
+asos,bubbles,Bubbles,0
+asos,burger_sauce,Burger Sauce,0
+asos,chest_rub_ointment,Chest Rub Ointment,1
+asos,condensed_milk,Condensed Milk,0
+asos,cookies,Cookies,0
+asos,crackers,Crackers,0
+asos,crisp_bread,Crisp Bread,0
+asos,diced_tomatoes,Diced Tomatoes,0
+asos,digestive_biscuits,Digestive Biscuits,1
+asos,dishwasher_powder,Dishwasher Powder,1
+asos,dishwashing_liquid,Dishwashing Liquid,1
+asos,disinfectant_bleach_cleaner,Disinfectant Bleach Cleaner,1
+asos,disposable_gloves,Disposable Gloves,1
+asos,electrolyte_tablets,Electrolyte Tablets,0
+asos,fish_flakes,Fish Flakes,0
+asos,gel_nail_polish_remover,Gel Nail Polish Remover,1
+asos,glow_sticks,Glow Sticks,1
+asos,gravy_mix,Gravy Mix,0
+asos,hazelnut_spread,Hazelnut Spread,0
+asos,ibuprofen,Ibuprofen,1
+asos,intimate_wash,Intimate Wash,1
+asos,jelly,Jelly,0
+asos,medistrips,Medistrips,0
+asos,milk,Milk,0
+asos,milk_biscuits,Milk Biscuits,0
+asos,nail_polish_remover,Nail Polish Remover,0
+asos,noodle_cup,Noodle Cup,0
+asos,resealable_bags,Resealable Bags,0
+asos,rice_bars,Rice Bars,0
+asos,rubbish_bags,Rubbish Bags,0
+asos,salt,Salt,0
+asos,scotch_finger_biscuits,Scotch Finger Biscuits,0
+asos,soap_box,Soap Box,0
+asos,soup_box,Soup Box,0
+asos,stacked_chips,Stacked Chips,0
+asos,sunscreen_roll_on,Sunscreen Roll On,0
+asos,sunscreen_tube,Sunscreen Tube,0
+asos,tampons,Tampons,1
+asos,tea,Tea,0
+asos,toilet_cleaner,Toilet Cleaner,1
+asos,toothbrush_case,Toothbrush Case,1
+asos,toothpaste,Toothpaste,0
+asos,tuna_can,Tuna Can,0
+asos,wafers,Wafers,1
+asos,water_crackers,Water Crackers,0
+met,1029,vase,1
+met,12990,salver,1
+met,1535,chafing dish,0
+met,15660,pitcher,0
+met,17796,dish,1
+met,186490,jug,0
+met,186608,bowl,1
+met,18815,cup,0
+met,189759,lock,0
+met,191639,oil lamp,0
+met,198948,candlestick,0
+met,200405,snuffbox,0
+met,200577,cup with cover,0
+met,201633,platter,0
+met,202942,casket,1
+met,203612,vase with cover,0
+met,203878,deed box,1
+met,204882,bowl,0
+met,204926,cup with cover,0
+met,204934,wine cooler,0
+met,204985,flagon,0
+met,205035,salver,0
+met,205066,mug with cover,1
+met,205677,salver,1
+met,2067,cigarette case,0
+met,206832,casket,0
+met,207539,toast rack,0
+met,209417,ewer,1
+met,2150,coffeepot,1
+met,232222,jug,1
+met,232706,vase,0
+met,236192,ewer,0
+met,236504,tankard,0
+met,236508,beaker,0
+met,236593,pilgrim flask,0
+met,236594,pilgrim flask,0
+met,236943,jug,0
+met,237750,vase,0
+met,238560,vase,1
+met,238983,dish,0
+met,239355,vase,0
+met,239357,vase,1
+met,239358,vase,0
+met,239359,vase,0
+met,239363,vase,1
+met,239487,vase,0
+met,239510,tankard,0
+met,239511,tankard,0
+met,240160,jug,1
+met,2585,cream pot,0
+met,2683,cream pot,1
+met,2713,cream pot,0
+met,2722,cream pot,1
+met,2723,cream pot,1
+met,2729,cream pot,0
+met,2731,cream pot,0
+met,2791,cup,1
+met,30397,patch box,0
+met,31605,knife,1
+met,326007,plate,0
+met,3293,dish,1
+met,3303,dish,1
+met,3573,pitcher,1
+met,364,basket,1
+met,4397,milk pot,1
+met,4399,cream pot,0
+met,4407,hot water pot,1
+met,443098,saucer,0
+met,443173,coffee pot,1
+met,444480,jar,1
+met,444504,dish,0
+met,444526,candlestick,0
+met,444542,cup,1
+met,444549,bowl,1
+met,444551,bowl,0
+met,444627,scissors,0
+met,444749,flask,1
+met,444752,bottle,1
+met,444763,bottle,1
+met,444765,water pipe base,0
+met,444766,vase,1
+met,444770,bottle,1
+met,444775,ewer,0
+met,444780,bottle,0
+met,444783,ewer,0
+met,444784,vase,1
+met,444802,coffee pot,0
+met,444838,spoon,0
+met,444873,bottle,1
+met,444883,dish,1
+met,444988,vase,1
+met,444990,ewer,1
+met,445012,dish,0
+met,445227,jar,0
+met,445241,ewer,1
+met,445346,dish,0
+met,445351,spoon,1
+met,445360,mirror,1
+met,445990,lamp,0
+met,446005,padlock,0
+met,446007,padlock,0
+met,446086,ewer,1
+met,446195,beaker,1
+met,446652,bottle,1
+met,446675,bottle,1
+met,446677,cup,1
+met,446680,mirror,0
+met,446908,ewer,0
+met,446937,dish,1
+met,447026,bottle,1
+met,447074,vase,0
+met,447075,ewer,1
+met,447077,ewer,1
+met,447087,ewer,1
+met,447130,ewer,0
+met,447132,dish,1
+met,447141,bowl,0
+met,447149,bowl,0
+met,447225,dish,0
+met,447240,dish,1
+met,447241,dish,1
+met,447316,bowl,1
+met,447345,comb,1
+met,447463,bowl,0
+met,447610,bowl,1
+met,447621,casket,0
+met,447674,jar,1
+met,447680,bowl,1
+met,447749,bowl,0
+met,447950,casket,1
+met,447963,candlestick,1
+met,448017,jar,1
+met,448235,incense burner,0
+met,448264,bowl,1
+met,448354,bottle,1
+met,448357,bottle,1
+met,448358,bottle,1
+met,448359,bottle,1
+met,448362,bottle,0
+met,448366,bottle,1
+met,448371,bottle,1
+met,448671,ewer,0
+met,448700,jar,1
+met,448729,dish,1
+met,448972,bowl,1
+met,448976,jar,1
+met,449127,bowl,1
+met,449128,bowl,1
+met,449132,dish,1
+met,449488,bowl,1
+met,449569,lamp,0
+met,450404,vase,1
+met,450759,jar,1
+met,451061,bowl,0
+met,451119,bowl,1
+met,451181,bowl,0
+met,451183,oil lamp,1
+met,451336,jar,1
+met,451377,bowl,0
+met,451444,bowl,1
+met,451636,bowl,0
+met,451655,lamp,0
+met,451700,bowl,0
+met,451702,bowl,0
+met,451704,tray,1
+met,451709,bowl,0
+met,451752,bowl,0
+met,451764,cup,0
+met,451766,bottle,1
+met,451768,bowl,0
+met,451821,bowl,0
+met,451822,bowl,0
+met,451946,bottle,1
+met,451947,bowl,1
+met,452032,bowl,0
+met,452055,inkwell,1
+met,452061,incense burner,0
+met,452507,ewer,0
+met,452509,vase,1
+met,452522,beaker,0
+met,452735,vase,0
+met,452783,kohl flask,0
+met,452784,incense burner,0
+met,452811,bottle,0
+met,452834,perfume sprinkler,1
+met,452837,bowl,0
+met,452950,bowl,1
+met,453182,bell,1
+met,453185,mortar,1
+met,453198,bowl,1
+met,453244,vase,1
+met,453284,incense burner,0
+met,453305,bowl,1
+met,453363,bowl,1
+met,453402,mortar,1
+met,453454,ewer,0
+met,453617,lamp,1
+met,454003,box,0
+met,454689,comb,1
+met,454690,comb,0
+met,454698,box,0
+met,454863,bowl,1
+met,455068,dish,1
+met,455079,bowl,1
+met,455080,vase,0
+met,455542,cup,0
+met,456075,knife,0
+met,456282,lamp,1
+met,456313,plate,1
+met,457759,goblet,0
+met,4581,jug,0
+met,463419,aquamanile,0
+met,468632,aquamanile,0
+met,468633,aquamanile,1
+met,468634,aquamanile,0
+met,469949,aquamanile,0
+met,471287,aquamanile,0
+met,4771,strainer,1
+met,481003,vase,0
+met,487350,jug,0
+met,487563,vase,1
+met,4988,match case,1
+met,500001,bowl,0
+met,504986,bell,0
+met,5413,nutmeg grater,0
+met,5511,pap boat,0
+met,5821,pitcher,1
+met,623476,vase,1
+met,623479,vase,0
+met,623499,bottle,1
+met,658676,vase,0
+met,658719,jug,0
+met,660597,vase,0
+met,6779,vase,1
+met,692623,toast rack,1
+met,7086,salt,1
+met,7101,salver,1
+met,7103,tray,1
+met,715459,vase,1
+met,7212,sauceboat,0
+met,7214,sauceboat,0
+met,727155,vase,1
+met,728080,pilgrim bottle,0
+met,7377,spoon,1
+met,7562,box,0
+met,770917,moon flask,0
+met,770918,teapot,0
+met,770946,moon flask,0
+met,770958,ewer,0
+met,770968,vase,0
+met,770971,vase,0
+met,770981,bottle,0
+met,770990,tea caddy,0
+met,771000,vase,0
+met,771007,vase,0
+met,771027,vase,0
+met,771033,vase,0
+met,771039,vase,0
+met,771045,moon flask,1
+met,771051,bowl,0
+met,771052,vase,0
+met,771073,moon flask,0
+met,7931,sugar bowl,0
+met,7968,sugar bowl,1
+met,7999,sugar box,1
+met,806,dish,1
+met,823190,ewer,1
+met,823191,teapot,1
+met,823193,toast rack,1
+met,823194,vase,0
+met,823195,vase,0
+met,8264,tea caddy,1
+met,8333,teapot,1
+met,8363,teapot,1
+met,8376,teapot,0
+met,8391,teapot,1
+met,8398,teapot,1
+met,8407,teapot,0
+met,8672,box,0
+met,8673,box,1
+met,8750,tongs,0
+met,8784,salver,1
+met,8793,tray,1
+met,8794,tray,1
+met,8809,salt,1
+met,909626,jug,0
+met,912990,vase,0
+met,922608,flask,1
+met,9359,vase,0
+met,946,box,0
+met,9603,tray,1
+met,9983,cup,1
