@@ -131,6 +131,8 @@ _NUM = (
     r"(?:"
     r"\d+[ -]\d+/\d+"              # mixed fraction: "8 1/2" or "8-1/2"
     r"|\d+/\d+"                    # fraction: "1/2"
+    r"|\d{1,3}(?:\.\d{3})+,\d+"    # European with both: "1.250,5"
+    r"|0,\d+"                      # decimal comma after a zero: "0,250"
     r"|\d{1,3}(?:,\d{3})+(?:\.\d+)?"  # thousands separators: "1,250" or "1,250.5"
     r"|\d+,\d{1,2}(?!\d)"          # decimal comma (European): "2,5"
     r"|\d+(?:\.\d+)?"              # plain: "12" or "8.5"
@@ -149,9 +151,30 @@ def _to_float(num):
         if float(bottom) == 0:
             raise ValueError("fraction with zero denominator")
         return (float(whole) if whole else 0.0) + float(top) / float(bottom)
-    if re.fullmatch(r"\d+,\d{1,2}", num):
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d+", num):
+        num = num.replace(".", "")           # European thousands dots
+    if re.fullmatch(r"0,\d+|\d+,\d{1,2}|\d{4,},\d+", num):
         return float(num.replace(",", "."))  # decimal comma
     return float(num.replace(",", ""))       # thousands separators
+
+
+# One separator followed by exactly three digits can be read two ways: "1,250" is
+# 1250 in the US & 1.25 in most of Europe; "1.100" is 1.1 in the US & 1100 in
+# Europe. Where both readings are plausible for the unit, the number is REFUSED:
+# a missing value is safe (a later step estimates it), a 1000x error is not.
+#   comma + big metric unit    "1,250 kg"  1250 kg or 1.25 kg: refused
+#   dot + small metric unit    "1.100 g"   1.1 g or 1100 g: refused
+# Everything else keeps the US reading, because the European one is not
+# plausible: "1,250 g" would be 1.25 g, "1.100 kg" would be over a tonne, &
+# pounds, ounces, inches & feet are not used where the comma is a decimal.
+_AMBIGUOUS_COMMA_UNITS = {"kg", "m", "l"}
+_AMBIGUOUS_DOT_UNITS = {"g", "mg", "mm", "ml"}
+
+
+def _ambiguous(num, unit):
+    """True if `num` (as matched by _NUM) has two plausible readings in `unit`."""
+    return bool((unit in _AMBIGUOUS_COMMA_UNITS and re.fullmatch(r"[1-9]\d{0,2},\d{3}", num))
+                or (unit in _AMBIGUOUS_DOT_UNITS and re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", num)))
 
 
 def _unit_pattern(aliases):
@@ -198,6 +221,24 @@ _QUANTITY_RE = {
     kind: re.compile(rf"(?<![\w.,/])({_NUM})\s*-?\s*({_unit_pattern(aliases)})")
     for kind, (aliases, _) in _KINDS.items()
 }
+# A unit written in the LABEL, with a bare number after it: "Weight (g): 136",
+# "| Width [mm] | 270 |". Not used when the number has a unit of its own, starts
+# a range or an "A x B", or when the bracket follows a number ("12 (g) 8"). Bare
+# "(L)" & "(M)" are left out: they usually mean length & size medium.
+_ANY_UNIT = "|".join(_unit_pattern(aliases) for aliases, _ in _KINDS.values())
+_LABEL_GAP = r"[\s*]*[:=|\-]?[\s*]*"
+
+
+def _label_unit(aliases):
+    return _unit_pattern([a for a in aliases if a[0].isalpha() and a not in ("l", "m")])
+
+
+_LABEL_QUANTITY_RE = {
+    kind: re.compile(
+        rf"(?<!\d)(?<!\d )[(\[]\s*(?:in\s+)?({_label_unit(aliases)})\s*[)\]]{_LABEL_GAP}({_NUM})"
+        rf"(?![\d/]|[.,]\d)(?!\s*(?:-\s*\d|x\s*\d|%|-?\s*(?:{_ANY_UNIT})))")
+    for kind, (aliases, _) in _KINDS.items()
+}
 # What may sit between the two halves of a mixed quantity: "5 lb 3 oz",
 # "5 lb, 3 oz", "5 lb and 3 oz".
 _MIXED_GAP_RE = re.compile(r"\s*(?:,|and|&)?\s*")
@@ -209,7 +250,9 @@ def scan(text, kind):
     Returns a list of (start, end, si_value, si_first_part) in reading order.
     A big unit directly followed by its small partner ("5 lb 3 oz") is one
     quantity; `si_first_part` is then the big part alone (5 lb), & otherwise
-    equals `si_value`.
+    equals `si_value`. That needs a whole number of big units & a small part
+    under one of them: "1 lb, 16 oz" is the same weight given twice, not 2 lb.
+    Numbers with two plausible readings are left out (see _ambiguous).
     """
     aliases, factors = _KINDS[kind]
     raw = []
@@ -221,14 +264,28 @@ def scan(text, kind):
             continue
         if kind == "weight" and unit == "oz" and re.search(r"fl(uid)?\.?\s*$", text[:m.start(2)]):
             continue  # "fl oz" is a volume, not a weight
+        if _ambiguous(m.group(1), unit):
+            continue
         raw.append((m.start(), m.end(), unit, value * factors[unit]))
+    for m in _LABEL_QUANTITY_RE[kind].finditer(text):
+        unit = _canonical(m.group(1), aliases)
+        try:
+            value = _to_float(m.group(2))
+        except ValueError:
+            continue
+        if not _ambiguous(m.group(2), unit):
+            # Unit None: a labelled number is never half of a mixed quantity.
+            raw.append((m.start(2), m.end(2), None, value * factors[unit]))
+    raw.sort(key=lambda q: q[0])
 
     merged, i = [], 0
     while i < len(raw):
         start, end, unit, si = raw[i]
         if i + 1 < len(raw):
             n_start, n_end, n_unit, n_si = raw[i + 1]
-            if (unit, n_unit) in _MIXED_PAIRS and _MIXED_GAP_RE.fullmatch(text[end:n_start]):
+            if ((unit, n_unit) in _MIXED_PAIRS and _MIXED_GAP_RE.fullmatch(text[end:n_start])
+                    and n_si < factors[unit]
+                    and abs(si / factors[unit] - round(si / factors[unit])) < 1e-9):
                 merged.append((start, n_end, si + n_si, si))
                 i += 2
                 continue
@@ -272,20 +329,27 @@ _TERM = (
 )
 _SEP = r"\s*(?:x|by|\*)\s*"
 _TRIPLE_RE = re.compile(rf"(?<![\w.,/]){_TERM}{_SEP}{_TERM}{_SEP}{_TERM}")
+# "Size (cm): " or "(L x W x H, mm) " just before a triple gives its unit.
+_TRIPLE_LABEL_UNIT_RE = re.compile(
+    rf"[(\[](?:[^()\[\]]{{0,20}}[\s,])?({_label_unit(_LENGTH_ALIASES)})\s*[)\]]{_LABEL_GAP}$")
 
 
 def scan_triples(text):
     """Every "A x B x C" in already-normalized text, as (start, end, (a, b, c))
     in meters. A unit written once applies to the sides that have none:
-    "30 x 20 x 10 cm" is all centimeters. A triple with no unit at all is
-    skipped, because guessing inches vs centimeters would be a 2.54x error."""
+    "30 x 20 x 10 cm" is all centimeters. So does a unit in the label before it,
+    "Size (cm): 30 x 20 x 10". A triple with no unit at all is skipped, because
+    guessing inches vs centimeters would be a 2.54x error."""
     out = []
     for m in _TRIPLE_RE.finditer(text):
         nums = [m.group(1), m.group(3), m.group(5)]
         units = [_canonical(u, _LENGTH_ALIASES) if u else None
                  for u in (m.group(2), m.group(4), m.group(6))]
         if not any(units):
-            continue
+            label = _TRIPLE_LABEL_UNIT_RE.search(text[max(0, m.start() - 40):m.start()])
+            if not label:
+                continue
+            units[2] = _canonical(label.group(1), _LENGTH_ALIASES)
         # Fill each missing unit from the nearest one to its right, else the
         # nearest to its left ("12 x 8 x 3 in" & the rarer "12 in x 8 x 3").
         for i in range(3):
@@ -293,6 +357,8 @@ def scan_triples(text):
                 right = [u for u in units[i + 1:] if u]
                 left = [u for u in units[:i] if u]
                 units[i] = right[0] if right else left[-1]
+        if any(_ambiguous(n, u) for n, u in zip(nums, units)):
+            continue
         try:
             dims = tuple(_to_float(n) * LENGTH_TO_M[u] for n, u in zip(nums, units))
         except ValueError:

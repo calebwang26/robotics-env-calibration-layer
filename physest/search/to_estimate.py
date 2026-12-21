@@ -210,8 +210,9 @@ def _last_digit(number):
     1 for "150", 0.25 for "3/4"."""
     if "/" in number:
         return 1 / float(number.split("/")[1])
-    decimals = re.search(r"\.(\d+)$|^\d+,(\d{1,2})$", number)  # "1.9", or "2,5" for 2.5
-    return 10.0 ** -len(decimals.group(1) or decimals.group(2)) if decimals else 1.0
+    # "1.9", or a decimal comma as units.py reads it: "2,5", "0,250", "1250,375".
+    decimals = re.search(r"\.(\d+)$|^(?:0|\d{4,}),(\d+)$|^\d+,(\d{1,2})$", number)
+    return 10.0 ** -len(next(filter(None, decimals.groups()))) if decimals else 1.0
 
 
 def rounding_error(weight):

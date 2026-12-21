@@ -560,6 +560,8 @@ def test_a_listed_weight_is_the_median_of_the_estimate():
     ("8 1/2 lb", 8.5 * LB_KG, 0.25 * LB_KG),
     ("1.250 kg", 1.25, 0.0005),
     ("2,5 kg", 2.5, 0.05),                                # decimal comma
+    ("0,250 kg", 0.250, 0.0005),
+    ("1.250,5 g", 1.2505, 0.00005),
     ("Weight (g): 136", 0.136, 0.0005),                   # the unit is in the label
     ("no number here", 0.136, 0.0),
 ])
@@ -575,3 +577,38 @@ def test_a_coarsely_printed_weight_gets_the_rounding_in_its_std():
     # A pack's weight is divided, & its rounding with it.
     pack = to_estimate.mass_from_match(EXACT, specs, pack_count=10)
     assert "rounded" in pack.note
+
+
+# ---- B33: material & origin words, single model tokens -------------------------------
+def test_material_and_origin_words_are_not_a_product_name():
+    for text in ("TITANIUM", "Stainless Steel", "Made in China", "STAINLESS STEEL CHINA"):
+        title = f"Borealis {text} Ladle"
+        assert match.product_name_found(text, None, title) is None
+        assert not match.name_words_in_title(text, None, title)
+        assert not match.name_word_in_title(text, None, title)
+    assert match.model_text_found("18/10 Stainless Steel", "an 18/10 stainless steel pot") is None
+    assert match.model_text_found("Made in China 2019", "made in china 2019") is None
+    # A real name that contains such a word still counts, as a whole.
+    assert match.product_name_found("Titanium Huntsman", None, "Titanium Huntsman Knife") is True
+
+
+def test_a_model_token_is_matched_on_its_own():
+    found = match.model_text_found
+    assert found("Ice Guard Pitcher 3062", "Rubbermaid FG3062PRPERI") is True
+    assert found("Ice Guard Pitcher 3062", "water pitchers /a/rubbermaid-3062-225") is True
+    assert found("Ice Guard Pitcher 3062", "Bouncer pitcher, item 3062, blue") is True
+    assert found("Acme Kettle KT-200 Stainless", "the KT200 kettle") is True
+    assert found("Acme Kettle KT-200 Stainless", "the KT2000 kettle") is False
+
+
+def test_short_or_unrelated_numbers_do_not_match_loosely():
+    found = match.model_text_found
+    assert found("Ice Guard Pitcher 3062", "Rubbermaid FG30625") is False
+    assert found("Ice Guard Pitcher 3062", "sofa, $3062") is False
+    assert found("Ice Guard Pitcher 3062", "pitcher for $30.62") is False
+    assert found("Ice Guard Pitcher 306", "pitcher FG306PR") is False
+    assert found("Pitcher 2019", "pitcher, spring2019 range") is False
+    assert found("Bowl 1000 ml", "bowl AB1000X") is False       # an amount, not a model
+    assert found("1/4 x 4", "SKU 814x40 foo") is False
+    assert found("1/4 x 4", "slotted screwdriver, 1/4 x 4 in") is True   # a size, as a whole
+    assert found("KT-200", "the KT-2000 kettle") is False
