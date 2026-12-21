@@ -85,6 +85,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C8 | Calibration search fix (score the start, keep the best point, Levenberg-Marquardt refinement, same simulation budget; off by default). At 2 pushes it helps (Part B 1.7 cm closer; good Part B masses 20% -> 13% error after calibration) but helps defaults equally, so Part B still does not beat defaults once you can push; at 5 pushes the split tuned for 2 pushes hurts (mass 7% -> 14%) | done (partly helps) | coding agent 14 | [#57](https://github.com/calebwang26/robotics-env-calibration-layer/pull/57) |
 | A17 | Part A's editor retrained in C6's pushing world (YCB-like sizes, 3 g to 10 kg). From defaults, 18 YCB objects x 30 draws, open-loop: 2 pushes 7.8 cm vs 10.8 for CMA-ES (paired 3.1 cm [1.9, 4.1]) using 6 simulations instead of 104; 5 pushes 6.3 vs 6.7 (no difference shown). The old editor was 62% off on mass in this world. `--editor` runs it in the whole pipeline; the Part B rows wait for the editor checkpoint to reach the Mac that holds Part B's estimate files | done | Titanicspike | [#58](https://github.com/calebwang26/robotics-env-calibration-layer/pull/58), [#59](https://github.com/calebwang26/robotics-env-calibration-layer/pull/59) |
 | C9 | Whole pipeline with Part A's editor (master agent ran it; checkpoint from Titanicspike). Open-loop, 18 YCB x 30: Part B + editor 7.1 cm with 2 pushes (CMA-ES 9.0; paired 1.9 [0.9, 2.9]) & 5.6 with 5 (CMA-ES 5.4). Editor mass error 2 to 4% vs 8 to 29% for CMA-ES, with 6 simulations. Part B's start adds 0.2 to 0.8 cm once the editor calibrates (not shown); its clear value is when nothing can be pushed (18.8 vs 43.7 cm) | done | master agent | |
+| C10 | Benchmark v1: the whole pipeline, frozen, on YCB objects outside C6's 18 (never tuned on). (1) mass guessing: default, Part B, estimator, vision model, C1. (2) robot pushing task with a deliberately different reality (scanned shape, changed contact settings, 2 mm camera noise) vs the planner's box: 0, 2 & 5 pushes, CMA-ES & editor. Rules before any paid call; up to $10 API; on the Mac | in progress | coding agent 17 | |
 
 ## Setup & tooling
 
@@ -219,7 +220,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $6.62 on the API (B29 $0.21, B30 $0.14), under $0.05 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $6.62 on the API (B29 $0.21, B30 $0.14). Allowed for work in progress: up to $10 for C10, under $0.05 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
