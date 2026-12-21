@@ -239,9 +239,15 @@ class Simulator:
         self.n_push = round(PUSH_SECONDS / self.base.opt.timestep)
         self.n_total = round(PUSH_TOTAL_SECONDS / self.base.opt.timestep)
 
-    def model_with(self, params):
-        """A separate copy of the world with the given box physics."""
+    def model_with(self, params, reality=None):
+        """A separate copy of the world with the given box physics. `reality`
+        (payoff.mismatch.Reality) changes what the simulator otherwise takes as
+        known, for a "real" world that differs from the planner's; None keeps
+        C6's settings."""
         model = copy.copy(self.base)
+        if reality is not None:
+            from payoff.mismatch import apply
+            apply(model, reality)
         set_box_params(model, params)
         return model
 

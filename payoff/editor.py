@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from estimates import ObjectEstimate, ParamEstimate
+from payoff import mismatch
 from payoff.calibrate import NAMES, OBSERVE_EVERY, box_paths, path_loss, plan_pushes
 from payoff.env import BOX_ID, LOST_DISTANCE, MAX_FORCE, PUSH_SECONDS, PUSH_TOTAL_SECONDS, Simulator
 
@@ -192,9 +193,12 @@ CHUNK = 500
 
 
 def make_pairs(args):
-    """Worker: n pairs from their own random stream."""
-    split, seed, job, n = args
+    """Worker: n pairs from their own random stream. gap=True records the "real"
+    paths in a reality drawn from payoff.mismatch's training ranges (A18), from a
+    stream of its own, so the objects, guesses & pushes are those of gap=False."""
+    split, seed, job, n, gap = args
     rng = np.random.default_rng([SPLITS[split], seed, job, 6])
+    gap_rng = np.random.default_rng([SPLITS[split], seed, job, 7])
     keys = ("theta_nom", "theta_real", "size", "obs_nom", "obs_real", "actions", "pusher_xy", "force_xy")
     out = {k: [] for k in keys}
     for _ in range(n):
@@ -204,7 +208,8 @@ def make_pairs(args):
         try:
             pushes = plan_pushes(sim, as_estimate(guess, size), N_PUSH, rng)
             nominal = close_guess(rng, theta) if rng.uniform() < CLOSE_SHARE else guess
-            models = [sim.model_with(to_params(t, size)) for t in (nominal, theta)]
+            reality = mismatch.sample(gap_rng) if gap else None
+            models = [sim.model_with(to_params(nominal, size)), sim.model_with(to_params(theta, size), reality)]
             paths = box_paths(sim, models, pushes)
         finally:
             sim.close()
@@ -214,10 +219,11 @@ def make_pairs(args):
     return {k: np.array(v, dtype=np.float32) for k, v in out.items()}
 
 
-def generate(n, seed=0, split="train", workers=None):
-    """Same (n, seed, split) gives the same pairs on any machine. Recordings are
-    noise-free; add noise with envs.noise."""
-    jobs = [(split, seed, j, CHUNK) for j in range(math.ceil(n / CHUNK))]
+def generate(n, seed=0, split="train", workers=None, gap=False):
+    """Same (n, seed, split, gap) gives the same pairs on any machine. Recordings
+    are noise-free; add noise with envs.noise. gap=True: the "real" recordings come
+    from a world that differs from the simulator (payoff/mismatch.py, A18)."""
+    jobs = [(split, seed, j, CHUNK, gap) for j in range(math.ceil(n / CHUNK))]
     workers = min(workers or os.cpu_count(), len(jobs))
     if workers == 1:
         parts = [make_pairs(j) for j in jobs]
