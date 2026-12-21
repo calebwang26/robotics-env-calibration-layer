@@ -26,7 +26,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | A5 | First real training run, results in `RESULTS.md`: editor 13.9% mean parameter error vs 25.2% for the mean prior; CMA-ES 7.5% on 30 envs | done | Titanicspike | [#4](https://github.com/calebwang26/robotics-env-calibration-layer/pull/4) |
 | A6 | More shapes (boxes, cylinders, L-shapes) & a held-out shape test. With the right shape in the simulator, unseen L-shapes are handled almost as well as boxes; training on mistaken shapes cuts the worst tenth of errors by a third to a half (L-shapes given their outline box: mass 6.5% / 40.3% -> 4.1% / 20.9%, median / worst tenth) | done | Titanicspike | [#55](https://github.com/calebwang26/robotics-env-calibration-layer/pull/55) |
 | A7 | GPU data generation (MuJoCo Warp). Not needed for this scene: 20k pairs take 15 s on CPU | not planned | Titanicspike | |
-| A8 | Active probing | todo | Titanicspike |  |
+| A8 | Active probing on MIT Push (rect1, C13's 20 folds): choosing the 5 calibration pushes to tell 256 particles apart cuts CMA-ES's held-out error by 0.28 mm [0.09, 0.53] & the editor's by 0.24 [0.07, 0.43] vs random pushes; the editor then ties the measured friction (+0.02 [-0.03, 0.08]) instead of losing by 0.26. Pins the center of mass (particle mean 18 vs 10 of 20 folds within 10 mm) but not table friction (about 1.0 vs 0.24). Calibration still never beats a good friction guess here. One object | done | Titanicspike | |
 | A9 | Differentiable scene (MJX) | todo | Titanicspike |  |
 | A10 | Gradient refinement | todo | Titanicspike |  |
 | A11 | Refinement comparison | todo | Titanicspike |  |

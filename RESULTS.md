@@ -3935,3 +3935,105 @@ The numbers found (truth for the center of mass: the center, uniform steel; meas
 
 1. **For pushes like these, use a good friction guess & don't calibrate**: Part B's friction (or a measured one) beats fitting from a few short pushes. Calibration needs pushes that make friction & center of mass show: longer, faster or off-center pushes (A8, active probing).
 2. **Test where calibration should pay:** force-driven or longer pushes on real data. MIT Push's 5 cm pushes & other surfaces would do, if its authors restore the folder links (`docs/answer_keys.md` question 1).
+
+## A8: choosing the calibration pushes (active probing) on MIT Push's real pushes (2026-12-21)
+
+**Choosing the 5 pushes helps both calibrators a lot, enough to close most of the gap to not calibrating, but not to beat it.** With pushes chosen to tell plausible numbers apart, CMA-ES's held-out error drops by 0.28 mm & the editor's by 0.24 mm against C13's random pushes (both intervals exclude 0). The editor on chosen pushes now ties the measured friction & the middle of the ranges (+0.02 mm [-0.03, +0.08] & +0.01 [-0.03, +0.07]), where on random pushes it lost by 0.26 & 0.25 mm. Center-of-mass estimates get much more plausible (particle estimate within 10 mm of the true center in 18 of 20 folds, against 10 with random pushes). But no calibrated row beats a good friction guess, & the friction the chosen pushes lead to is far from the measured one (CMA-ES: table friction about 1.0 against a measured 0.24).
+
+Rules: `docs/a8_rules.md` (commit 84e2392, before anything was scored). Code: `payoff/bench_a8.py`. Builds on A12 (`payoff/a12_editor.py`, its checkpoint unchanged).
+
+### Setup
+
+- **Fixed from C13 & A12:** the 20 folds & their 600 held-out pushes, the simulator & four numbers, CMA-ES (600 worlds from MuJoCo's defaults), A12's editor (6 worlds). Only which 5 pushes calibrate changes. A push type held out in a fold is never a candidate (311 candidates per fold).
+- **Particles:** 256 sets of the four numbers drawn evenly over the search box, each simulated on all 341 push types' commanded paths (2.5 min, none blew up).
+- **Choosing:** a set of pushes scores by how spread out the belief over the particles stays (particle j stays believed in proportion to exp(-D / (2 sigma^2)), D = C13's loss between simulations, sigma = 1.5 mm). **(O) offline:** greedily the 5 pushes lowering that spread most, from commands only. **(S) as it goes:** the same, but the belief is updated with each real recording before choosing the next push. **(R) random:** C13's own training pushes.
+- **Calibrators** on each set: CMA-ES, the editor, & the **particle mean** (the belief-weighted mean of the 256 particles after the 5 real recordings; no search).
+- A check before the run on a simulated block (no real outcome read): the spread left after 5 pushes was 0.34 with none, 0.21 with 5 random & 0.13 with 5 chosen offline.
+
+```
+uv run python -m payoff.bench_a8 particles   # 2.5 min on 20 processes
+uv run python -m payoff.bench_a8 score       # 5.5 min on 20 processes
+```
+
+### Results (600 held-out pushes, final pose when the pusher stops)
+
+| row | position, mm: median | mean | angle, deg: median | mean |
+|---|---|---|---|---|
+| CMA-ES (608 worlds), random (C13's) | 1.78 | 2.02 | 1.19 | 1.80 |
+| CMA-ES, chosen offline | 1.61 | 1.73 | 1.22 | 1.54 |
+| CMA-ES, chosen as it goes | 1.69 | 1.75 | 1.32 | 1.65 |
+| editor (6 worlds), random (C13's) | 1.73 | 1.91 | 1.00 | 1.75 |
+| editor, chosen offline | 1.60 | 1.67 | 1.07 | 1.49 |
+| editor, chosen as it goes | 1.66 | 1.74 | 1.24 | 1.56 |
+| particle mean, random (C13's) | 1.55 | 1.68 | 0.91 | 1.57 |
+| particle mean, chosen offline | 1.56 | 1.67 | 0.90 | 1.38 |
+| particle mean, chosen as it goes | 1.64 | 1.72 | 1.04 | 1.46 |
+| (a) MuJoCo defaults, nothing fitted | 1.70 | 1.75 | 1.36 | 1.62 |
+| (d) measured friction, nothing fitted | **1.49** | **1.65** | 0.83 | **1.33** |
+| (g) middle of the ranges, nothing fitted | 1.51 | 1.66 | **0.82** | **1.33** |
+
+The random-push CMA-ES & editor rows repeat A12's exactly (same machine).
+
+Paired differences of per-fold means, 95% bootstrap over the 20 folds (seed 0, 4,000):
+
+| first minus second | position, mm | angle, deg |
+|---|---|---|
+| CMA-ES: offline minus random | **-0.28 [-0.53, -0.09]** | **-0.26 [-0.44, -0.08]** |
+| CMA-ES: as it goes minus random | **-0.27 [-0.50, -0.07]** | -0.16 [-0.35, +0.03] |
+| editor: offline minus random | **-0.24 [-0.43, -0.07]** | **-0.26 [-0.53, -0.04]** |
+| editor: as it goes minus random | **-0.17 [-0.37, -0.01]** | -0.19 [-0.49, +0.05] |
+| particle mean: offline minus random | -0.01 [-0.06, +0.05] | **-0.19 [-0.35, -0.05]** |
+| particle mean: as it goes minus random | +0.04 [-0.01, +0.10] | -0.11 [-0.30, +0.05] |
+| CMA-ES offline minus (d) measured | +0.08 [+0.02, +0.15] | +0.21 [+0.13, +0.29] |
+| CMA-ES as it goes minus (d) | +0.10 [+0.03, +0.18] | +0.31 [+0.22, +0.40] |
+| editor offline minus (d) | +0.02 [-0.03, +0.08] | +0.16 [+0.09, +0.22] |
+| editor as it goes minus (d) | +0.09 [+0.02, +0.16] | +0.22 [+0.13, +0.32] |
+| particle offline minus (d) | +0.02 [-0.01, +0.06] | +0.05 [+0.00, +0.09] |
+| particle as it goes minus (d) | +0.08 [+0.02, +0.13] | +0.13 [+0.06, +0.20] |
+| CMA-ES offline minus (g) middle | +0.07 [+0.01, +0.14] | +0.22 [+0.14, +0.29] |
+| CMA-ES as it goes minus (g) | +0.09 [+0.02, +0.16] | +0.32 [+0.23, +0.40] |
+| editor offline minus (g) | +0.01 [-0.03, +0.07] | +0.16 [+0.10, +0.23] |
+| editor as it goes minus (g) | +0.08 [+0.01, +0.15] | +0.23 [+0.14, +0.32] |
+| particle offline minus (g) | +0.01 [-0.02, +0.05] | +0.05 [+0.01, +0.10] |
+| particle as it goes minus (g) | +0.06 [+0.01, +0.12] | +0.14 [+0.06, +0.21] |
+
+The numbers found (truth for the center of mass: the center; measured friction 0.24 table & 0.25 pusher):
+
+| median over folds [min, max] | table friction | pusher friction | center of mass from center, mm | folds within 10 mm |
+|---|---|---|---|---|
+| CMA-ES, random | 0.359 [0.058, 1.5] | 0.21 [0.053, 1.5] | 25.8 [7.7, 55] | 2 of 20 |
+| CMA-ES, offline | 0.992 [0.832, 1.5] | 0.535 [0.050, 1.5] | 17.0 [1.2, 41] | 2 of 20 |
+| CMA-ES, as it goes | 1.09 [0.829, 1.5] | 0.231 [0.050, 1.5] | 15.7 [7.6, 42.7] | 8 of 20 |
+| editor, random | 0.269 [0.054, 0.794] | 0.147 [0.05, 0.429] | 17.1 [0.6, 42.2] | 4 of 20 |
+| editor, offline | 0.609 [0.136, 1.29] | 0.186 [0.087, 0.745] | 10.8 [4.3, 31.8] | 8 of 20 |
+| editor, as it goes | 1.07 [0.466, 1.18] | 0.205 [0.067, 1.08] | 11.8 [4.1, 33.6] | 7 of 20 |
+| particle mean, random | 0.318 [0.215, 0.639] | 0.255 [0.174, 0.362] | 9.5 [2.6, 28.2] | 10 of 20 |
+| particle mean, offline | 0.481 [0.381, 0.605] | 0.281 [0.261, 0.364] | 4.7 [2.7, 13.4] | 18 of 20 |
+| particle mean, as it goes | 0.819 [0.506, 0.989] | 0.216 [0.147, 0.329] | 9.4 [1.1, 15.5] | 10 of 20 |
+
+**Which pushes were chosen** (contact point s along the side, 0 to 1; angle t, rad; counts over 20 folds x 5). Offline: s=0.3 t=+0.4 (19), s=1.0 t=+0.1 (18), s=0.4 t=0 (17), s=0.6 t=0 (16), s=0.7 t=0 (15). As it goes: s=0.4 t=0 (17), s=0.6 t=0 (16), s=0.0 t=+0.1 (16), s=0.6 t=+0.3 (15), s=0.6 t=+0.2 (13). Mostly near-straight pushes spread along the side & at the corners, not the steep pushes we expected.
+
+### Verdict (rules fixed before the run)
+
+- **(i) Does choosing help? Yes for CMA-ES & the editor, both ways of choosing** (all four intervals exclude 0; -0.17 to -0.28 mm). For the particle mean, not shown in position (it was already the best calibrator on random pushes), though offline choice helps its angle (-0.19 degrees).
+- **(ii) Does calibration then earn its place? No, even with chosen pushes, on this data.** No calibrated row beats both (d) & (g) in position; the best (editor offline, particle offline) tie them (+0.01 to +0.02 mm, intervals including 0), & all are worse in angle.
+- **(iii) Plausible numbers: chosen pushes pin the center of mass for the particle mean (18 against 10 folds within 10 mm) & CMA-ES as it goes (8 against 2).** The editor gains 4 folds offline (8 against 4), one short of the rule.
+
+### What this shows
+
+- **Which pushes you make matters as much as how you calibrate.** Choosing the pushes cut CMA-ES's & the editor's held-out error by 0.2 to 0.3 mm, more than any difference between calibrators found in C13 or A12, & turned the editor's 0.26 mm loss to the measured friction into a tie.
+- **Chosen pushes pin the center of mass, not the table friction.** The center of mass comes out much closer to the truth, but the table friction rises to about 0.5 to 1.1 against a measured 0.24. Straight-on pushes along the side tell where the block turns, which the center of mass decides, while in these slow pushes the table friction mostly trades off with the simulator's contact gap. A good friction guess plus a center of mass from chosen pushes is the natural next combination.
+- **The particle mean is the steadiest calibrator here**, with no search (256 precomputed simulations per push type): best on random pushes & tied with the best on chosen ones, with the most plausible numbers. The editor on chosen pushes matches it in position with 6 worlds.
+- **Choosing as it goes is not better than choosing offline** here; reading the real recordings before the next choice led to a higher, less plausible table friction. A real-to-simulation gap makes the belief update overconfident (sigma = 1.5 mm is a guess).
+
+### Limits
+
+- One object (rect1), one surface (plywood), 1 cm quasi-static pushes; the folds share both. Only push types MIT Push recorded could be chosen; a robot could also choose longer or faster pushes.
+- The selection's settings (sigma, 256 particles, greedy choice) were fixed guesses, not tuned; offline choices are nearly the same in every fold, so the 20 folds are not 20 independent designs.
+- Six chosen-push rows were compared with (d) & (g); none passed, so multiple comparisons do not change the verdict.
+
+### What this suggests next
+
+1. **Combine a friction guess with chosen pushes:** fix the friction at Part B's (or a measured) value & calibrate only the center of mass from chosen pushes. That is where the chosen pushes carried information.
+2. **Choose pushes in A19 & the robot plan:** whatever calibrates on the real arm, choose its pushes with this rule rather than at random.
+3. Real pushes that are longer or force-driven remain untested (MIT Push's other data is behind dead links).
