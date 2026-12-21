@@ -3849,3 +3849,89 @@ Reproduce (downloads in `data/c13/mitpush_raw/`, not committed; URLs in `physest
 ```
 uv run python -m payoff.bench_c13 --processes 7     # ~3 min on the M1 Pro
 ```
+
+## A12: Part A's editor on real pushes (MIT Push, rect1 on plywood) (2026-12-21)
+
+**On real pushes the editor does no better than CMA-ES & worse than not fitting at all.** Trained in C13's replay scene & calibrating from MuJoCo's defaults with 6 simulated worlds, it predicts held-out pushes about as well as CMA-ES with 600 (-0.10 mm [-0.24, +0.01], not shown different) & its numbers wander less (center of mass a median 17 mm from the plate's center against 26 mm; frictions never above 0.8). But both lose to the dataset's measured friction (+0.26 mm) & to simply taking the middle of the search ranges (+0.25 mm, editor minus middle). Started from the measured friction, the editor makes it worse (+0.26 mm). Five 1 cm pushes do not hold enough about friction & center of mass to beat a sensible default, & whatever is fitted soaks up the contact gap instead. One object on one surface: one real data point.
+
+Rules: `docs/a12_rules.md` (commit 26cf31e, before any training or scoring). Code: `payoff/a12_editor.py` (the editor in C13's scene), `payoff/bench_a12.py` (steps & scoring).
+
+### Setup
+
+- **C13's, unchanged:** data, the 20 folds (5 training & 30 held-out pushes each, 600 held-out), simulator, four numbers & ranges, loss & metric; conditions (a) to (d) rerun in the same run.
+- **The editor:** `editor/model.py`, unchanged code, for this scene: 5 pushes x 10 frames, object x, y & angle in, pusher x, y as the action, outputs C13's four numbers (both frictions on a log scale, center of mass). A17's force-driven editor cannot be used in this position-controlled scene, so this is a new one with the same recipe: 200,000 simulated pairs (truth drawn evenly over CMA-ES's search box; first guess defaults a fifth, close a third, otherwise random), each with 5 **recorded pusher paths** of random side-0 push types (commands only; no real outcome is ever used in training), camera noise up to 0.5 mm & 0.5 degrees, 30 epochs, one seed. Generation 50.5 min on 22 processes (shared with another job), training 13.4 min on the RTX 5060 Ti. Simulated validation error after training, % of each range: table friction 9.1, pusher friction 11.4, center of mass 3.3 & 5.7.
+- **New rows:** (e) the editor from MuJoCo's defaults (as CMA-ES starts), 5 rounds of self-correction keeping the round that fits the training pushes best, 6 worlds; (e1) its first round only; (f) the editor from the measured friction; (g) both frictions at the middle of the log range (0.274) & the center of mass at the center, nothing fitted: about what an editor that learned nothing from the pushes would answer, & it happens to lie near the measured friction.
+
+```
+uv run python -m payoff.bench_a12 generate   # ~15 to 50 min on 22 processes
+uv run python -m payoff.bench_a12 train      # ~13 min on the RTX 5060 Ti
+uv run python -m payoff.bench_a12 score      # ~5 min on 20 processes
+```
+
+### Results (600 held-out pushes, final pose when the pusher stops)
+
+| condition | position, mm: median | mean | % of push travel: median | mean | angle, deg: median | mean |
+|---|---|---|---|---|---|---|
+| (a) MuJoCo defaults, true mass | 1.70 | 1.75 | 16.9 | 17.4 | 1.36 | 1.62 |
+| (b) CMA-ES: frictions & center of mass (608 worlds) | 1.78 | 2.02 | 17.7 | 20.1 | 1.19 | 1.80 |
+| (c) as (b) + contact settings (605 worlds) | 1.74 | 1.91 | 17.3 | 19.0 | 1.30 | 1.88 |
+| (d) dataset's measured friction, nothing fitted | **1.49** | **1.65** | **14.8** | **16.4** | 0.83 | **1.33** |
+| (e) editor from defaults (6 worlds) | 1.73 | 1.91 | 17.2 | 19.0 | 1.00 | 1.75 |
+| (e1) its first round only (1 world) | 1.71 | 1.91 | 17.1 | 19.0 | 0.97 | 1.72 |
+| (f) editor from measured friction (6 worlds) | 1.68 | 1.91 | 16.7 | 19.0 | 0.98 | 1.73 |
+| (g) middle of the search ranges, nothing fitted | 1.51 | 1.66 | 15.0 | 16.5 | **0.82** | **1.33** |
+| reference: the object does not move | 5.04 | 4.74 | 50.0 | 47.1 | 3.14 | 3.05 |
+| reference: repeat floor | 0.64 | 0.76 | 6.4 | 7.6 | 0.49 | 0.71 |
+| reference: C10's invented contact change (sim vs sim) | 0.74 | 0.74 | 7.4 | 7.4 | 0.73 | 1.01 |
+
+Paired differences of per-fold means, 95% bootstrap over the 20 folds (seed 0, 4,000):
+
+| first minus second | position, mm | angle, deg |
+|---|---|---|
+| (e) editor minus (b) CMA-ES | -0.10 [-0.24, +0.01] | -0.05 [-0.25, +0.23] |
+| (e) editor minus (a) defaults | +0.16 [-0.01, +0.36] | +0.13 [-0.08, +0.41] |
+| (e) editor minus (d) measured | **+0.26 [+0.09, +0.47]** (editor worse) | **+0.42 [+0.19, +0.71]** |
+| (e) editor minus (g) middle | **+0.25 [+0.08, +0.46]** (editor worse) | **+0.42 [+0.20, +0.72]** |
+| (f) editor from measured minus (d) measured | **+0.26 [+0.08, +0.46]** (worse) | **+0.40 [+0.17, +0.70]** |
+| (f) editor from measured minus (b) CMA-ES | -0.11 [-0.26, +0.01] | -0.07 [-0.28, +0.20] |
+
+The numbers found (truth for the center of mass: the center, uniform steel; measured friction 0.24 table & 0.25 pusher):
+
+| median over folds [min, max] | table friction | pusher friction | center of mass from center, mm | folds within 10 mm |
+|---|---|---|---|---|
+| (b) CMA-ES | 0.359 [0.058, 1.5] | 0.21 [0.053, 1.5] | 25.8 [7.7, 55] | 2 of 20 |
+| (e) editor from defaults | 0.269 [0.054, 0.794] | 0.147 [0.05, 0.429] | 17.1 [0.6, 42.2] | 4 of 20 |
+| (e1) its first round | 0.291 [0.054, 0.794] | 0.127 [0.05, 0.379] | 17.9 [1.4, 44.5] | 4 of 20 |
+| (f) editor from measured | 0.277 [0.05, 0.799] | 0.138 [0.05, 0.408] | 19.1 [1.3, 42.4] | 5 of 20 |
+
+### Verdict (rules fixed before the run)
+
+- **(i) Editor against CMA-ES: not shown different** (-0.10 mm, interval [-0.24, +0.01] just includes 0), with 6 worlds instead of 608.
+- **(ii) Did it read the pushes? Not usefully:** the editor is *worse* than the middle of its ranges (+0.25 mm [0.08, 0.46]). The pushes moved its answer away from a good default, not toward the truth.
+- **(iii) Plausible numbers: not "more plausible" by the rule** (4 folds within 10 mm against 2; the rule needed 5 more). Its numbers do wander less: center of mass a median 17 mm off against 26 mm, & no friction above 0.8 where CMA-ES hit the 1.5 bound. Still, 17 mm off-center on a uniform plate is far from right.
+- **(iv) Against the measured friction:** the editor does not improve a good measured start; it makes it worse (+0.26 mm [0.08, 0.46]).
+
+### What this shows
+
+- **Here, fitting anything from 5 short pushes hurts, whichever calibrator does it.** The two "nothing fitted" rows with sensible frictions, (d) & (g), are the best & equal (1.49 & 1.51 mm). Every fitted row, CMA-ES or editor, lands between 1.68 & 1.78 mm. C13's reading holds for the editor too: in slow position-controlled pushes of 1 cm, friction & center of mass barely show, so the fit chases the contact gap & the noise.
+- **The editor is a cheaper, calmer CMA-ES, not a better one, on real data.** It matches CMA-ES with 1% of the simulations & keeps its numbers in a narrower band, the learned-prior effect A12 hoped for, but that is not enough to beat a good default.
+- **Self-correction adds nothing here:** the first round alone (e1, 1 world) is as good as 5 rounds (e).
+- **The editor fits the training pushes less closely than CMA-ES** (median loss 1.9e-6 against 1.3e-6 m^2) yet predicts held-out pushes no worse: CMA-ES's closer fit is partly overfitting, as C13 found.
+
+### Reproducing C13 & crash fixes
+
+- (a), (d) & all three reference rows repeat C13 exactly, so the folds are C13's. **CMA-ES's rows do not**: (b) 1.78 / 2.02 mm here against C13's 1.71 / 1.91, (c) 1.74 / 1.91 against 1.68 / 1.91. Same seeds & code; this machine is Windows, C13's a Mac, & MuJoCo's last bits differ, which CMA-ES's search amplifies. So C13's "(b) is worse than defaults by 0.15 mm" is itself about the size of the platform difference. The editor's comparison uses this run's (b); against C13's (b) mean (1.91 mm) the editor ties (1.91).
+- The authors' flagged-push list has 11 entries, not the 19 C13's write-up says; since C13's folds are reproduced exactly, C13 used the same 11.
+- **Crash fix (`8e94faf`):** the first pair generation stopped on MuJoCo's "Could not allocate memory" inside one worker, while another job was using the machine. A MuJoCo engine error in a replay now counts as blown up (pairs redrawn, scored as no motion). The rerun redrew 0 pairs & no scored prediction blew up, so the fix changed nothing in the data.
+- (g) predicts no motion for 9 of 600 held-out pushes (steep pushes at 1.1 to 1.5 rad that the simulated pusher slides past at friction 0.274). These are real predictions, not blow-ups.
+
+### Limits
+
+- One object (rect1) on one surface (plywood), 1 cm quasi-static position-controlled pushes; the folds share both, so intervals describe the choice of pushes. The rest of MIT Push (other objects & surfaces, longer pushes) is behind dead folder links.
+- A new editor for a position-controlled pusher, so this tests the method, not A17's checkpoint. One seed.
+- The training ranges are CMA-ES's search box, so (g) is what an editor that ignored the pushes would say on average; it beats the editor partly because the box's middle happens to sit near the measured friction. With a box centered elsewhere (g) would do worse, but the editor's answers would also move.
+
+### What this suggests next
+
+1. **For pushes like these, use a good friction guess & don't calibrate**: Part B's friction (or a measured one) beats fitting from a few short pushes. Calibration needs pushes that make friction & center of mass show: longer, faster or off-center pushes (A8, active probing).
+2. **Test where calibration should pay:** force-driven or longer pushes on real data. MIT Push's 5 cm pushes & other surfaces would do, if its authors restore the folder links (`docs/answer_keys.md` question 1).
