@@ -200,10 +200,14 @@ def updated(sim, belief, pushes, rng, budget=UPDATE, temper=None, share=None, gu
 
 # --- choosing pushes ---------------------------------------------------------------
 
-def outlook(sim, models, pushes):
+def outlook(sim, models, pushes, max_tilt=None):
     """Simulate every push in every world: (paths [worlds, pushes, frames, 3],
-    unsafe [worlds, pushes]). Unsafe: the box tips, leaves the camera's view, or
-    the simulation blows up."""
+    unsafe [worlds, pushes]). Unsafe: the box leans more than max_tilt (default
+    MAX_TILT; math.inf allows any, for objects that roll), leaves the camera's
+    view, or the simulation blows up."""
+    max_tilt = MAX_TILT if max_tilt is None else max_tilt
+    # From half a turn on, no lean is too much.
+    most = math.sin(max_tilt / 2) if max_tilt < math.pi else math.inf
     w, k = len(models), len(pushes.force_xy)
     start = start_state(sim)
     states = sim.push([m for m in models for _ in range(k)], np.tile(start, (w * k, 1)),
@@ -216,7 +220,7 @@ def outlook(sim, models, pushes):
     lean_x = -a * x0 + b * w0 - c * z0 + d * y0
     lean_y = -a * y0 + b * z0 + c * w0 - d * x0
     with np.errstate(invalid="ignore"):
-        fine = ((np.hypot(lean_x, lean_y) < math.sin(MAX_TILT / 2))
+        fine = ((np.hypot(lean_x, lean_y) < most)
                 & (np.linalg.norm(xy, axis=-1) < LOST_DISTANCE)).all(axis=1)
     pose = np.concatenate([xy, yaw_of(quat)[..., None]], axis=-1)[:, OBSERVE_EVERY - 1::OBSERVE_EVERY]
     return pose.reshape(w, k, -1, 3), ~fine.reshape(w, k)
@@ -274,19 +278,19 @@ class Chosen:
     risk: tuple           # believed chance that each chosen push was unsafe
 
 
-def choose_pushes(sim, estimate, n, act, rng, score=True, temper=None, share=None):
+def choose_pushes(sim, estimate, n, act, rng, score=True, temper=None, share=None, max_tilt=None):
     """Choose, make & learn from n pushes, one at a time.
 
     act(push, k) -> the push with its recording (`Pushes.seen`): the real world, the only
     thing asked about it. The first k of n pushes do not depend on n. score=False
     takes a random safe candidate instead: the control that separates "sized to
-    what has been learned" from "chosen".
+    what has been learned" from "chosen". max_tilt: see `outlook`.
     """
     belief, made, used, worlds, risks = prior_belief(sim, estimate), [], 0, [], []
     for k in range(n):
         offered = candidate_pushes(sim, belief, estimate, rng)
         z = belief.draw(rng, PARTICLES, *limits(sim, belief))
-        paths, unsafe = outlook(sim, [sim.model_with(belief.params(v)) for v in z], offered)
+        paths, unsafe = outlook(sim, [sim.model_with(belief.params(v)) for v in z], offered, max_tilt)
         used += PARTICLES * len(offered.force_xy)
         risk = unsafe.mean(axis=0)
         safe = np.flatnonzero(risk <= max(MAX_RISK, risk.min()))

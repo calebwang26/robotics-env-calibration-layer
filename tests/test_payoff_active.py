@@ -100,6 +100,12 @@ def test_tipping_and_leaving_are_unsafe():
         paths, unsafe = ac.outlook(tall, models, pushes)
         assert unsafe.tolist() == [[False, True]]
         assert np.allclose(paths[:, 0], box_paths(tall, models, pushes)[:, 0])
+        # max_tilt: the default is MAX_TILT; inf lets the object turn over, not leave the view.
+        lean = Pushes(np.repeat(push.pusher_xy, 2, axis=0), np.concatenate([10 * along, 25 * along]))
+        near = np.linalg.norm(np.nan_to_num(box_paths(tall, models, lean)[0, :, :, :2], nan=9), axis=-1).max(axis=1) < 1
+        assert ac.outlook(tall, models, lean, ac.MAX_TILT)[1].tolist() == ac.outlook(tall, models, lean)[1].tolist()
+        assert ac.outlook(tall, models, lean)[1][0, 0] and near[0]
+        assert ac.outlook(tall, models, lean, math.inf)[1][0].tolist() == (~near).tolist()
     finally:
         tall.close()
 
