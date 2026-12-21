@@ -76,6 +76,7 @@ from eval.answer_keys import ycb_mass
 from payoff import metrics
 from payoff.calibrate import CmaCalibrator, MapCalibrator, footprint, observe, plan_pushes
 from payoff.env import BOX_ID, BOX_SIZE, Simulator, initial_state
+from payoff.median import centred_on_median
 from payoff.experiment import (TARGET_DISTANCE, TARGET_YAW, Condition, final_errors, make_belief,
                                make_estimate)
 from payoff.planner import PlannerConfig, run_closed_loop, run_open_loop
@@ -193,9 +194,10 @@ def draw_episode(rng, obj):
 
 
 def starting_estimate(start, true, obj):
-    """What is believed before any test push."""
+    """What is believed before any test push. Part B's mass & friction are given
+    as the middle of their lognormals (C11), not the mean; see payoff/median.py."""
     if start == "part_b":
-        return obj["part_b"]
+        return centred_on_median(obj["part_b"])
     if start == "defaults":
         nothing = Condition("", mass="default", friction="default", com="default")
         return on_table(make_estimate(nothing, true, None)[0].params, obj["size"])

@@ -44,7 +44,7 @@ from envs import noise
 from estimates import load
 from eval.answer_keys import ycb_mass
 from payoff import real_objects as ro
-from payoff.calibrate import OBSERVE_EVERY, Pushes, plan_pushes
+from payoff.calibrate import OBSERVE_EVERY, Pushes, plan_pushes, start_state
 from payoff.env import (BOX_ID, BOX_QUAT, BOX_XY, LOST_DISTANCE, PUSHER_RADIUS, Simulator,
                         initial_state, pushing_xml, yaw_of)
 from payoff.experiment import TARGET_DISTANCE, TARGET_YAW, Condition, make_belief
@@ -221,19 +221,24 @@ def box_size_for(measured, scan_size):
     return (rest[0], rest[1], measured[up])
 
 
-def prepare(obj, folder=MESH_DIR):
-    """Pose the scan & work out everything reality needs. Returns a copy of obj with
-    size (the planner's box), scan_size, com (from the box center), inertia (at the
-    true mass), footprint (hull in the body frame), mesh (the posed STL) & checks."""
-    with open(fetch_mesh(obj["scan"], folder), "rb") as f:
-        tris = read_stl_bytes(f.read())
+def pose_scan(tris):
+    """Turn the scan about z so its footprint's smallest enclosing rectangle has its
+    longer side along x, & move it so its bounding-box center is the origin (the
+    body frame). Returns (triangles, size of the bounding box)."""
     t = footprint_angle(hull_2d(tris.reshape(-1, 3)[:, :2]))
     rot = np.array([[math.cos(t), -math.sin(t), 0], [math.sin(t), math.cos(t), 0], [0, 0, 1]])
     tris = tris @ rot.T
     pts = tris.reshape(-1, 3)
     lo, hi = pts.min(0), pts.max(0)
-    tris = tris - (lo + hi) / 2          # body frame: the scan's bounding-box center
-    scan_size = tuple(float(x) for x in hi - lo)
+    return tris - (lo + hi) / 2, tuple(float(x) for x in hi - lo)
+
+
+def prepare(obj, folder=MESH_DIR):
+    """Pose the scan & work out everything reality needs. Returns a copy of obj with
+    size (the planner's box), scan_size, com (from the box center), inertia (at the
+    true mass), footprint (hull in the body frame), mesh (the posed STL) & checks."""
+    with open(fetch_mesh(obj["scan"], folder), "rb") as f:
+        tris, scan_size = pose_scan(read_stl_bytes(f.read()))
     volume, com, second = mass_properties(tris)
     centered = second - volume * np.outer(com, com)
     inertia = (np.trace(centered) * np.eye(3) - centered) * obj["mass_kg"] / volume
@@ -410,35 +415,42 @@ def run_episode(sim, real_sim, start, seed, obj, rows=ROWS, config=PlannerConfig
     target = distance * np.array([math.cos(direction), math.sin(direction)])
     true = true_numbers(obj, friction)
     real, config = real_sim.model_with(friction), ro.planner_config(obj["size"], config)
-    box_start = initial_state(sim.base)
     out = {"seed": seed, "object": obj["scan"], "true": true,
            "do_nothing": float(np.linalg.norm(target)), "rows": {}}
     for row in rows:
-        estimate, worlds = ro.starting_estimate(row.start, true, obj), 0
-        if row.pushes:
-            pushes = recorded_pushes(sim, real_sim, real, start, estimate, seed, row.pushes)
-            calibrate = ro.make_calibrator(sim, row, seed)
-            estimate = calibrate(estimate, pushes)
-            worlds = getattr(calibrate, "worlds_used", 0)
-        belief, _ = make_belief(sim, Condition("mean planning"), estimate, None, None)
-        plan_rng = np.random.default_rng([seed, 1])
-        commands, _ = plan(sim, belief, box_start, target, TARGET_YAW, config, plan_rng)
-        opened = execute(real_sim, real, start, commands)
-        state = start
-        for k in range(config.n_pushes):  # closed loop: look, re-plan the rest, push once
-            if k:
-                if real_error(state, target)[1]:
-                    break
-                commands, _ = plan(sim, belief, seen_as_box(sim, state), target, TARGET_YAW,
-                                   config, plan_rng, n_pushes=config.n_pushes - k)
-            state = execute(real_sim, real, state, commands[:1])
-        open_pos, open_lost = real_error(opened, target)
-        closed_pos, closed_lost = real_error(state, target)
-        out["rows"][row.name] = {
-            "open": open_pos, "open_lost": open_lost, "closed": closed_pos,
+        out["rows"][row.name] = play_row(sim, real_sim, real, start, target, true, obj, row, seed,
+                                         config)
+    return out
+
+
+def play_row(sim, real_sim, real, start, target, true, obj, row, seed, config):
+    """One row on one draw: calibrate if the row pushes, plan in `sim`, push in reality.
+    `true` & obj["size"] are in `sim`'s own terms (payoff/bench_c12.py passes a scan world)."""
+    box_start = start_state(sim)
+    seen = getattr(sim, "seen", None) or (lambda state: seen_as_box(sim, state))
+    estimate, worlds = ro.starting_estimate(row.start, true, obj), 0
+    if row.pushes:
+        pushes = recorded_pushes(sim, real_sim, real, start, estimate, seed, row.pushes)
+        calibrate = ro.make_calibrator(sim, row, seed)
+        estimate = calibrate(estimate, pushes)
+        worlds = getattr(calibrate, "worlds_used", 0)
+    belief, _ = make_belief(sim, Condition("mean planning"), estimate, None, None)
+    plan_rng = np.random.default_rng([seed, 1])
+    commands, _ = plan(sim, belief, box_start, target, TARGET_YAW, config, plan_rng)
+    opened = execute(real_sim, real, start, commands)
+    state = start
+    for k in range(config.n_pushes):  # closed loop: look, re-plan the rest, push once
+        if k:
+            if real_error(state, target)[1]:
+                break
+            commands, _ = plan(sim, belief, seen(state), target, TARGET_YAW,
+                               config, plan_rng, n_pushes=config.n_pushes - k)
+        state = execute(real_sim, real, state, commands[:1])
+    open_pos, open_lost = real_error(opened, target)
+    closed_pos, closed_lost = real_error(state, target)
+    return {"open": open_pos, "open_lost": open_lost, "closed": closed_pos,
             "closed_lost": closed_lost, "worlds": worlds,
             "believed": {n: p.mean for n, p in estimate.params.items()}}
-    return out
 
 
 def run_object(job):

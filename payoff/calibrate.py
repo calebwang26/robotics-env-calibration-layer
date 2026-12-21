@@ -71,6 +71,13 @@ def footprint(size):
     return math.sqrt(size[0] * size[1])
 
 
+def start_state(sim):
+    """Where every test push starts: the world's own `start` if it has one (C12's scan
+    world is told the object's observed resting pose), else the box at rest at the origin."""
+    start = getattr(sim, "start", None)
+    return initial_state(sim.base) if start is None else start
+
+
 def plan_pushes(sim, estimate, n, rng):
     """n pushes in random directions, a little off-center so the box also turns,
     with a force suited to the estimated mass & friction."""
@@ -78,7 +85,7 @@ def plan_pushes(sim, estimate, n, rng):
     offset = rng.uniform(-OFFSET_FRACTION, OFFSET_FRACTION, n) * footprint(sim.size)
     drive = rng.uniform(*DRIVE_RANGE, n)
     along = np.stack([np.cos(angle), np.sin(angle)], axis=1)
-    start = np.tile(initial_state(sim.base), (n, 1))
+    start = np.tile(start_state(sim), (n, 1))
     weight = estimate.params["mass"].mean * G
     force = weight * estimate.params["friction"].mean + (weight + PUSHER_MASS * G) * drive
     return Pushes(pusher_start(start, along, offset, sim.size), force[:, None] * along)
@@ -87,7 +94,7 @@ def plan_pushes(sim, estimate, n, rng):
 def box_paths(sim, models, pushes):
     """Simulate every push in every world: [worlds, pushes, frames, 3]."""
     w, k = len(models), len(pushes.force_xy)
-    start = np.tile(initial_state(sim.base), (w * k, 1))
+    start = np.tile(start_state(sim), (w * k, 1))
     path = sim.push([m for m in models for _ in range(k)], start,
                     np.tile(pushes.pusher_xy, (w, 1)), np.tile(pushes.force_xy, (w, 1)),
                     whole_path=True)[:, OBSERVE_EVERY - 1::OBSERVE_EVERY]

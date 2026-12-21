@@ -10,6 +10,7 @@ from estimates import ParamEstimate
 from payoff import real_objects as ro
 from payoff.calibrate import CmaCalibrator, box_paths, observe, path_loss, plan_pushes
 from payoff.env import Simulator, box_error, distance_to_box, initial_state, pusher_start, size_of
+from payoff.median import lognormal_median
 from payoff.planner import PlannerConfig
 
 SIZE = (0.175, 0.089, 0.038)  # the sugar box, lying down
@@ -70,7 +71,8 @@ def test_episode_is_repeatable_and_scores_every_condition(sim):
     first = ro.run_episode(sim, 4000, make_object(), rows, config)
     assert first == ro.run_episode(sim, 4000, make_object(), rows, config)
     assert first["true"]["mass"] == 0.514
-    assert first["rows"]["Part B"]["believed"]["mass"] == 0.4
+    # C11: Part B's mass is planned from the middle of its lognormal (mean 0.4, std 0.1)
+    assert first["rows"]["Part B"]["believed"]["mass"] == pytest.approx(lognormal_median(0.4, 0.1))
     assert first["rows"]["truth"]["believed"] == first["true"]
     assert first["rows"]["tiny"]["worlds"] == 16  # CMA-ES finishes the round it is in
 
