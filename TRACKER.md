@@ -78,7 +78,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B33 | Label reading: a weight's own label decides item or shipping (91 g scissors page now read right), unit, pack-count & generic-word matching fixes. Over all cached Benchmark v1 pages every changed reading is right. Side effect: the scissors get no search mass at all, since only the word "TITANIUM" tied any page to them | done | coding agent | [#77](https://github.com/calebwang26/robotics-env-calibration-layer/pull/77) |
 | B34 | Search result combined with the photo guess instead of replacing it, wider range when they disagree, challenge pages not counted as read. Offline replay of the 14 Benchmark v1 objects: only two change (pitcher slightly worse, flat screwdriver better), so no accuracy gain is shown yet; a live run may differ | done | coding agent | [#79](https://github.com/calebwang26/robotics-env-calibration-layer/pull/79) |
 | B35 | Photo guess: keep the estimator's own center for unfamiliar photos (widen only), range that grows when the two guesses disagree, combined guess when size is missing, impossible sizes refused, photo rotation & transparency. Regression check on already-used objects only; ranges on ABO are now slightly too narrow (68% range covers 65%, 95% covers 91%) | done | coding agent | [#80](https://github.com/calebwang26/robotics-env-calibration-layer/pull/80) |
-| B36 | Fresh check of B33 to B35: old against new weight guesses on objects with measured weights that no earlier test or audit looked at. Rules & cost estimate first; the paid run waits for the master agent's go | in progress | coding agent | [#83](https://github.com/calebwang26/robotics-env-calibration-layer/pull/83) |
+| B36 | Fresh check of the photo guess (B35) on 380 objects with known weights never used before (88 products, 292 museum pieces). **Better by the rules:** mean abs log error 0.444 to 0.409 with a size (-0.035 [-0.053, -0.018]), 0.841 to 0.617 without (-0.225 [-0.284, -0.166]). Covers the photo guess only; B33 & B34 (web search) have no fresh check: 40 products would cost about $3.40 & still not tell the paths apart | done | coding agent | [#83](https://github.com/calebwang26/robotics-env-calibration-layer/pull/83) |
 | B16 | Friction table fix pass. Uncertainty now honest (truth inside 1 std 68%, 2 std 97% over 37 measured values, up from 23% & 65% on IDPP). Best guess beats the default only when the counter-surface is known (0.107 vs 0.159); with it unknown the table is no better than the default | done | coding agent 2 | [#25](https://github.com/calebwang26/robotics-env-calibration-layer/pull/25) |
 
 ## Part C: joining the two & showing the payoff
@@ -131,7 +131,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 ## Follow-ups noticed in review (Part B)
 
 - From B34: `eval/answer_keys/ycb_mass.py` scores the mean of search's mass, which now sits 0.1% to 12% above the listed weight; it should score the median. `replay_part_b` in `payoff/real_objects.py` uses an online cache, so it may refetch saved 503s.
-- From B34 & B35: the changes need a small paid check on fresh weighed objects before any accuracy gain is claimed.
+- From B36, seen after the run & not a tested claim: on the 88 products with a size the vision model's answer alone beat the combined guess (0.359 against 0.408), on museum pieces it lost (0.512 against 0.410). Legible labels may explain it. Following it up needs its own rules & other objects.
 - From B33: "Item Package Dimensions" still passes as the item's size (the package-word guard was fixed for weights only); a quote with both an opening width & a pull-out distance still passes the drawer-travel check.
 - ABO weights are seller-entered & noisy (1.0 lb is the most common value); item weight can't be told apart from packaged weight in the metadata.
 - Only 29.3% of ABO listings have all three dimensions, which is what limits the usable set.
@@ -256,7 +256,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $7.49 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59), under $0.05 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $7.70 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21), under $0.05 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -272,3 +272,4 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-20 | B24: support-surface recognition, 239 vision requests | up to $3 | about $0.12 |
 | 2026-12-20 | B26: container & rated-load page reader, 117 requests | up to $3 | about $0.10 |
 | 2026-12-20 | B28: live reverse image test, 10 objects, two runs (110 Anthropic requests; 10 Google photos, plus 1 key check) | up to $2 (API) | about $0.40 (API); Google $0.04 at list price, inside the free units |
+| 2026-12-21 | B36: photo guess, old against new on 380 fresh objects, 847 requests | up to $0.50 | $0.21 |
