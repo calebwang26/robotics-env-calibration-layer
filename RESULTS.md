@@ -3672,3 +3672,44 @@ uv run --env-file <repo .env> python -m eval.bench_v1_mass     # paid, cached: P
 uv run python -m eval.bench_v1_mass --score
 uv run python -m payoff.bench_v1                               # 420 episodes x 15 rows, ~26 min on 7 processes
 ```
+
+## C11: plan from the median of Part B's mass, not its mean (2026-12-21)
+
+**What changed.** Part B writes a mass as the mean & std of a lognormal; for a wide spread the mean sits far above the median (bowl: 385 g median, 967 g mean). C6 & Benchmark v1 planned with, sized test pushes from, & started CMA-ES & the editor at that mean. `payoff/median.py` now hands them the median exp(mu), mu = ln(mean) - s2/2, s2 = ln(1 + (std/mean)^2), for mass & friction (the two the calibrators' search treats on a log scale), for the Part B rows only. Search ranges & first-step sizes are unchanged. Rules, written before the runs: `docs/c11_rules.md`. No API calls; same seeds & draws.
+
+**Truth & defaults reproduced exactly.** Every episode of every truth & defaults row (with & without calibration, CMA-ES & editor) has the same open-loop error, closed-loop error & believed numbers as the earlier runs: C6 editor run 540 of 540 episodes per row, Benchmark v1 420 of 420. Every Part B row differs in all its episodes. Run times: C6 30:51, Benchmark v1 22:56 (7 processes).
+
+**C6 (18 objects x 30 draws, editor run), Part B rows, old -> new.**
+
+| row | open-loop mean, cm | closed-loop mean, cm |
+|---|---|---|
+| Part B | 18.8 -> 16.5 | 13.1 -> 10.7 |
+| Part B + small calibration, CMA-ES | 9.0 -> 9.2 | 3.1 -> 3.7 |
+| Part B + large calibration, CMA-ES | 5.4 -> 5.8 | 1.3 -> 1.9 |
+| Part B + small editor | 7.1 -> 6.7 | 2.0 -> 2.1 |
+| Part B + large editor | 5.6 -> 5.5 | 1.4 -> 1.6 |
+
+Mass error as handed to the planner (median, & worst tenth above): Part B 14% & 107% -> 14% & 72%. Part B + small CMA-ES 22% -> 23%; large CMA-ES 8% -> 8%; editor 5% -> 6% (small), 3% -> 3% (large).
+
+Paired differences, open-loop (first minus second, cm; intervals as the script gives them, 95% bootstrap over objects), old -> new: defaults vs Part B 24.9 [12.4, 38.9] -> 27.2 [14.2, 41.2]; defaults vs Part B + small calibration 1.8 [-0.4, 3.5] -> 1.6 [-0.2, 3.1]; defaults vs Part B + large calibration 0.9 [0.1, 1.7] -> 0.5 [-0.6, 1.6]; Part B vs Part B + small calibration 9.8 [5.9, 14.8] -> 7.3 [6.0, 8.6]; Part B + large calibration vs truth 4.4 [3.6, 5.2] -> 4.8 [3.7, 6.0]; Part B + large calibration vs editor -0.2 [-0.8, 0.5] -> 0.3 [-0.3, 1.0]. Closed-loop: defaults vs Part B 31.4 [15.4, 49.5] -> 33.7 [17.6, 51.9].
+
+**Benchmark v1 (14 objects x 30 draws), Part B rows, old -> new.**
+
+| row | open-loop mean, cm | closed-loop mean, cm |
+|---|---|---|
+| Part B | 59.2 -> 38.1 | 62.5 -> 40.7 |
+| Part B + 2 pushes, CMA-ES | 34.2 -> 31.6 | 33.7 -> 32.2 |
+| Part B + 2 pushes, editor | 31.8 -> 30.1 | 32.9 -> 29.1 |
+| Part B + 5 pushes, CMA-ES | 33.9 -> 28.4 | 33.4 -> 30.5 |
+| Part B + 5 pushes, editor | 31.1 -> 29.0 | 32.6 -> 29.5 |
+
+Lost boxes, Part B: 42% -> 18% (open-loop). Mass error (median, worst tenth above): Part B 206% & 648% -> 88% & 206%; + 2 pushes CMA-ES 54% -> 51%; editor 41% -> 43%; + 5 pushes CMA-ES 46% -> 40%; editor 37% -> 39%.
+
+Paired differences, open-loop (cm), old -> new: A. defaults vs Part B 11.3 [-4.3, 28.4] -> **32.3 [20.0, 45.8]** (closed-loop 11.8 [-2.7, 27.1] -> 33.6 [20.6, 47.7]); B. defaults vs Part B + 2 pushes, CMA-ES 0.0 [-3.3, 3.4] -> 2.6 [-1.1, 5.8]; + 5 pushes, CMA-ES 0.1 [-4.2, 4.8] -> **5.6 [2.3, 8.9]**; + 2 pushes, editor 0.2 [-3.6, 4.6] -> 1.9 [-1.6, 5.6]; + 5 pushes, editor -1.1 [-4.0, 1.6] -> 1.0 [-2.4, 4.2]; Part B vs Part B + 2 pushes, editor 27.3 [9.7, 44.8] -> 8.0 [-2.6, 19.6]; Part B + 5 pushes, editor vs truth 4.3 [-0.4, 9.0] -> 2.2 [-0.7, 4.9].
+
+**Verdict.**
+- **Without pushing, the median helps a lot where the mean was badly off.** Benchmark v1's Part B row improves 21 cm (59.2 -> 38.1) & halves its lost boxes; the C6 row improves 2 to 2.4 cm. Comparison A in Benchmark v1 flips from "no difference shown" to Part B clearly ahead of defaults (32.3 [20.0, 45.8] cm). The earlier "mean masses far too high" explanation in the Benchmark v1 write-up was a large part of that row's gap.
+- **With pushes, the effect is small.** In C6 the calibrated Part B rows moved by 0.1 to 0.6 cm, in both directions (CMA-ES rows slightly worse, editor rows slightly better); this is within the noise of the intervals, & the old & new intervals overlap almost entirely. In Benchmark v1 every calibrated Part B row got a little better (1.7 to 5.5 cm), but those are not paired-tested against the old run; the paired-with-defaults comparison B now shows Part B ahead only for 5 pushes with CMA-ES (5.6 [2.3, 8.9]) & not for the other three, so I would not read it as Part B reliably helping after pushing. The main Benchmark v1 conclusion (no row beats leaving the object alone, 24.8 cm) is unchanged.
+- **Mass error:** the typical error is unchanged in C6 (14%) & drops from 206% to 88% in Benchmark v1; the worst tenth drops in both.
+
+**Limits.** (1) The median is applied to friction too, so the change is not mass alone (friction medians differ from means by about 3% for the material table's spreads). (2) The C3 defaults are deliberately left at their mean (0.65 kg; its median would be 0.447 kg), so defaults vs Part B now compares a defaults row planned from the mean with a Part B row planned from the median; the defaults rows were not made fair in the other direction. (3) Old & new runs are the same seeds & draws, but no old-vs-new paired interval was computed; differences in the calibrated rows are read from the two runs' own tables. (4) C7's & C8's scripts, if rerun, now start Part B from the median; their published numbers are unchanged.
