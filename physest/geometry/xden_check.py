@@ -272,7 +272,8 @@ def score_set(records):
 def mesh_record(record, mesh_path):
     """Run one object's real scan mesh through `mass_properties`, placed in
     the same frame as the grid record. Returns a dict, or raises."""
-    vertices, faces = read_mesh(mesh_path)
+    # up="z" = as stored: the density points use the .glb file's own axes.
+    vertices, faces = read_mesh(mesh_path, up="z")
     vertices = (vertices - np.array(record["center_norm"])) * record["unit_m"]
     props = mass_properties(vertices, faces, mass=record["mass_kg"])
     grid_size = np.array(record["size_m"])
