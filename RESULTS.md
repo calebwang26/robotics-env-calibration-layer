@@ -4037,3 +4037,95 @@ The numbers found (truth for the center of mass: the center; measured friction 0
 1. **Combine a friction guess with chosen pushes:** fix the friction at Part B's (or a measured) value & calibrate only the center of mass from chosen pushes. That is where the chosen pushes carried information.
 2. **Choose pushes in A19 & the robot plan:** whatever calibrates on the real arm, choose its pushes with this rule rather than at random.
 3. Real pushes that are longer or force-driven remain untested (MIT Push's other data is behind dead links).
+
+## A20: a friction guess, & only the center of mass calibrated from chosen pushes (MIT Push) (2026-12-21)
+
+**With friction fixed at a guess, calibrating the center of mass from chosen pushes now ties the guess alone & finds a plausible center of mass, but still does not beat it.** The best row (measured friction, editor, chosen pushes) misses held-out pushes by a median 1.46 mm against 1.49 for the measured friction alone (paired -0.02 mm [-0.07, +0.02], not shown different), & every calibrated row is a little worse in angle. Chosen pushes put CMA-ES's center of mass within 10 mm of the truth in 15 to 17 of 20 folds (median about 5 mm), against 3 to 4 with random pushes. **The comparison favors not calibrating here, though: rect1 is uniform steel, so "center of mass at the center", which the no-fit rows assume, is exactly the truth.** Calibration could at best match it on this block.
+
+Rules: `docs/a20_rules.md` (commit 44d336f, before anything was scored). Code: `payoff/bench_a20.py` (reuses A8's choosing & A12's editor, unchanged).
+
+### Setup
+
+- **Fixed from C13, A12 & A8:** the 20 folds & their 600 held-out pushes, simulator & metric, A12's editor, A8's offline choice (sigma 1.5 mm, held-out types never candidates), (R) = C13's random training pushes.
+- **Friction guesses:** measured (table 0.24, pusher 0.25, the dataset's own) & middle (both 0.274, no knowledge of the block). Friction stays at the guess; only the center of mass is calibrated.
+- **Calibrators:** CMA-ES on the two numbers (600 worlds); A12's editor (keeps its predicted center of mass, friction put back to the guess each round; 6 worlds); particle mean (256 centers of mass with friction at the guess, simulated on all 341 push types, 2.0 min).
+- **(O)** 5 pushes chosen offline by A8's rule with these center-of-mass particles.
+
+```
+uv run python -m payoff.bench_a20 particles   # 2.0 min on 20 processes
+uv run python -m payoff.bench_a20 score       # 5.4 min on 20 processes
+```
+
+### Results (600 held-out pushes)
+
+| row | position, mm: median | mean | angle, deg: median | mean |
+|---|---|---|---|---|
+| measured friction, CMA-ES, random | 1.65 | 1.85 | 1.01 | 1.77 |
+| measured friction, CMA-ES, chosen | 1.55 | 1.70 | 0.80 | 1.37 |
+| measured friction, editor, random | 1.62 | 1.78 | 0.96 | 1.78 |
+| measured friction, editor, chosen | **1.46** | **1.63** | 0.90 | 1.50 |
+| measured friction, particle, random | 1.54 | 1.66 | 0.95 | 1.59 |
+| measured friction, particle, chosen | 1.52 | 1.64 | 0.87 | 1.47 |
+| middle friction, CMA-ES, random | 1.62 | 1.84 | 0.99 | 1.73 |
+| middle friction, CMA-ES, chosen | 1.53 | 1.66 | 0.85 | 1.38 |
+| middle friction, editor, random | 1.63 | 1.79 | 1.02 | 1.78 |
+| middle friction, editor, chosen | 1.50 | 1.65 | 0.88 | 1.43 |
+| middle friction, particle, random | 1.54 | 1.66 | 0.94 | 1.59 |
+| middle friction, particle, chosen | 1.53 | 1.66 | 0.89 | 1.49 |
+| (d) measured friction, nothing fitted | 1.49 | 1.65 | 0.83 | **1.33** |
+| (g) middle of the ranges, nothing fitted | 1.51 | 1.66 | **0.82** | **1.33** |
+| (a) MuJoCo defaults | 1.70 | 1.75 | 1.36 | 1.62 |
+
+Paired differences of per-fold means, 95% bootstrap over the 20 folds (seed 0, 4,000):
+
+| first minus second | position, mm | angle, deg |
+|---|---|---|
+| measured, CMA-ES random minus (d) | +0.20 [+0.08, +0.34] | +0.44 [+0.23, +0.67] |
+| measured, CMA-ES chosen minus (d) | +0.05 [+0.01, +0.10] | +0.04 [-0.02, +0.11] |
+| measured, editor random minus (d) | +0.14 [+0.01, +0.32] | +0.45 [+0.22, +0.75] |
+| measured, editor chosen minus (d) | -0.02 [-0.07, +0.02] | +0.17 [+0.09, +0.25] |
+| measured, particle random minus (d) | +0.01 [-0.03, +0.05] | +0.25 [+0.12, +0.42] |
+| measured, particle chosen minus (d) | -0.01 [-0.05, +0.04] | +0.13 [+0.05, +0.22] |
+| middle, CMA-ES random minus (g) | +0.18 [+0.05, +0.32] | +0.40 [+0.19, +0.64] |
+| middle, CMA-ES chosen minus (g) | +0.00 [-0.02, +0.02] | +0.05 [+0.01, +0.11] |
+| middle, editor random minus (g) | +0.13 [+0.00, +0.30] | +0.46 [+0.22, +0.76] |
+| middle, editor chosen minus (g) | -0.01 [-0.04, +0.02] | +0.10 [+0.04, +0.18] |
+| middle, particle random minus (g) | -0.00 [-0.04, +0.03] | +0.26 [+0.12, +0.44] |
+| middle, particle chosen minus (g) | -0.00 [-0.03, +0.03] | +0.16 [+0.08, +0.24] |
+| measured, CMA-ES: chosen minus random | -0.15 [-0.31, +0.00] | **-0.40 [-0.64, -0.20]** |
+| measured, editor: chosen minus random | **-0.16 [-0.33, -0.03]** | **-0.28 [-0.57, -0.06]** |
+| measured, particle: chosen minus random | -0.02 [-0.08, +0.04] | -0.12 [-0.29, +0.03] |
+| middle, CMA-ES: chosen minus random | **-0.18 [-0.33, -0.04]** | **-0.35 [-0.56, -0.15]** |
+| middle, editor: chosen minus random | **-0.14 [-0.31, -0.01]** | **-0.36 [-0.66, -0.12]** |
+| middle, particle: chosen minus random | -0.00 [-0.04, +0.04] | -0.10 [-0.28, +0.06] |
+
+Center of mass found, mm from the true center (median [min, max]; folds within 10 mm):
+
+| | CMA-ES random | CMA-ES chosen | editor random | editor chosen | particle random | particle chosen |
+|---|---|---|---|---|---|---|
+| measured friction | 16.8 [5.8, 42.1]; 3 | **4.8 [0.4, 25.2]; 15** | 17.2 [2.7, 44.7]; 5 | 8.2 [0.3, 22.4]; 14 | 8.9 [1.5, 27.7]; 13 | 7.0 [1.9, 17.2]; 16 |
+| middle friction | 17.9 [5.0, 45.7]; 4 | **4.7 [0.3, 13.1]; 17** | 16.8 [2.5, 44.9]; 6 | 5.1 [0.6, 14.1]; 16 | 9.1 [1.4, 28.3]; 12 | 7.7 [1.3, 14.0]; 14 |
+
+### Verdict (rules fixed before the run)
+
+- **(i) Calibrating the center of mass on top of a friction guess: not shown to help.** No row beats its guess's no-fit row in position with the interval excluding 0. The combination the rules singled out (measured friction, editor or particle, chosen pushes) ties: -0.02 [-0.07, +0.02] & -0.01 [-0.05, +0.04].
+- **(ii) Chosen pushes beat random ones** for the editor with both guesses & CMA-ES with the middle guess (-0.14 to -0.18 mm, intervals excluding 0); CMA-ES with the measured guess just misses (-0.15 [-0.31, +0.00]); not for the particle mean, which random pushes already served well.
+- **(iii) On these pushes a friction guess alone is as good as it gets**, with the important caveat below.
+
+### What this shows
+
+- **Fixing friction removes the harm calibration did.** Every chosen-push row is now within 0.05 mm of its guess (A8, friction free: CMA-ES +0.08 & the editor +0.02 against (d)), & the center of mass found is mostly within 5 to 8 mm of the truth.
+- **On this block, matching "no calibration" is the best calibration can do.** rect1 is uniform, so the no-fit rows' center of mass is exact; calibration can only lose by estimating it with error. What these runs show is that with chosen pushes it estimates it well enough to lose almost nothing (about 5 mm off). The payoff would come on an object whose center of mass is *not* at its center, which MIT Push's downloadable data does not have.
+- **A middle-of-the-range friction does as well as the measured one** throughout (rows within 0.04 mm of each other): in these slow pushes, friction matters little once it is in a sensible range.
+- **Angle stays slightly worse after calibrating** (+0.04 to +0.17 degrees with chosen pushes), the one place the guess still clearly wins.
+
+### Limits
+
+- **The block's true center of mass is its center, the no-fit rows' own assumption**; calibration cannot beat it here, only match it. Recognised after the run; the rules did not state it.
+- One object, one surface, 1 cm quasi-static pushes; offline choices are nearly the same in every fold. Twelve calibrated rows compared with their guesses; none passed.
+- The measured friction is the dataset's own; Part B's friction guess for steel on plywood was not tried.
+
+### What this suggests next
+
+1. **Test on an object whose center of mass is off-center.** That is where calibrating it should pay. Real data would need MIT Push's other shapes (dead links) or a new dataset; a sim-to-sim test with an off-center weight & C13's real pusher paths would show the size of the gain meanwhile.
+2. **Recipe for the robot:** a sensible friction guess, 5 pushes chosen by A8's rule, & the center of mass calibrated by CMA-ES or the editor. On this data it costs almost nothing when the center of mass is already known & should help when it is not.
