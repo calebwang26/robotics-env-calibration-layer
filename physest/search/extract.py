@@ -264,6 +264,10 @@ def _has_word(text, words):
     return any(re.search(rf"\b{re.escape(w)}\b", text) for w in words)
 
 
+def _same(a, b):
+    return abs(a - b) <= VALUE_MATCH_TOL * max(a, b)
+
+
 # "0.2 lbs shipping weight": a label right after the number, with nothing
 # following it. "0.2 lbs package width 3.88 in" is not one: that is the next field.
 _BARE_LABEL_AFTER_RE = re.compile(
@@ -272,18 +276,42 @@ _BARE_LABEL_AFTER_RE = re.compile(
     + r")(?:\s+weight)?\s*(?=$|[.,;)|])")
 
 
-def _attached_label(text, end, kg):
-    """The words attached directly after a weight that ends at `end`, e.g.
+def _attached_label(text, end, values, kind="weight"):
+    """The words attached directly after a quantity that ends at `end`, e.g.
     "(package weight)" in "0.2 lbs (package weight)", else "". A bracket holding
-    another weight ("1.9 lb (3 lb packaged)") describes that one, not ours."""
+    another one ("1.9 lb (3 lb packaged)") describes that one, not ours: `values`
+    are ours in SI (one weight, or the three sides of a size)."""
     label = ""
     while m := re.match(r"\s*\(([^()]*)\)", text[end:]):
-        others = [q[2] for q in units.scan(m.group(1), "weight")]
-        if all(abs(o - kg) <= VALUE_MATCH_TOL * max(o, kg) for o in others):
+        others = units.quantities_in(m.group(1), kind)
+        if all(any(_same(o, v) for v in values) for o in others):
             label += " " + m.group(1)
         end += m.end()
     m = _BARE_LABEL_AFTER_RE.match(text[end:])
     return label + (m.group(0) if m else "")
+
+
+def _spans(text):
+    """Every quantity in normalized text as (start, end, kind, SI value), in
+    reading order. An "A x B x C" size is one span, with its three sides."""
+    spans = [(s, e, kind, si) for kind in ("weight", "length", "volume")
+             for s, e, si, _ in units.scan(text, kind)]
+    spans += [(s, e, "length", sides) for s, e, sides in units.scan_triples(text)]
+    return sorted(spans, key=lambda q: q[:2])
+
+
+def _words_before(text, spans, pos):
+    """The words that lead up to the quantity at `pos` (see _own_label)."""
+    before = ""
+    while earlier := [q for q in spans if q[1] <= pos]:
+        start, stop, kind, _ = max(earlier, key=lambda q: (q[1], -q[0]))
+        gap = text[stop:pos]
+        before = gap + before
+        same_clause = kind != "weight" and re.match(r"\s*(?:[,;&]|and\b)", gap)
+        if re.search(r"[a-z]", gap) and not same_clause:
+            return before
+        pos = start
+    return text[:pos] + before
 
 
 def _own_label(quote, kg):
@@ -301,24 +329,11 @@ def _own_label(quote, kg):
     # the weight itself ("1 lb\n3 oz"), read the quote as one line.
     for raw in (re.sub(r"\s*\n\s*", " | ", quote.strip()), quote):
         text = _NOT_PACKAGED_RE.sub("unpackaged", units.normalize(raw))
-        spans = [(s, e, kind, si) for kind in ("weight", "length", "volume")
-                 for s, e, si, _ in units.scan(text, kind)]
-        spans += [(s, e, "length", None) for s, e, _ in units.scan_triples(text)]
-        ours = [(s, e) for s, e, kind, si in sorted(spans, key=lambda q: q[:2])
-                if kind == "weight" and abs(si - kg) <= VALUE_MATCH_TOL * max(si, kg)]
-        if not ours:
-            continue
-        pos, end = ours[0]
-        after, before = _attached_label(text, end, kg), ""
-        while earlier := [q for q in spans if q[1] <= pos]:
-            start, stop, kind, _ = max(earlier, key=lambda q: (q[1], -q[0]))
-            gap = text[stop:pos]
-            before = gap + before
-            same_clause = kind != "weight" and re.match(r"\s*(?:[,;&]|and\b)", gap)
-            if re.search(r"[a-z]", gap) and not same_clause:
-                return before, after
-            pos = start
-        return text[:pos] + before, after
+        spans = _spans(text)
+        ours = [(s, e) for s, e, kind, si in spans if kind == "weight" and _same(si, kg)]
+        if ours:
+            pos, end = ours[0]
+            return _words_before(text, spans, pos), _attached_label(text, end, (kg,))
     return _NOT_PACKAGED_RE.sub("unpackaged", units.normalize(quote)), ""
 
 
@@ -336,6 +351,41 @@ def _is_package_label(before, after=""):
     if _has_word(own, _PACKAGE_WORDS):
         return not _has_word(own, ("net",)) or _has_word(own, ("gross", "shipping"))
     return _has_word(before, _PACKAGE_WORDS) and not _has_word(before + " " + after, _ITEM_WORDS)
+
+
+def _is_package_side(quote, side, sides):
+    """True if the length `side` is labelled in its quote as the package's.
+
+    The same idea as for weights: the nearest label that says package or item
+    decides, & in one label package beats item, so "Item Package Dimensions" is
+    the package. `sides` are all three sides: a size written "A x B x C" must
+    match all of them, if any in the quote does. If the quote gives the same
+    number for the item as well, it is not the package's.
+    """
+    text = _NOT_PACKAGED_RE.sub("unpackaged", units.normalize(
+        re.sub(r"\s*\n\s*", " | ", quote.strip())))
+    spans = _spans(text)
+    triples = [q for q in spans if isinstance(q[3], tuple)]
+    ours = [q for q in triples
+            if all(_same(a, b) for a, b in zip(sorted(q[3]), sorted(sides)))]
+    if not ours:
+        ours = [q for q in spans if q[2] == "length" and any(
+            _same(v, side) for v in (q[3] if isinstance(q[3], tuple) else (q[3],)))]
+
+    def package(start, end):
+        before = _words_before(text, spans, start)
+        labels = list(_SIZE_LABEL_RE.finditer(before))
+        near = [m.group(1) for m in reversed(labels)]
+        if labels:  # "dimensions (package):" says it after the label word
+            near[0] += " " + before[labels[-1].end():]
+        for words in [_attached_label(text, end, sides, "length"), *near]:
+            if _has_word(words, _PACKAGE_WORDS):
+                return True
+            if _has_word(words, _ITEM_WORDS):
+                return False
+        return False
+
+    return bool(ours) and all(package(s, e) for s, e, _, _ in ours)
 
 
 def _weight_note(quote, kg):
@@ -692,11 +742,16 @@ def specs_from_answer(answer, candidate, hints=()):
     if len(claims) == 3:
         sides = [verify(c, text, "length") for c in claims]
         if all(si is not None for si, _ in sides):
+            sizes = tuple(si for si, _ in sides)
             quotes = " ".join(c["quote"] for c in claims)
-            if _has_word(quotes, _PACKAGE_WORDS) and not _has_word(quotes, _ITEM_WORDS):
+            # Either only package words in the quotes, or a side whose own label
+            # says package although an item word is there too.
+            if (_has_word(quotes, _PACKAGE_WORDS) and not _has_word(quotes, _ITEM_WORDS)
+                    or any(_is_package_side(c["quote"], si, sizes)
+                           for c, si in zip(claims, sizes))):
                 dropped.append("dimensions: quote is labelled as package dimensions")
             else:
-                dims = tuple(si for si, _ in sides)
+                dims = sizes
         else:
             dropped.extend(f"dimensions[{i}]: {reason}"
                            for i, (si, reason) in enumerate(sides) if si is None)
@@ -740,6 +795,8 @@ _NOT_A_WEIGHT_OF_THE_ITEM = ("capacity", "limit", "max", "maximum", "load", "rat
                              "supported", "supports", "user", "recommended")
 _DIMENSION_LABEL_RE = re.compile(
     r"((?:[a-z]+[ \-]){0,2})(dimensions?|measurements?|size)\b")
+_SIZE_LABEL_RE = re.compile(  # either of a whole size or of one side
+    r"((?:[a-z]+[ \-]){0,2})(?:dimensions?|measurements?|size|length|width|height|depth)\b")
 _SIDE_LABEL_RE = re.compile(r"\b(length|width|height|depth)\b")
 _SIDES_SPAN = 200  # three labelled sides must start within this many characters
 _CAPACITY_LABEL_RE = re.compile(r"\b(capacity|volume)\b")
@@ -782,7 +839,7 @@ def extract_specs_regex(candidate: Candidate) -> ProductSpecs:
             other.setdefault("max_load", SpecValue(kg, "kg", quote,
                                                    "rated load, not the item's weight"))
         elif _is_package_label(_NOT_PACKAGED_RE.sub("unpackaged", quote),
-                               _attached_label(text, end, kg)):
+                               _attached_label(text, end, (kg,))):
             shipping = shipping or SpecValue(kg, "kg", quote, SHIPPING_NOTE)
         elif _has_word(before, _ITEM_WORDS):
             item = item or SpecValue(kg, "kg", quote, "")
