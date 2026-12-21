@@ -14,6 +14,7 @@ trace, since the trace is how a person checks the estimate.
 import dataclasses
 import json
 import math
+import statistics
 
 import pytest
 
@@ -21,7 +22,7 @@ from estimates import format as est_format
 from physest.containers import allowance
 from physest.search import extract, fetch, pipeline, to_estimate
 from physest.search.cache import Cache, CacheMiss
-from physest.search.fuse import median_and_spread
+from physest.search.fuse import log_parts, median_and_spread
 from physest.search.types import Candidate, ObjectQuery
 from physest.search.verify import PhotoCheck, Revision
 
@@ -1422,3 +1423,115 @@ def test_the_pipeline_fallback_is_c1_unless_vision_is_off(tmp_path, photo, monke
     assert "C1" in trace.fallback
     est, trace, _ = no_weight_run(tmp_path / "off", photo, estimator=fake_predict(), vision=False)
     assert est.params["mass"].mean == 1.5 and "unchanged" in trace.fallback
+
+
+# ---------- B34: near pages that disagree, light objects, packs, the second reading ----------
+NO_SIZE_PAGE = MAKER_PAGE.replace('Product Dimensions\n9.5" x 8.25" x 7"\n', "")
+
+
+def near_pages(*pounds):
+    """Pages that name the product but no size (so "near"), one per weight."""
+    urls = [f"https://shop{i}.example/kt-200" for i in range(len(pounds))]
+    return dict(
+        results=[(u, "Acme Kettle KT-200") for u in urls],
+        fetched=[(u, NO_SIZE_PAGE.replace("1.9 lb", f"{w} lb")) for u, w in zip(urls, pounds)],
+        answers={u: {**MAKER_ANSWER, "dimensions": [], "item_weights": [
+            {"value": w, "unit": "lb", "variant": "", "quote": f"Item Weight\n{w} lb"}]}
+            for u, w in zip(urls, pounds)})
+
+
+def test_near_pages_that_disagree_give_their_log_median_with_the_spread(tmp_path, photo):
+    est, trace, _ = run(tmp_path, photo, **near_pages(4.0, 1.5, 2.0))
+    alone = trace.candidates[trace.chosen].mass
+    mass = est.params["mass"]
+    assert mass.source == "near_match" and mid(mass) == pytest.approx(2.0 * LB)
+    logs = [math.log(w) for w in (4.0, 1.5, 2.0)]
+    scatter = statistics.stdev(logs)
+    assert log_parts(mass)[1] == pytest.approx(math.hypot(log_parts(alone)[1], scatter))
+    assert "3 near pages" in mass.note and any("3 near pages" in f for f in trace.flags)
+    assert all(u in mass.reference for u, _ in near_pages(4.0, 1.5, 2.0)["results"])
+    # Pages that agree leave the chosen page's estimate alone.
+    est, trace, _ = run(tmp_path / "b", photo, **near_pages(1.9, 2.0))
+    assert est.params["mass"] == trace.candidates[trace.chosen].mass
+
+
+def test_a_light_open_object_is_flagged_but_not_demoted(tmp_path, photo):
+    # An aluminium chair: 3.175 kg in 168 litres is 18.9 kg/m^3, under 1% of
+    # solid aluminium, & right.
+    dims = (15.5 * IN, 19.5 * IN, 34 * IN)
+    quote = '15.5" x 19.5" x 34"'
+    page = f"Acme Chair CH-100\nItem Weight\n3.175 kg\nDimensions\n{quote}\n"
+    answer = {**EMPTY_ANSWER,
+              "item_weights": [{"value": 3.175, "unit": "kg", "variant": "",
+                                "quote": "Item Weight\n3.175 kg"}],
+              "dimensions": [{"value": v, "unit": '"', "quote": quote} for v in (15.5, 19.5, 34)]}
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Chair CH-100")],
+                        fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer}, dims=dims,
+                        description={**DESCRIPTION, "category": "chair", "model_text": "CH-100",
+                                     "materials": ["aluminium"]})
+    mass = est.params["mass"]
+    assert mass.source == "exact_match" and spread(mass) < 0.06 * mid(mass)
+    assert any("under 1%" in f for f in trace.flags) and trace.candidates[0].insane == ""
+
+
+def test_page_density_flag_uses_the_weight_of_one_unit():
+    from physest.search.types import ProductSpecs, SpecValue
+    # 21 clamps weigh 0.44 kg together; the listed size is one clamp's.
+    specs = ProductSpecs(url="u", item_weight=SpecValue(0.44, "kg", "0.44 kg"),
+                         dimensions_m=(0.0889, 0.0711, 0.0183))
+    assert "FAILED" in pipeline.page_density_flag(specs, ["nylon"])
+    assert pipeline.page_density_flag(specs, ["nylon"], units=21) == ""
+
+
+def test_a_pack_page_is_not_called_insane_for_the_weight_of_the_whole_pack(tmp_path, photo):
+    dims, quote = (0.089, 0.071, 0.018), "Size: 8.9 x 7.1 x 1.8 cm"
+    page = f"Acme clamp KT-200 pack of 20\nItem Weight\n440 g\n{quote}\n"
+    answer = {**EMPTY_ANSWER,
+              "item_weights": [{"value": 440, "unit": "g", "variant": "",
+                                "quote": "Item Weight\n440 g"}],
+              "dimensions": [{"value": v, "unit": "cm", "quote": quote} for v in (8.9, 7.1, 1.8)]}
+    est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme clamp KT-200, pack of 20")],
+                        fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer}, dims=dims,
+                        description={**DESCRIPTION, "category": "clamp", "materials": ["nylon"]})
+    assert mid(est.params["mass"]) == pytest.approx(0.022) and trace.flags == []
+    assert est.params["mass"].source == "exact_match" and trace.candidates[0].insane == ""
+
+
+def test_a_title_copied_by_the_second_reading_does_not_identify_that_page(tmp_path, photo):
+    # Nothing is printed on the object & no brand was seen. The second reading
+    # copies a page's title; that page must not become "exact" through it.
+    title = "Borealis Kettle 2000 Steel"
+    page = f"{title}\nItem Weight\n1.9 lb\nSize 9.5\" x 8.25\" x 7\"\n"
+    quote = '9.5" x 8.25" x 7"'
+    answer = {**EMPTY_ANSWER,
+              "item_weights": [{"value": 1.9, "unit": "lb", "variant": "",
+                                "quote": "Item Weight\n1.9 lb"}],
+              "dimensions": [{"value": v, "unit": '"', "quote": quote} for v in (9.5, 8.25, 7)]}
+
+    def revise(query, description, pages):
+        return Revision(changed=True, brand="Borealis", model_text=title, query=title,
+                        reason="page 1 fits", support_page=1)
+    url = "https://shop.example/k"
+    est, trace, _ = run(tmp_path, photo, results=[(url, title)], fetched=[(url, page)],
+                        answers={url: answer}, revise=revise,
+                        description={**DESCRIPTION, "brand": "", "model_text": "",
+                                     "search_queries": ["steel kettle"]})
+    assert trace.revision.changed and trace.revised_description.model_text == title
+    assert trace.candidates[0].verdict.level == "near"
+    assert est.params["mass"].source == "near_match" and "look-alike" in est.params["mass"].note
+    # The corrected name still does its job: the search & the label.
+    assert trace.extra_query == title and title in est.label
+
+
+def test_pages_that_all_miss_trigger_the_spec_sheet_search_too(tmp_path, photo):
+    url = "https://shop.example/hose-reel"
+    est, trace, _ = run(tmp_path, photo, results=[(url, "Garden hose reel")],
+                        fetched=[(url, "Garden hose reel.")], answers={url: EMPTY_ANSWER})
+    assert trace.candidates[0].verdict.level == "none"
+    assert trace.extra_query == "Acme KT-200 kettle weight specifications"
+    # One extra search, not one per page, & none when the second reading is off.
+    assert trace.cost["web_search_requests"] == 2
+    est, trace, _ = run(tmp_path / "b", photo, results=[(url, "Garden hose reel")],
+                        fetched=[(url, "Garden hose reel.")], answers={url: EMPTY_ANSWER},
+                        second_reading=False)
+    assert trace.extra_query == ""

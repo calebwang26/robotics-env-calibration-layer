@@ -44,6 +44,12 @@ def with_median(mass, median, spread, **changes) -> ParamEstimate:
     return dataclasses.replace(mass, mean=mean, std=std, **changes)
 
 
+def from_log(mass, mu, sigma, **changes) -> ParamEstimate:
+    """A copy of `mass` with this (mu, sigma) (& any other field changed)."""
+    mean, std = lognormal_mean_std(mu, sigma)
+    return dataclasses.replace(mass, mean=mean, std=std, **changes)
+
+
 def add_note(mass, text):
     """The estimate's note with one more remark at the end."""
     return "; ".join(n for n in (mass.note, text) if n)

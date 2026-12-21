@@ -51,6 +51,7 @@ import dataclasses
 import json
 import math
 import os
+import statistics
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -64,7 +65,7 @@ from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_
 from physest.search.fetch import FetchError, fetch_page, is_challenge_page
 from physest.search.extract import object_counts, pack_count
 from physest.search.fallback import C1_MARK, learned_mass
-from physest.search.fuse import add_note, median_and_spread, with_median
+from physest.search.fuse import add_note, from_log, log_parts, median_and_spread, with_median
 from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
                                   stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
@@ -105,8 +106,7 @@ MAKER_FIRST_PAGES = 2
 # then pages not checked yet, then the ones the check could not settle or
 # called a sibling.
 _CHECK_RANK = {"same": 3, None: 2, "unclear": 1, "sibling": 0, "different": 0}
-# When the pages read name the product but none of them lists a weight, one
-# more search is run with these words added to the product's name: spec
+# When none of the pages read gives a weight for our object, one more search is run with these words added to the product's name: spec
 # sheets & comparison pages answer to them, shop listings often don't.
 WEIGHT_QUERY_SUFFIX = "weight specifications"
 
@@ -127,9 +127,15 @@ SEARCH_TEXT_PROBABLY_CUT_CHARS = 12_000
 DENSITY_OVER_FACTOR = 1.2
 # At the other end, a real object fills SOME of its box. Below 1% of the
 # lightest named material's density it would be thinner-walled than a drinks
-# can for its size, so the mass or size is suspect. A first guess: hollow
-# objects such as mugs & bottles sit at roughly 5 to 30%.
+# can for its size, so the mass or size MAY be wrong. A first guess: hollow
+# objects such as mugs & bottles sit at roughly 5 to 30%. But an open frame is
+# mostly air: an aluminium chair of 3.2 kg is at 0.7% & right. So this only
+# raises a flag for a person (LIGHT_MARK); the mass keeps its source & std.
 MIN_FILL_FRACTION = 0.01
+LIGHT_MARK = "unusually light for its size: flagged only"
+# Lighter than the air its box holds (1.2 kg/m^3 at room temperature) is no
+# chair either (0.28 g for a kettle): that still fails the check.
+AIR_DENSITY = 1.2
 
 # The same checks failing means the chosen page's data can't be right for
 # this object, however well its text matched. The mass is then kept only as a
@@ -151,8 +157,8 @@ SANITY_FAIL_REL_STD = 0.50
 #     judgment call, set with one case in view: a cordless drill described
 #     as rubber & plastic at 2.8 times solid rubber, where the weight was
 #     right & the size table was wrong.
-# A mass that is far too LIGHT is always downgraded, never blocked: there
-# the measured size is as likely to be the wrong number.
+# A mass that is too LIGHT is never blocked: there the measured size is as
+# likely to be the wrong number (see MIN_FILL_FRACTION).
 SANITY_BLOCK_FACTOR = 3.0
 SANITY_BLOCK_DENSITY = 8050.0  # kg/m^3, the top of the range for steel
 BLOCK_MARK = "Too dense to be this object: BLOCKED"
@@ -172,7 +178,8 @@ EDITION_TOL = 0.02
 # one of them is wrong, or they are different variants. The chosen page's
 # value is kept (the maker's own page is preferred when choosing), the
 # disagreement goes into the mass's note & a flag, & the std is widened so
-# the other value lies within one std.
+# the other value lies within one std. "Near" pages that differ by more than
+# this are pooled instead: see step 5 of run_pipeline.
 EXACT_DISAGREE_TOL = 0.10
 
 # ---- center of mass: the project's default ---------------------------------------
@@ -211,6 +218,7 @@ class CandidateTrace:
     photo_check: PhotoCheck | None = None  # None: this page was not checked
     round: int = 1             # 1: first search; 2: found after the second reading
     insane: str = ""           # if set, this page's mass failed the data sanity check: why
+    units: int = 1             # how many units the listed weight was divided by
     pack: str = ""             # if set, the listing is for several units: what was done
 
 
@@ -456,7 +464,8 @@ def density_check(mass_kg, dimensions_m, names, packaged=False):
     Returns (note, flag): exactly one is a non-empty string, or both are empty
     when the check can't be made. A flag means the mass is not to be trusted:
     the caller downgrades it, or drops it when the flag carries BLOCK_MARK
-    (see SANITY_BLOCK_FACTOR).
+    (see SANITY_BLOCK_FACTOR), or only shows the flag when it carries
+    LIGHT_MARK (see MIN_FILL_FRACTION).
 
     packaged=True is for a packaged consumable (a box of sugar, a can of
     soup): the named material is the packaging, & what is inside is often
@@ -486,27 +495,35 @@ def density_check(mass_kg, dimensions_m, names, packaged=False):
                     f"({densest.density_high:,.0f}). The mass, the size or the material is "
                     f"wrong.{block}")
     if box_density < lightest.density_low * MIN_FILL_FRACTION:
-        return "", (f"density check FAILED: {box_density:,.1f} kg/m^3 for the bounding box is "
-                    f"under {MIN_FILL_FRACTION:.0%} of solid {lightest.name} "
-                    f"({lightest.density_low:,.0f}). The mass or the size is wrong")
+        what = (f"{box_density:,.3g} kg/m^3 for the bounding box is under "
+                f"{MIN_FILL_FRACTION:.0%} of solid {lightest.name} ({lightest.density_low:,.0f})")
+        if box_density < AIR_DENSITY:
+            return "", (f"density check FAILED: {what} & lighter than air. "
+                        "The mass or the size is wrong")
+        return "", (f"density check: {what}. An open frame can be, a solid or hollow "
+                    f"object can't; {LIGHT_MARK}")
     main = rows[0]
     main_density = (main.density_low + main.density_high) / 2
     return (f"density check passed: bounding-box density {box_density:,.0f} kg/m^3 is "
             f"{box_density / main_density:.0%} of solid {main.name}", "")
 
 
-def page_density_flag(specs, names):
+def page_density_flag(specs, names, units=1):
     """A flag if the page's OWN weight & size can't both be right: together
-    they are denser than the solid material. Empty string otherwise."""
+    they are denser than the solid material. Empty string otherwise.
+
+    units  how many units the listing's weight is for (CandidateTrace.units).
+           The listed size is usually one unit's, so one unit's weight is used."""
     rows = [r for r in (resolve_material(n) for n in names) if r is not None and r.has_density]
     if not rows or specs is None or specs.item_weight is None or not specs.dimensions_m:
         return ""
     volume = specs.dimensions_m[0] * specs.dimensions_m[1] * specs.dimensions_m[2]
     densest = max(rows, key=lambda r: r.density_high)
-    box_density = specs.item_weight.value / volume
+    weight = specs.item_weight.value / units
+    box_density = weight / volume
     if box_density > densest.density_high * DENSITY_OVER_FACTOR:
-        return (f"page data check FAILED: the page's own weight ({specs.item_weight.value:.3g} "
-                f"kg) & size give {box_density:,.0f} kg/m^3, above solid {densest.name} "
+        return (f"page data check FAILED: the page's own weight ({weight:.3g} "
+                f"kg{f' for each of {units} units' if units > 1 else ''}) & size give {box_density:,.0f} kg/m^3, above solid {densest.name} "
                 f"({densest.density_high:,.0f}). Its weight or its size is wrong")
     return ""
 
@@ -664,7 +681,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     google_before = len(image_search.read_ledger(cache.root))
     trace = PipelineTrace(query=query, blocked_domains=blocked_domains)
 
-    def finish(mass=None, material_names=(), specs=None):
+    def finish(mass=None, material_names=(), specs=None, units=1):
         """Assemble the estimate from whatever was found & close the trace."""
         params = {}
         friction, trace.material, note = friction_from_materials(material_names, against,
@@ -681,8 +698,9 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                                        packaged=bool(specs and specs.net_weight))
             if note:
                 trace.notes.append(note)
-            failed = [f for f in (flag, page_density_flag(specs, material_names)) if f]
+            failed = [f for f in (flag, page_density_flag(specs, material_names, units)) if f]
             trace.flags += failed
+            failed = [f for f in failed if LIGHT_MARK not in f]
             if any(BLOCK_MARK in f for f in failed):
                 trace.notes.append("the mass found was blocked by the data sanity check "
                                    "(see the flags), so search gives no mass")
@@ -789,11 +807,18 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                 continue
             t.dropped = tuple(dropped)
             pages[id(t)] = page
-            judge(t, described)
+            judge(t)
             done += 1
 
-    def judge(t, described):
-        """(Re)compute one page's verdict & mass from everything known about it."""
+    def judge(t):
+        """(Re)compute one page's verdict & mass from everything known about it.
+
+        The evidence about our object is always the FIRST reading. A second
+        reading is made with the pages in view & often copies a page's title
+        into the product name; taken as text printed on the object it would
+        let that page confirm itself. The corrected name steers the search,
+        the choice between a page's variants & the label, & nothing else."""
+        described = trace.description
         relation = t.photo_check.relation if t.photo_check else None
         t.verdict = check_match(query, described, pages[id(t)], t.specs, photo_check=relation)
         # Without a brand read off the object, a page can only be a
@@ -831,6 +856,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         # A net weight alone needs the packaging added: by kind of package,
         # read from the describer's words or this page's title.
         kind, kind_from = package_kind(described, pages[id(t)].title) if net_only else (None, "")
+        t.units = count if count and not net_only else 1
         t.mass = mass_from_match(t.verdict, t.specs, query.dimensions_m, photo_check=relation,
                                  identified=bool(described.brand), pack_count=count,
                                  package_type=kind, package_from=kind_from)
@@ -842,7 +868,9 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             names = (*_material_names(described), *t.specs.materials)
             _, flag = density_check(median_and_spread(t.mass)[0], query.dimensions_m, names,
                                     packaged=bool(t.specs.net_weight))
-            t.insane = flag or page_density_flag(t.specs, names)
+            if LIGHT_MARK in flag:
+                flag = ""  # not a reason to prefer another page; `finish` shows it
+            t.insane = flag or page_density_flag(t.specs, names, t.units)
             if BLOCK_MARK in t.insane:
                 t.mass = None  # physically impossible for this object: not a candidate
 
@@ -867,7 +895,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                 # not stay "exact".
                 trace.errors.append(f"photo check failed for {t.url}: {e}")
                 t.photo_check = PhotoCheck("unclear", f"check failed: {e}")
-            judge(t, described)
+            judge(t)
 
     # 2. Search.
     candidates = search(description, blocked_domains=blocked_domains, max_queries=max_queries,
@@ -905,7 +933,10 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                                                      rejected=problem)
         # One more search, at most: for the corrected name if the second
         # reading changed it; otherwise, if no page read so far gives a mass,
-        # for the product's spec sheet.
+        # for the product's spec sheet. That includes the case where no page
+        # matched at all: the first queries may simply have found the wrong
+        # pages. Costs at most one paid search per object, plus reading up to
+        # REVISED_MAX_CANDIDATES pages.
         extra_query = ""
         no_mass = not any(t.mass is not None for t in trace.candidates)
         if trace.revision is not None and trace.revision.changed:
@@ -915,7 +946,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             extra_query = trace.revision.query
             if no_mass:
                 extra_query += " " + WEIGHT_QUERY_SUFFIX
-        elif no_mass and best_level != "none":
+        elif no_mass:
             # The describer's first query is its best guess at the product's
             # full name (model_text holds only what is printed on the object).
             name = description.search_queries[0] if description.search_queries \
@@ -931,10 +962,6 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                     if c.url not in seen]
             trace.candidates_found += len(more)
             trace.candidates_all += [(c.url, c.title) for c in more]
-            # Pages already read are judged again under the corrected name.
-            for t in trace.candidates:
-                if id(t) in pages:
-                    judge(t, description)
             read(reading_order(more, description), description, 2, REVISED_MAX_CANDIDATES)
             photo_check_best(description, photo_checks)
 
@@ -998,6 +1025,25 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             gap = max(abs(kg(t) - middle) for t in rivals)
             mass = with_median(mass, middle, max(spread, gap), note=add_note(mass, text))
 
+    # "near" pages that disagree: none of them is our product for certain, so
+    # no single one is the authority. Take the middle one on the log scale
+    # (one page that is 3x off can't pull it) & add their scatter, the
+    # standard deviation of the log weights, to the chosen page's own std.
+    if mass is not None and chosen.verdict.level == "near":
+        near = [t for t in trace.candidates
+                if t.mass is not None and t.verdict.level == "near" and not t.insane]
+        if any(abs(kg(t) - kg(chosen)) > EXACT_DISAGREE_TOL * kg(chosen) for t in near) \
+                and not chosen.insane:
+            logs = [math.log(kg(t)) for t in near]
+            sigma = math.hypot(log_parts(mass)[1], statistics.stdev(logs))
+            text = (f"{len(near)} near pages disagree ("
+                    f"{', '.join(f'{kg(t):.3g}' for t in near)} kg); their log-median is used "
+                    "& their scatter is added to the std")
+            trace.flags.append(text)
+            mass = from_log(mass, statistics.median(logs), sigma, note=add_note(mass, text),
+                            reference="; ".join(dict.fromkeys(
+                                [chosen.url, *(t.url for t in near)])))
+
     # 6. Materials. The describer's contact material comes first: the surface
     # that touches the table, which is what friction is about (if it gave
     # none, its main material stands in). After it, an exact page describes
@@ -1011,7 +1057,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         names = (*contact, *page_materials, *others)
     else:
         names = (*contact, *others, *page_materials)
-    return finish(mass=mass, material_names=names, specs=chosen.specs)
+    return finish(mass=mass, material_names=names, specs=chosen.specs, units=chosen.units)
 
 
 # ---- printing & saving -------------------------------------------------------------------------
