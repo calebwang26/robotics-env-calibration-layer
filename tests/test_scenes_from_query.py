@@ -81,7 +81,7 @@ def test_from_photo_and_mesh_to_the_compiled_model(mesh):
 
     table = materials.friction_lookup("abs", against="oak").estimate
     friction = table.mean / np.sqrt(1 + (table.std / table.mean) ** 2)
-    assert friction < 0.2 and info["params"]["club"]["friction"] == pytest.approx(friction)
+    assert friction < 0.3 and info["params"]["club"]["friction"] == pytest.approx(friction)
     # What the solver really uses: the slippery object's own value, although
     # the table's geom has MuJoCo's default friction of 1.
     for _ in range(20):

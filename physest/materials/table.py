@@ -150,6 +150,13 @@ CONDITIONS = ("dry", "clean", "lubricated", "wet", "not_stated")
 # lubricated or wet. A lookup for "lubricated" or "wet" accepts only that.
 _DRY_LIKE = ("dry", "clean", "not_stated")
 
+# Words that say a surface is wet, read from a name such as "wet oak" or a
+# describer's "wet kitchen floor" (see `says_wet`). The guards skip "not wet",
+# "wet-look tile", "wet bar" & the like.
+_WET_RE = re.compile(
+    r"(?<!\bnot )(?<!\bno )(?<!\bnon )(?<!\bnever )(?<!\bwithout )"
+    r"\b(?:wet|damp|moist|soaked|soaking|soggy|puddles?)\b(?! (?:look|bar|room|wipes?)\b)")
+
 TIER_NAMES = {
     1: "exact pair",
     2: "this material in this state, other counter-surfaces",
@@ -438,12 +445,16 @@ class LookupRules:
                      widen when only other classes are available
     grade_factor     multiply the friction std by GRADE_STD_FACTOR, as before
                      B16 (off by default)
+    both_sides       with no exact row for a known pair, use the rows of BOTH
+                     materials, so swapping them gives the same answer (B37;
+                     off: only the first material's rows, as before)
     """
 
     convert_state: bool = True
     spread_floor: bool = True
     surface_classes: bool = True
     grade_factor: bool = False
+    both_sides: bool = True
 
 
 @dataclass(frozen=True)
@@ -753,6 +764,16 @@ def normalise(name):
     if it, or an alias, is written in materials.csv.
     """
     return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+
+
+def says_wet(text):
+    """Does a name or short description say the surface is wet? ("wet oak")"""
+    return isinstance(text, str) and bool(_WET_RE.search(normalise(text)))
+
+
+def _without_wet(name):
+    """"wet oak" -> "oak"."""
+    return normalise(_WET_RE.sub(" ", normalise(name)))
 
 
 def _check_state(state):
@@ -1139,18 +1160,31 @@ def _default(midpoints, envelope, units, why):
              f"physest/materials/materials.csv")
 
 
-def default_friction(table=None, why="material not given", state="kinetic"):
+def default_friction(table=None, why="material not given", state="kinetic", condition="dry"):
     """The wide friction fallback used when nothing better is available.
 
     Built from the table's sourced dry ranges: each material contributes the
     range a lookup in that state would use for it (that state's range, else
     its combined range).
+
+    For a wet or lubricated contact the middle is still the dry one, since no
+    source gives a correction, but the std must not be: the largest
+    disagreement the table measures between its own rows (counter-surfaces of
+    different kinds) is added to it as one more independent error, & the note
+    says so. The table has too few wet-&-dry pairs to measure that gap itself.
     """
+    _check_condition(condition)
     table = table or default_table()
     rows = table.friction_ranges(state)
     mids = [(low + high) / 2 for low, high in rows]
     envelope = (min(low for low, _ in rows), max(high for _, high in rows))
-    return _default(mids, envelope, FRICTION_UNITS, f"{why}; state asked for: {state}")
+    est = _default(mids, envelope, FRICTION_UNITS, f"{why}; state asked for: {state}")
+    if condition == "dry":
+        return est
+    rel = table.spread.value(state, "cross_class")[0] if table.spread else FALLBACK_D
+    return replace(est, std=math.hypot(est.std, rel * est.mean), note=(
+        f"{est.note}; {condition.upper()} CONTACT, DRY NUMBERS: no {condition} data, so this is "
+        f"the dry default with its std widened by {rel:.0%} of the mean"))
 
 
 def default_density(table=None, why="material not given"):
@@ -1330,7 +1364,8 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
     against        the surface it rests on, if known ("oak"); None = unknown
     state          "kinetic" (default: a pushed object is sliding), "static"
                    (to start it moving) or "combined" (every row)
-    condition      "dry" (default), "lubricated" or "wet"
+    condition      "dry" (default), "lubricated" or "wet". A name that says
+                   it is wet ("wet oak") is looked up as "oak", wet.
 
     The tiers, from most to least specific:
       1  exact pair      rows for exactly material vs `against`
@@ -1353,9 +1388,17 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
     of its class (hard, fibrous, rubbery, ...) are used if there are any;
     otherwise all rows, with a wider floor.
 
+    Friction belongs to the pair, so swapping material & counter-surface gives
+    the same number (tracker item B37). With no exact row, BOTH materials'
+    own answers are found as above & mixed (see `_mix_sides`). One asymmetry
+    is intended: when the table has no friction for `material_name` itself
+    (an unknown name, cork), the answer is the wide default even if `against`
+    has rows. Judging a pair by its support surface alone is a separate,
+    unproven rule that a caller must ask for (R4 in physest/surface/friction.py).
+
     Tiers 4 & 5 hold dry data only. A lubricated or wet lookup that finds no
-    row of its own therefore goes straight to tier 5, & the result says the
-    default is a dry one.
+    row of its own, on either side, therefore goes straight to tier 5: the dry
+    default, widened & labelled (see `default_friction`).
 
     Returns a FrictionResult. Its `estimate` is the ParamEstimate to pass on;
     the note of that estimate says the tier, what the rows were, whether they
@@ -1367,14 +1410,17 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
     _check_condition(condition)
     m = table.lookup(material_name)
     a = table.lookup(against) if against is not None else None
+    if condition != "lubricated":
+        if m is None and says_wet(material_name):
+            condition, m = "wet", table.lookup(_without_wet(material_name))
+        if a is None and says_wet(against):
+            condition, a = "wet", table.lookup(_without_wet(against))
     note = "" if against is None or a is not None else f"counter-surface {against!r} is not in the table"
 
     def default(why):
-        if condition != "dry":
-            why += f"; no {condition} data, so this is the dry default"
         why = f"{why}; {note}" if note else why
         return FrictionResult(
-            estimate=default_friction(table, why=why, state=state), tier=5,
+            estimate=default_friction(table, why=why, state=state, condition=condition), tier=5,
             material=m.name if m else None, against=a.name if a else None,
             state_asked=state, state_used=state, condition=condition,
             low=None, high=None, grade=None, evidence=None, pairs=(), note=note)
@@ -1382,6 +1428,76 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
     if m is None:
         return default(f"unknown material {material_name!r}")
 
+    mine = _one_side(table, m, a, state, condition, note)
+    if a is None or not table.rules.both_sides or (mine and mine.match == "pair"):
+        return mine or default(
+            f"no sourced friction for {m.name!r} & no family member to derive it from")
+    theirs = _one_side(table, a, m, state, condition, note)
+    if mine is None:
+        # A material with dry data but no wet row can use the other side's wet
+        # rows. One with no friction data at all gets the default (docstring).
+        if theirs is None or condition == "dry" or _one_side(table, m, a, state, "dry", "") is None:
+            return default(f"no sourced friction for {m.name!r} & no family member to derive it from")
+        return replace(theirs, material=m.name, against=a.name)
+    if theirs is None:
+        return mine
+    if theirs.match == "pair":
+        return replace(theirs, material=m.name, against=a.name)
+    return _mix_sides(mine, theirs)
+
+
+def _mix_sides(mine, theirs):
+    """One answer for a pair from the two materials' own answers.
+
+    Rows of either material are evidence about the pair, so neither is
+    preferred for being asked first. Each side is weighted by 1 / floor^2: the
+    floor is the table's own measure of how far those rows are from the
+    question, & inverse variance is the usual weight for that. The mean & std
+    are those of the mix (the law of total variance, as in
+    physest/surface/friction.py), so the std also covers how far apart the two
+    sides are. No constant is added.
+
+    The labels (tier, match, grade, source) are the weaker side's, so a mix
+    never claims more than its worse half.
+    """
+    # Sorted, so both ways round give the same sums & the same text.
+    sides = sorted((mine, theirs), key=lambda r: r.material)
+    ests = [r.estimate for r in sides]
+    if (sides[0].pairs == sides[1].pairs and ests[0].mean == ests[1].mean
+            and ests[0].std == ests[1].std):
+        return mine            # the same rows seen twice (pine & walnut borrow the same ones)
+    weights = [1 / r.floor_rel ** 2 for r in sides]
+    weights = [w / sum(weights) for w in weights]
+    mean = sum(w * e.mean for w, e in zip(weights, ests))
+    second = sum(w * (e.std ** 2 + e.mean ** 2) for w, e in zip(weights, ests))
+    weak = max(sides, key=lambda r: (r.tier, r.floor_rel))
+    rows = tuple(dict.fromkeys(p for r in sides for p in r.pairs))
+    grade = max(r.grade for r in sides)
+    states = {r.state_used for r in sides}
+    note = sides[0].note
+    parts = "; ".join(f"{r.material}'s own rows {e.mean:.3f} ± {e.std:.3f} (weight {w:.2f})"
+                      for r, w, e in zip(sides, weights, ests))
+    text = (f"tier {weak.tier} of 5 ({TIER_NAMES[weak.tier]}): {mine.state_asked} friction of "
+            f"{sides[0].material} & {sides[1].material}, {mine.condition}, mixed from both "
+            f"materials' rows, the same whichever is on top: {parts}; {note}. "
+            + " ".join(f"[{r.material}: {e.note}]" for r, e in zip(sides, ests)))
+    return FrictionResult(
+        estimate=ParamEstimate(
+            mean=mean, std=math.sqrt(max(0.0, second - mean ** 2)), units=FRICTION_UNITS,
+            source=weak.estimate.source, reference=_urls({p.source.key: p.source for p in rows}.values()),
+            note=text),
+        tier=weak.tier, material=mine.material, against=mine.against,
+        state_asked=mine.state_asked,
+        state_used=states.pop() if len(states) == 1 else "combined", condition=mine.condition,
+        low=min(r.low for r in sides), high=max(r.high for r in sides), grade=grade,
+        evidence=replace(summarise(rows), grade=grade), pairs=rows,
+        family=weak.family, members=weak.members, note=note, match=weak.match,
+        converted=any(r.converted for r in sides), floor_rel=min(r.floor_rel for r in sides))
+
+
+def _one_side(table, m, a, state, condition, note):
+    """Tiers 1 to 4 for material `m`, from the pair's rows or m's own rows
+    only. None when there are none."""
     candidates = _candidates(table, m, a, state, condition)
     if candidates:
         # The candidate whose rows are nearest the question: smallest floor.
@@ -1392,17 +1508,15 @@ def friction_lookup(material_name, against=None, state="kinetic", condition="dry
 
         rows, tier, match, converted = min(candidates, key=floor_of)
         if a is not None and match != "pair":
-            miss = f"no {condition} row for {m.name} against {a.name}"
+            first, second = sorted((m.name, a.name)) if table.rules.both_sides else (m.name, a.name)
+            miss = f"no {condition} row for {first} against {second}"
             note = f"{note}; {miss}" if note else miss
         return _answer(table, rows, m, a, state, condition, tier, match, converted, note)
 
     # Tier 4: similar materials. Dry only.
     if condition == "dry":
-        derived = _family_result(table, m, a, state, note)
-        if derived is not None:
-            return derived
-
-    return default(f"no sourced friction for {m.name!r} & no family member to derive it from")
+        return _family_result(table, m, a, state, note)
+    return None
 
 
 def _family_result(table, m, a, state, note):

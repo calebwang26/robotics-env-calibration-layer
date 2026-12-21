@@ -37,6 +37,12 @@ be tuned on the measured friction values afterwards):
      share uses the table's wide default. A known surface under an unknown
      object is still information about the pair.
 
+  Wet surfaces (B37, 2026-12-21). When the estimate's own words say the
+  surface is wet ("wet kitchen floor"), or the caller passes
+  condition="wet", every lookup above asks for wet friction instead of dry:
+  sourced wet rows where the table has them, else its dry default with a
+  widened std & a note that says so.
+
   R5 Nothing else. No constant here was fitted to a measurement; MIN_KNOWN is
      a round number chosen in advance.
 
@@ -79,23 +85,35 @@ class SurfaceFriction:
     asked_about: str          # "object" or "surface" (R4)
 
 
-def _lookup(table, object_name, surface, state):
+def condition_of(surface_estimate):
+    """"wet" when the description of the surface says so, else "dry".
+
+    `identify_surface` does not ask about wetness, so this only catches a
+    surface the model named as wet unprompted. `evidence` is not read: it is
+    running text about what could & could not be seen.
+    """
+    return "wet" if materials.says_wet(surface_estimate.what_it_is) else "dry"
+
+
+def _lookup(table, object_name, surface, state, condition):
     """One table answer for the pair, by the rule that applies (R2 or R4)."""
     if object_name is not None:
         return materials.friction_lookup(object_name, against=surface, state=state,
-                                         table=table).estimate
+                                         condition=condition, table=table).estimate
     if surface is not None:
-        return materials.friction_lookup(surface, state=state, table=table).estimate
-    return materials.default_friction(table=table, state=state,
+        return materials.friction_lookup(surface, state=state, condition=condition,
+                                         table=table).estimate
+    return materials.default_friction(table=table, state=state, condition=condition,
                                       why="object material & support surface both unknown")
 
 
-def components(object_material, surface_estimate, state="kinetic", table=None):
+def components(object_material, surface_estimate, state="kinetic", table=None, condition=None):
     """The weighted lookups of rule R2 (R4 when the object is not in the table).
 
     Returns (components, asked_about). The weights add up to 1.
     """
     table = table or materials.default_table()
+    condition = condition or condition_of(surface_estimate)
     entry = table.lookup(object_material) if object_material else None
     object_name = entry.name if entry else None
     out = []
@@ -103,7 +121,7 @@ def components(object_material, surface_estimate, state="kinetic", table=None):
     for c in surface_estimate.candidates:
         if c.confidence > 0:
             out.append(Component(c.confidence, c.material, "candidate",
-                                 _lookup(table, object_name, c.material, state)))
+                                 _lookup(table, object_name, c.material, state, condition)))
             named[c.surface_class] = named.get(c.surface_class, 0.0) + c.confidence
     for cls, conf in surface_estimate.classes:
         left = conf - named.get(cls, 0.0)
@@ -112,10 +130,11 @@ def components(object_material, surface_estimate, state="kinetic", table=None):
             continue
         for name in members:
             out.append(Component(left / len(members), name, f"class {cls}",
-                                 _lookup(table, object_name, name, state)))
+                                 _lookup(table, object_name, name, state, condition)))
     rest = 1.0 - sum(c.weight for c in out)
     if rest > 1e-9:
-        out.append(Component(rest, None, "unknown", _lookup(table, object_name, None, state)))
+        out.append(Component(rest, None, "unknown",
+                             _lookup(table, object_name, None, state, condition)))
     return tuple(out), ("object" if object_name else "surface")
 
 
@@ -133,16 +152,18 @@ def _surface_text(s: SurfaceEstimate):
     return f"candidates [{cands}]; classes [{classes}]; unknown {s.unknown:.2f}"
 
 
-def surface_friction(object_material, surface_estimate, state="kinetic", table=None):
+def surface_friction(object_material, surface_estimate, state="kinetic", table=None,
+                     condition=None):
     """The mixed friction estimate with its working. See the module docstring."""
     table = table or materials.default_table()
     if not isinstance(surface_estimate, SurfaceEstimate):
         raise TypeError("surface_estimate must be a SurfaceEstimate "
                         f"(got {type(surface_estimate).__name__})")
-    parts, asked = components(object_material, surface_estimate, state, table)
+    condition = condition or condition_of(surface_estimate)
+    parts, asked = components(object_material, surface_estimate, state, table, condition)
     if surface_estimate.known < MIN_KNOWN:        # R1
         entry = table.lookup(object_material) if object_material else None
-        plain = _lookup(table, entry.name if entry else None, None, state)
+        plain = _lookup(table, entry.name if entry else None, None, state, condition)
         note = (f"support surface not recognised well enough (known {surface_estimate.known:.2f} "
                 f"< {MIN_KNOWN}), so this is the table's surface-unknown answer. {plain.note or ''}")
         est = ParamEstimate(mean=plain.mean, std=plain.std, units=plain.units,
@@ -166,16 +187,20 @@ def surface_friction(object_material, surface_estimate, state="kinetic", table=N
     subject = (f"{table.lookup(object_material).name} against the recognised support surface"
                if asked == "object" else
                "the recognised support surface itself (object material not in the table)")
-    note = (f"confidence-weighted mix of {len(parts)} friction-table lookups ({state}) for "
+    note = (f"confidence-weighted mix of {len(parts)} friction-table lookups ({state}, {condition}) for "
             f"{subject}; surface: {_surface_text(surface_estimate)}; heaviest lookups: "
             f"{listed}; std covers each lookup's own std & the spread between them")
+    dry_share = sum(p.weight for p in parts if p.estimate.source == "default")
+    if condition != "dry" and dry_share > 0:
+        note += (f"; {condition.upper()} CONTACT: {dry_share:.0%} of the weight is on lookups with "
+                 f"no {condition} data, which use the dry default with a widened std")
     est = ParamEstimate(mean=mean, std=std, units=materials.FRICTION_UNITS, source=source,
                         reference="; ".join(urls) or None, note=note)
     return SurfaceFriction(est, parts, False, asked)
 
 
 def friction_with_surface(object_material, surface_estimate, state="kinetic",
-                          table=None) -> ParamEstimate:
+                          table=None, condition=None) -> ParamEstimate:
     """Friction of an object on the surface the photo shows, as a ParamEstimate.
 
     object_material   the material of the object's underside ("abs", "cardboard");
@@ -183,7 +208,20 @@ def friction_with_surface(object_material, surface_estimate, state="kinetic",
     surface_estimate  what `identify_surface` returned
     state             "kinetic" (default: a pushed object is sliding), "static"
                       or "combined", as in `physest.materials.friction_estimate`
+    condition         "dry", "wet" or "lubricated"; None (default) reads it
+                      from the surface's description (`condition_of`)
 
     Use `surface_friction` instead to also get the individual lookups.
     """
-    return surface_friction(object_material, surface_estimate, state, table).estimate
+    return surface_friction(object_material, surface_estimate, state, table, condition).estimate
+
+
+def static_with_surface(object_material, surface_estimate, condition=None):
+    """The same for static friction, or None when the table publishes no
+    static row for the object's material in that condition: a number that is
+    only a converted kinetic one is not handed on as static."""
+    condition = condition or condition_of(surface_estimate)
+    if not materials.default_table().pairs_for(object_material, "static", condition):
+        return None
+    est = friction_with_surface(object_material, surface_estimate, "static", condition=condition)
+    return est if est.source == "material_table" else None

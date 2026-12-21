@@ -413,7 +413,8 @@ def to_estimate(object_id: str, verdict: MatchVerdict, specs: ProductSpecs,
     surface       optional: what the object rests on, a `SurfaceEstimate`
                   from `physest.surface.identify_surface`. When given, the
                   record also gets "friction": the page's first material
-                  against that surface (`friction_with_surface`). When not
+                  against that surface (`friction_with_surface`), &
+                  "friction_static" if the table publishes one. When not
                   given (the default) nothing is added & nothing is called.
 
     The result always validates against the shared format. `params` holds
@@ -426,7 +427,10 @@ def to_estimate(object_id: str, verdict: MatchVerdict, specs: ProductSpecs,
     params = {"mass": mass} if mass is not None else {}
     if surface is not None:
         # Imported here so that the default path never loads the surface code.
-        from physest.surface.friction import friction_with_surface
-        params["friction"] = friction_with_surface(
-            specs.materials[0] if specs.materials else None, surface)
+        from physest.surface.friction import friction_with_surface, static_with_surface
+        material = specs.materials[0] if specs.materials else None
+        params["friction"] = friction_with_surface(material, surface)
+        static = static_with_surface(material, surface)
+        if static is not None:
+            params["friction_static"] = static
     return ObjectEstimate(id=object_id, label=label, dimensions_m=dimensions_m, params=params)

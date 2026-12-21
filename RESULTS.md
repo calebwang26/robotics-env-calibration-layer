@@ -3390,6 +3390,41 @@ Limits:
 
 Reproduce: `uv run python -m physest.estimator.b36 --score` on the saved answers (its docstring lists the steps before that).
 
+### B37: friction the same both ways round, static friction carried, wet not read as dry (2026-12-21)
+
+**Answers change only when the surface is known, or when something is described as wet.** The search chain's default (surface unknown, dry) gives the same `friction` as before for all 55 materials. No API calls.
+
+What was wrong, & what changed:
+
+- **Swapped pairs disagreed.** Without a row for the exact pair, only the first material's rows were read: ABS on rubber gave 0.14, rubber on ABS 0.76. 1,368 of the 1,485 pairs of different materials gave two answers. Now both sides are read & mixed (weight 1 / floor², the table's own measure of how far rows are from the question; no new constant). The rule was fixed before it was scored on any measured value. The 156 pairs with cork or a soft foam still differ on purpose: those have no friction data, & judging a pair by its surface alone is off since C17.
+- **Static friction was never asked for by the search chain.** The table could answer it, but the chain only looked up kinetic. An estimate now also holds `friction_static` when the table publishes static rows for the material (39 of 55). `friction` is still kinetic & still what everything reads.
+- **Wet was read as dry.** "Wet oak" was looked up as plain oak or as an unknown surface, & a wet lookup with no wet row returned the dry default at its dry width. Wet names & descriptions now ask for wet rows; with none, the kinetic default goes from 0.38 ± 0.22 to 0.38 ± 0.40 & is labelled.
+
+Kinetic, dry answers that changed, counting both orders (3,025 = 55 × 55):
+
+| | count |
+|---|---|
+| changed (mean or std) | 2,422 |
+| mean moved by more than 0.05 | 1,358 |
+| mean moved by more than 0.2 | 117 |
+| median move of the mean, among those changed | 0.060 |
+| std a larger share of the mean than before | 1,705 |
+| exact-pair answers changed | 0 |
+
+Largest: paper on rubber 0.16 → 0.59, silk on rubber 0.19 → 0.60, polyethylene or ABS on polyurethane 0.14 → 0.49. All are slippery materials on grippy ones, where only the slippery side used to count.
+
+Regression check only: these measured values have been used several times & say nothing new about accuracy.
+
+| | before | after |
+|---|---|---|
+| 34 pairs, surface recognised: mean abs error, inside 1 / 2 std | 0.144, 30 / 32 | 0.139, 31 / 33 |
+| 34 pairs, true surface given | 0.151, 25 / 33 | 0.148, 26 / 34 |
+| the same, bias (recognised / given) | +0.069 / +0.075 | +0.087 / +0.095 |
+
+The error is about the same & the answers read a little higher.
+
+Limits: the surface step does not ask about wetness, so it is caught only when the model volunteers it. The wet width is borrowed from dry rows: the table has too few wet-&-dry pairs to measure it. Lubricated lookups share the same widening.
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)

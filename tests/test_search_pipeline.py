@@ -19,6 +19,7 @@ import statistics
 import pytest
 
 from estimates import format as est_format
+from physest import materials
 from physest.containers import allowance
 from physest.search import extract, fetch, pipeline, to_estimate
 from physest.search.cache import Cache, CacheMiss
@@ -525,8 +526,15 @@ def test_a_recognised_support_surface_is_optional_and_changes_only_friction(tmp_
     assert after.params["friction"] == friction_with_surface(trace.material, rubber)
     assert after.params["friction"] != before.params["friction"]
     assert any("black rubber mat" in n for n in trace.notes)
-    assert {k: v for k, v in after.params.items() if k != "friction"} == {
-        k: v for k, v in before.params.items() if k != "friction"}
+    ours = ("friction", "friction_static")
+    assert {k: v for k, v in after.params.items() if k not in ours} == {
+        k: v for k, v in before.params.items() if k not in ours}
+    # Static friction is carried next to it (B37): stainless steel has static rows.
+    static = after.params["friction_static"]
+    assert static == friction_with_surface(trace.material, rubber, state="static")
+    assert before.params["friction_static"] == materials.friction_estimate(
+        trace.material, state="static")
+    assert before.params["friction"] == materials.friction_estimate(trace.material)
     # A surface the caller states outright beats a recognised one.
     stated, _, _ = pipeline.friction_from_materials(["stainless steel"], against="oak")
     both, _, _ = pipeline.friction_from_materials(["stainless steel"], against="oak",
@@ -542,6 +550,38 @@ def test_a_recognised_support_surface_is_optional_and_changes_only_friction(tmp_
                                                              surface_alone=True)
     assert material is None and alone == friction_with_surface(None, rubber)
     assert "support surface alone" in note
+
+
+def test_static_friction_is_absent_without_a_published_static_value():
+    static = pipeline.static_friction_from_materials
+    assert materials.friction_lookup("abs", state="static").converted     # kinetic rows only
+    assert static(["abs"], "abs") is None
+    assert static(["unobtainium"], None) is None
+    assert static(["bamboo"], "bamboo") is None                           # family-derived
+    assert static(["cardboard"], "cardboard") == materials.friction_estimate(
+        "cardboard", state="static")
+    # Wood has published wet static rows; glass has none.
+    assert "wet" in static(["wood"], "wood", against="wet plywood").note
+    assert static(["glass"], "glass", against="wet unobtainium") is None
+
+
+def test_a_wet_surface_is_not_answered_as_dry(tmp_path, photo):
+    from physest.surface import SurfaceCandidate, SurfaceEstimate
+
+    lookup = pipeline.friction_from_materials
+    assert lookup(["pvc"], against="wet wood")[0].mean == pytest.approx(0.324)
+    dry, wet = lookup(["glass"])[0], lookup(["wet glass"])[0]
+    assert wet.std > dry.std and "WET CONTACT" in wet.note
+    floor = SurfaceEstimate(candidates=(SurfaceCandidate("ceramic", "hard", 0.9),),
+                            classes=(("hard", 0.9),), unknown=0.1, what_it_is="wet tiled floor")
+    wet, _, _ = lookup(["glass"], surface=floor)
+    dry, _, _ = lookup(["glass"], surface=dataclasses.replace(floor, what_it_is="tiled floor"))
+    assert wet.std / wet.mean > dry.std / dry.mean and "WET CONTACT" in wet.note
+    for surface, flagged in ((floor, True), (dataclasses.replace(floor, what_it_is="tiled floor"), False)):
+        _, trace, _ = run(tmp_path / str(flagged), photo, surface=surface,
+                          results=[(MAKER_URL, "Acme Kettle KT-200")],
+                          fetched=[(MAKER_URL, MAKER_PAGE)], answers={MAKER_URL: MAKER_ANSWER})
+        assert any("described as wet" in f for f in trace.flags) == flagged
 
 
 def test_resolve_material_reads_through_extra_words():

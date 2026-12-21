@@ -56,7 +56,11 @@ SOURCES = {
 # joint limit added later) are allowed with any non-empty units string.
 KNOWN_UNITS = {
     "mass": "kg",                 # total mass of the object
-    "friction": "dimensionless",  # sliding friction coefficient with the table
+    "friction": "dimensionless",  # sliding (kinetic) friction coefficient with the table
+    # Friction to START sliding. Optional: present only when a source gives it.
+    # Nothing reads it yet: MuJoCo takes one sliding coefficient per contact, &
+    # that is "friction".
+    "friction_static": "dimensionless",
     "com_x": "m",                 # center-of-mass offset from the geometric center
     "com_y": "m",
     # Added 2026-12-19 as a shared contract, so several agents can add

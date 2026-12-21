@@ -405,6 +405,17 @@ def resolve_material(name):
     return None
 
 
+def _condition(name, against, surface):
+    """"wet" when any of the texts we have about the contact says so, else "dry"."""
+    texts = (name, against, surface.what_it_is if surface is not None else "")
+    return "wet" if any(materials.says_wet(t) for t in texts) else "dry"
+
+
+def _named_as(names, material):
+    """The first of `names` that the table reads as `material`, or None."""
+    return next((n for n in names if (row := resolve_material(n)) and row.name == material), None)
+
+
 def friction_from_materials(names, against=None, surface=None, surface_alone=False):
     """(friction estimate, material name or None, note) for a list of material
     names, best first.
@@ -432,13 +443,17 @@ def friction_from_materials(names, against=None, surface=None, surface_alone=Fal
              against 0.196), but it was closer 8 times & farther 7, reads
              higher (bias +0.105 against +0.089) & was far off on towels.
     """
+    # A name, `against` or the surface's description may say it is wet ("wet
+    # oak"): then wet friction is asked for. With no wet row the table widens
+    # its dry default & says so.
     if surface is not None and against is None:
         return _friction_on_surface(names, surface, surface_alone)
     tried = []
     for name in names:
         row = resolve_material(name)
         if row is not None:
-            result = materials.friction_lookup(row.name, against=against)
+            result = materials.friction_lookup(row.name, against=against,
+                                               condition=_condition(name, against, surface))
             if result.estimate.source != "default":
                 return (result.estimate, row.name,
                         f"friction for '{row.name}' (named as '{name}'), "
@@ -446,7 +461,8 @@ def friction_from_materials(names, against=None, surface=None, surface_alone=Fal
         tried.append(name)
     why = (f"none of {tried} has friction data in the material table" if tried
            else "no material named by the page or the description")
-    return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
+    condition = _condition(" ; ".join(names), against, surface)
+    return materials.default_friction(why=why, condition=condition), None, f"friction is the wide default: {why}"
 
 
 def _friction_on_surface(names, surface, surface_alone):
@@ -456,21 +472,45 @@ def _friction_on_surface(names, surface, surface_alone):
     for name in names:
         row = resolve_material(name)
         if row is not None:
-            estimate = friction_with_surface(row.name, surface)
+            estimate = friction_with_surface(row.name, surface,
+                                             condition=_condition(name, None, surface))
             if estimate.source != "default":
                 return (estimate, row.name,
                         f"friction for '{row.name}' (named as '{name}') on the recognised "
                         f"support surface ({surface.what_it_is or 'no description'})")
+    condition = _condition(" ; ".join(names), None, surface)
     if not surface_alone:
         why = ("no material named by the page or the description has friction data in the "
                f"material table; the support surface ({surface.what_it_is or 'no description'}) "
                "alone is not used")
-        return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
-    estimate = friction_with_surface(None, surface)
+        return (materials.default_friction(why=why, condition=condition), None,
+                f"friction is the wide default: {why}")
+    estimate = friction_with_surface(None, surface, condition=condition)
     return (estimate, None,
             "friction from the recognised support surface alone "
             f"({surface.what_it_is or 'no description'}): no material named by the page or "
             "the description has friction data in the material table")
+
+
+def static_friction_from_materials(names, material, against=None, surface=None):
+    """Static friction (to START sliding) for the material that
+    `friction_from_materials` settled on, or None.
+
+    Only a published static value counts. A material with no static row of its
+    own, or an answer converted from kinetic rows, gives None: "no source"
+    means the parameter is absent, not guessed.
+    """
+    name = _named_as(names, material)
+    if name is None:
+        return None
+    condition = _condition(name, against, surface)
+    if surface is not None and against is None:
+        from physest.surface.friction import static_with_surface
+        return static_with_surface(material, surface, condition)
+    result = materials.friction_lookup(material, against=against, state="static",
+                                       condition=condition)
+    published = result.estimate.source == "material_table" and not result.converted
+    return result.estimate if published else None
 
 
 def density_check(mass_kg, dimensions_m, names, packaged=False):
@@ -690,7 +730,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
     because the photo is unlike its training photos. `trace.fallback` then
     says why search failed. "mass" is absent only when the estimator is
     turned off, has no trained heads on disk, or failed; `trace.fallback`
-    says which. "friction", "com_x" & "com_y" are always present; their
+    says which. "friction_static" is present only when the material table
+    publishes one. "friction", "com_x" & "com_y" are always present; their
     `source` says whether they came from the material table (`material_table`,
     or `similar_material` when derived from related materials) or are defaults.
     """
@@ -709,7 +750,16 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         friction, trace.material, note = friction_from_materials(material_names, against,
                                                                  surface, surface_alone)
         params["friction"] = friction
+        static = static_friction_from_materials(material_names, trace.material, against, surface)
+        if static is not None:
+            # Carried for later use. "friction" (kinetic) stays the one number
+            # the simulator & the calibrators read.
+            params["friction_static"] = static
         trace.notes.append(note)
+        contact_name = _named_as(material_names, trace.material) or " ; ".join(material_names)
+        if _condition(contact_name, against, surface) == "wet":
+            trace.flags.append("the contact is described as wet: friction uses the table's wet "
+                               "rows where it has them, else a widened dry default (see its note)")
         if mass is not None:
             # Sanity check of the chosen page's data, separate from the photo
             # check (which asks "is this the product", not "are its numbers
@@ -1181,7 +1231,7 @@ def format_trace(estimate, trace):
     for name, p in estimate.params.items():
         out.append(_param_line(name, p) + (
             f"  (median {median_and_spread(p)[0]:.4g})" if name == "mass" else ""))
-        if name in ("mass", "friction"):
+        if name in ("mass", "friction", "friction_static"):
             if p.reference:
                 out.append(f"            source: {p.reference}")
             if p.note:

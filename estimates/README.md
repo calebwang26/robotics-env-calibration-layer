@@ -107,5 +107,6 @@ Loading or constructing an estimate raises `EstimateError`, naming the field, fo
 
 - Each parameter is an independent Gaussian. Correlations between parameters are not stored.
 - One file holds one object. A scene is a list of these files (or of these dicts).
-- `friction` is a single sliding coefficient between the object & the table it sits on.
+- `friction` is a single sliding (kinetic) coefficient between the object & the table it sits on.
+- `friction_static` (optional, `dimensionless`) is the coefficient to START sliding. The search chain writes it only when a source publishes one. Nothing reads it yet: MuJoCo takes one sliding coefficient per contact, & that is `friction`. Calibration replaces `friction` & leaves `friction_static` as it was looked up, so compare their `source` before using both.
 - Values are not clipped to the ranges the editor was trained on.
