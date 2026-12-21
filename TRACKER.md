@@ -131,6 +131,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Follow-ups noticed in review (Part B)
 
+- From the 2026-12-21 audit, not assigned yet: friction lookups can differ when object & surface are swapped; static friction is looked up but not carried into the estimate; wet surfaces are treated as dry; the hardness baseline is weak; the density cap on ABO training labels needs a retrain to fix; `eval/bench_v1_mass.py` should pass `vision=False`; C10's "branded" split depends on the outcome, so don't rely on it.
+- From C16: use the tested std (`payoff/active.py`) wherever a calibrated std is read; it is still off by default.
 - From B34: `eval/answer_keys/ycb_mass.py` scores the mean of search's mass, which now sits 0.1% to 12% above the listed weight; it should score the median. `replay_part_b` in `payoff/real_objects.py` uses an online cache, so it may refetch saved 503s.
 - From B36, seen after the run & not a tested claim: on the 88 products with a size the vision model's answer alone beat the combined guess (0.359 against 0.408), on museum pieces it lost (0.512 against 0.410). Legible labels may explain it. Following it up needs its own rules & other objects.
 - From B33: "Item Package Dimensions" still passes as the item's size (the package-word guard was fixed for weights only); a quote with both an opening width & a pull-out distance still passes the drawer-travel check.
