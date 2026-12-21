@@ -3865,6 +3865,8 @@ Reproduce: `uv run python -m payoff.search_fix --check` & `uv run python -m payo
 
 ## Benchmark v1: the whole pipeline on 14 YCB objects it never saw (C10, 2026-12-20)
 
+> **Corrected by Benchmark v2 (C15, end of this file):** "even planning with the true numbers is worse than not pushing" & "no row beats leaving the object where it is" hold for the average only. The 7 of these 14 objects that slide land 10.4 cm off with the true numbers in this very run (24.6 for not pushing); the 7 that can tip or roll land 43.3 cm off & supply 67 of the 68 lost episodes. Part of the mismatch was the friction cone, a numerical choice.
+
 **Mass guessing holds up on new objects: B30's combination C1 is best (median error 0.42, i.e. a factor of 1.5; truth inside its range for 13 of 14), & Part B's full pipeline is far better than the default (paired 0.95 lower mean error). The pushing task does not: once "reality" is the scanned shape with other contact settings, even planning with the true numbers lands 26.8 cm from the target on average, worse than not pushing at all (24.8 cm). Calibration recovers most of what a bad mass costs, the editor beats CMA-ES from defaults, & Part B adds nothing once you can push.**
 
 Rules: `docs/bench_v1_rules.md`, committed (`e977146`) before any paid call or result. Code: `payoff/bench_v1.py` (objects, reality world, pushing task), `eval/bench_v1_mass.py` (mass guesses). Everything else frozen as on `origin/main` `03c72a8`. One run, no crash fixes needed.
@@ -3970,6 +3972,8 @@ uv run python -m payoff.bench_v1                               # 420 episodes x 
 
 ## C11: plan from the median of Part B's mass, not its mean (2026-12-21)
 
+> **Corrected by Benchmark v2 (C15, end of this file):** "no row beats leaving the object alone" is an average over sliding, tipping & rolling objects; it does not hold for the ones that slide.
+
 **What changed.** Part B writes a mass as the mean & std of a lognormal; for a wide spread the mean sits far above the median (bowl: 385 g median, 967 g mean). C6 & Benchmark v1 planned with, sized test pushes from, & started CMA-ES & the editor at that mean. `payoff/median.py` now hands them the median exp(mu), mu = ln(mean) - s2/2, s2 = ln(1 + (std/mean)^2), for mass & friction (the two the calibrators' search treats on a log scale), for the Part B rows only. Search ranges & first-step sizes are unchanged. Rules, written before the runs: `docs/c11_rules.md`. No API calls; same seeds & draws.
 
 **Truth & defaults reproduced exactly.** Every episode of every truth & defaults row (with & without calibration, CMA-ES & editor) has the same open-loop error, closed-loop error & believed numbers as the earlier runs: C6 editor run 540 of 540 episodes per row, Benchmark v1 420 of 420. Every Part B row differs in all its episodes. Run times: C6 30:51, Benchmark v1 22:56 (7 processes).
@@ -4010,6 +4014,8 @@ Paired differences, open-loop (cm), old -> new: A. defaults vs Part B 11.3 [-4.3
 **Limits.** (1) The median is applied to friction too, so the change is not mass alone (friction medians differ from means by about 3% for the material table's spreads). (2) The C3 defaults are deliberately left at their mean (0.65 kg; its median would be 0.447 kg), so defaults vs Part B now compares a defaults row planned from the mean with a Part B row planned from the median; the defaults rows were not made fair in the other direction. (3) Old & new runs are the same seeds & draws, but no old-vs-new paired interval was computed; differences in the calibrated rows are read from the two runs' own tables. (4) C7's & C8's scripts, if rerun, now start Part B from the median; their published numbers are unchanged.
 
 ## C12: the planner & CMA-ES given the object's scanned shape (2026-12-21)
+
+> **Corrected by Benchmark v2 (C15, end of this file):** "contact settings dominate" was mostly the friction cone. With one cone everywhere, unknown surface settings cost 1.5 to 3.4 cm on sliding objects; an uncorrected robot costs up to 17. "Every row lands about as far off as not pushing" holds for the average only: on the 7 sliding objects the scan-aware rows here land 8.9 cm (truth) & 9.6 cm (Part B + 5 pushes) off, against 24.6.
 
 **Planning & calibrating in a world with the object's scanned shape does not clearly beat C10's box world.** The rules' test (box minus scan-aware, open-loop, interval excluding 0, for both Part B + 5 pushes & defaults + 5 pushes, CMA-ES) is not met: Part B + 5 pushes -0.3 cm [-6.4, 4.6]; defaults + 5 pushes 4.9 cm [-0.2, 9.6]. The shape does make CMA-ES's numbers much closer to the truth (mass 28% vs 40% off, center of mass 7.2 vs 28.5 mm, Part B + 5 pushes). It also helps the flat objects & the closed loop after calibration. It hurts the tall pitcher. Every row still lands about as far off as not pushing at all (24.8 cm). The contact settings that reality changed, not the shape, are what is left. The scan editor was not trained (master agent's decision: only if this test passed).
 
@@ -4667,3 +4673,237 @@ Per number, tested std, 68% / 95%, 5 random pushes in the robot world (the worst
 - The width is limited by 160 worlds & a floor of 8 effective worlds, more than by the recordings; hence the overcaution for the editor. The center of mass's prior is twice as wide as the truth's spread, which makes its coverage generous.
 - **Scanned objects are harder for the chooser.** Measured by the C15 agent, not here, on one draw per object: on scans that slide, no candidate was under the 5% risk limit in 24% of choices (59% for the first push), & on scans that roll in 88%; in this box world it was 0%. There the chooser falls back on the least risky pushes, so it is partly handicapped. The rule stays as scored; `max_tilt=math.inf` (added after the run, default unchanged) lets rolling objects turn over.
 - **Coverage may not carry over to Benchmark v2,** whose camera also has a 2 mm offset per push that this noise model lacks.
+
+## Benchmark v2: planned pushes on 29 scanned objects, scored per class (C15, 2026-12-21)
+
+**On objects that slide, planning works again once reality differs from the simulator only in things that physically differ: guess from a photo, push 5 times, calibrate, & the object lands 8.9 cm from the target (median 3.5) instead of 24.8 cm if left alone; looking once between the two pushes brings that to 4.9 cm (median 1.2). Calibration does most of it. Part B helps a lot before pushing & is not shown to help after. What is left comes mostly from the robot calibration & the surface: planning with the object's true numbers lands no closer. On objects that tip, only knowing every setting of reality is shown to beat not pushing. On objects that roll, some rows beat it, but the main one (Part B + 5 CMA-ES) is not shown to.**
+
+Rules: `docs/bench_v2_rules.md`, committed (`b765228`) before any scored run. Code: `payoff/bench_v2.py`. One run, 35.0 minutes on 6 processes (robot fits done beforehand), no crash fixes, no API calls. Anything marked *post hoc* was computed after the run & is not in the rules.
+
+**Read this before the numbers.** Reality is still MuJoCo & has the planner's convex hull; mass is measured (YCB), center of mass & inertia assume one density, friction is drawn. No object is unseen: Part B's search was tuned on the C6 set & the v1 set has been studied since. 10 random realities (pusher, motor, contact softness, turning resistance), each met once by every object. Intervals: 95% bootstrap over objects, 17 that slide, 7 that can tip, 5 that can roll. They do not cover the choice of realities. Bold differences exclude 0.
+
+### Answers, sliding objects, open-loop (positive: the second lands closer)
+
+| question | comparison | cm | verdict |
+|---|---|---|---|
+| a. Does calibrating help? | Part B vs + 5 pushes, CMA-ES | **14.7 [7.4, 23.9]** | yes |
+| | defaults vs + 5 pushes, CMA-ES | **37.6 [25.5, 49.7]** | yes |
+| b. Does Part B help? | defaults vs Part B, no pushes | **23.3 [11.2, 36.5]** | yes, before pushing |
+| | the same, both + 5 pushes | 0.4 [-3.3, 3.1] | not shown after pushing |
+| c. Does calibrating the robot help? | Part B + 5 pushes: uncorrected vs calibrated | 0.7 [-1.9, 3.4] | not shown (main comparison) |
+| | true numbers: uncorrected vs calibrated | **3.0 [1.2, 4.8]** | yes |
+| d. What is the ceiling? | Part B + 5 pushes vs true numbers | 0.1 [-2.5, 3.7] | no gap shown |
+| | true numbers vs true robot too | **4.5 [3.2, 5.9]** | the robot fit's error costs this |
+| | true robot vs every setting known | **3.4 [2.3, 4.7]** | the surface costs this |
+| e. Does the scan help? | Part B + 5 pushes: box vs scan | 3.1 [-0.5, 6.6] | not shown (main comparison) |
+| | true numbers: box vs scan | **1.3 [0.3, 2.4]** | a little |
+
+### Sliding objects: all rows
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 1.0 [0.8, 1.2] | 0.8 [0.7, 0.9] | 93% | 0% | 1.1 [0.4, 2.3] | 0.3 [0.2, 0.4] | 96% | 1% |
+| truth, true robot | 4.4 [3.2, 5.7] | 1.6 [1.4, 2.4] | 54% | 1% | 1.6 [0.8, 2.8] | 0.6 [0.5, 0.7] | 89% | 1% |
+| truth | 8.8 [7.5, 10.4] | 6.3 [5.1, 8.1] | 17% | 1% | 3.5 [2.5, 4.9] | 1.7 [1.4, 2.0] | 56% | 1% |
+| truth, robot uncorrected | 11.9 [10.3, 13.6] | 9.3 [8.2, 10.8] | 11% | 1% | 5.9 [4.6, 7.5] | 3.0 [2.4, 3.7] | 38% | 1% |
+| truth, box | 10.2 [8.3, 12.4] | 7.9 [6.2, 9.8] | 9% | 1% | 5.1 [3.3, 7.1] | 2.6 [2.0, 3.7] | 37% | 1% |
+| defaults | 47.0 [34.9, 59.2] | 31.9 [21.0, 57.2] | 1% | 25% | 52.7 [37.9, 67.2] | 45.8 [15.6, 100.0] | 6% | 38% |
+| Part B | 23.6 [16.5, 33.1] | 16.2 [12.9, 20.4] | 5% | 6% | 22.4 [12.8, 34.2] | 9.9 [4.7, 15.4] | 19% | 11% |
+| defaults + 5 CMA-ES | 9.3 [6.8, 12.2] | 5.6 [3.8, 8.2] | 24% | 2% | 3.9 [2.4, 5.9] | 1.8 [1.3, 2.3] | 54% | 1% |
+| Part B + 5 CMA-ES | 8.9 [5.8, 13.0] | 3.5 [2.5, 5.2] | 34% | 2% | 4.9 [1.8, 9.2] | 1.2 [0.9, 1.8] | 71% | 3% |
+| Part B + 5 editor | 8.3 [6.1, 11.0] | 4.5 [3.7, 6.6] | 24% | 1% | 3.4 [2.1, 5.1] | 1.4 [1.0, 2.0] | 64% | 1% |
+| Part B + 2 CMA-ES | 10.3 [8.2, 13.0] | 7.9 [5.8, 10.1] | 12% | 1% | 5.7 [2.9, 10.4] | 2.2 [1.7, 3.0] | 48% | 2% |
+| Part B + 5 CMA-ES, robot uncorrected | 9.7 [7.5, 12.1] | 5.8 [4.7, 8.3] | 20% | 2% | 5.5 [3.2, 8.7] | 1.9 [1.5, 2.8] | 52% | 1% |
+| Part B + 5 CMA-ES, true robot | 6.1 [3.8, 9.4] | 2.8 [2.3, 4.0] | 36% | 1% | 3.4 [1.3, 6.0] | 0.8 [0.7, 1.0] | 79% | 2% |
+| Part B + 5 CMA-ES, box | 12.0 [8.9, 16.1] | 8.1 [5.9, 10.4] | 14% | 2% | 6.8 [3.8, 11.3] | 2.7 [1.8, 3.9] | 39% | 2% |
+| Part B + 2 chosen CMA-ES | 8.0 [6.8, 9.6] | 6.0 [4.7, 7.7] | 16% | 0% | 3.9 [2.5, 5.7] | 1.9 [1.5, 2.6] | 51% | 1% |
+| Part B + 5 chosen CMA-ES | 6.6 [5.1, 8.2] | 3.8 [3.0, 4.9] | 29% | 1% | 2.8 [1.7, 4.4] | 1.1 [0.8, 1.4] | 69% | 1% |
+| Part B + 5 chosen editor | 9.3 [7.6, 11.2] | 5.9 [4.6, 6.9] | 20% | 1% | 5.5 [3.1, 8.0] | 1.6 [1.1, 2.6] | 55% | 2% |
+| (not pushing at all) | 24.8 | 24.4 | 0% | 0% | 24.8 | 24.4 | 0% | 0% |
+
+| first | second | open-loop: first minus second, cm | closed-loop |
+|---|---|---|---|
+| Part B | Part B + 5 CMA-ES | **14.7 [7.4, 23.9]** | **17.5 [7.5, 29.9]** |
+| defaults | defaults + 5 CMA-ES | **37.6 [25.5, 49.7]** | **48.8 [33.9, 63.7]** |
+| defaults | Part B | **23.3 [11.2, 36.5]** | **30.2 [15.5, 46.9]** |
+| defaults + 5 CMA-ES | Part B + 5 CMA-ES | 0.4 [-3.3, 3.1] | -1.0 [-4.8, 1.2] |
+| Part B + 5 CMA-ES, robot uncorrected | Part B + 5 CMA-ES | 0.7 [-1.9, 3.4] | 0.6 [-1.3, 2.5] |
+| truth, robot uncorrected | truth | **3.0 [1.2, 4.8]** | **2.4 [0.6, 4.2]** |
+| Part B + 5 CMA-ES | Part B + 5 CMA-ES, true robot | **2.8 [1.2, 4.6]** | 1.5 [-0.7, 3.9] |
+| Part B + 5 CMA-ES | truth | 0.1 [-2.5, 3.7] | 1.4 [-1.4, 5.6] |
+| truth | truth, true robot | **4.5 [3.2, 5.9]** | **1.9 [0.7, 3.5]** |
+| truth, true robot | truth, all known | **3.4 [2.3, 4.7]** | **0.5 [0.3, 0.7]** |
+| Part B + 5 CMA-ES, box | Part B + 5 CMA-ES | 3.1 [-0.5, 6.6] | 1.9 [-2.3, 5.8] |
+| truth, box | truth | **1.3 [0.3, 2.4]** | **1.6 [0.7, 2.7]** |
+| Part B + 5 CMA-ES | Part B + 5 editor | 0.6 [-2.3, 4.0] | 1.5 [-0.9, 5.1] |
+| Part B + 2 CMA-ES | Part B + 5 CMA-ES | 1.3 [-1.0, 3.5] | 0.8 [-1.4, 2.5] |
+| not pushing | Part B + 5 CMA-ES | **15.9 [11.8, 19.1]** | **19.9 [15.7, 23.2]** |
+| Part B + 2 CMA-ES | Part B + 2 chosen CMA-ES | **2.2 [0.6, 4.1]** | 1.8 [-0.8, 5.5] |
+| Part B + 5 CMA-ES | Part B + 5 chosen CMA-ES | 2.4 [-0.2, 5.5] | 2.1 [-1.4, 6.3] |
+| Part B + 5 editor | Part B + 5 chosen editor | -1.0 [-2.9, 1.1] | **-2.1 [-4.0, -0.4]** |
+
+Rows use the calibrated robot & the scan unless they say otherwise. "+ 5 CMA-ES": calibrated from 5 test pushes.
+
+- **Closed-loop** (push, wait, look, push) is better in nearly every row: Part B + 5 CMA-ES 4.9 cm, median 1.2, within 2 cm in 71% of episodes. a & b read the same as open-loop. c & e are again not shown for the calibrated rows & shown for the true numbers.
+- **Means are pulled by a few objects.** Part B + 5 CMA-ES averages 36 cm on the padlock & 18 & 16 cm on the mustard bottle & spatula; the other 14 average 2 to 9 cm. *Post hoc,* leaving out the few lost episodes, scan against box becomes 3.0 cm [1.5, 4.8]; the rules' interval, which includes them, stands.
+- **Numbers, median error, Part B + 5 CMA-ES:** mass 21%, friction 15%, center of mass 2.7 mm (Part B alone: 35%, 35%, 1.9 mm). With the box: 32%, 25%, 15.6 mm.
+
+### The three rows added before the run: chosen test pushes (C16)
+
+| twin | open-loop, cm (positive: chosen closer) | closed-loop | simulated runs, random -> chosen |
+|---|---|---|---|
+| 2 pushes, CMA-ES | **2.2 [0.6, 4.1]** | 1.8 [-0.8, 5.5] | 208 -> 1,072 |
+| 5 pushes, CMA-ES | 2.4 [-0.2, 5.5] | 2.1 [-1.4, 6.3] | 1,520 -> 3,824 |
+| 5 pushes, editor | -1.0 [-2.9, 1.1] | **-2.1 [-4.0, -0.4]** | 30 -> 2,334 |
+
+Mixed. With CMA-ES & 2 pushes chosen pushes land closer, & not only because fewer objects were lost (*post hoc:* 1.7 cm [0.5, 3.1] without them). With the editor they land farther closed-loop. On tipping objects "5 pushes, CMA-ES" is worse with chosen pushes (**-5.3 [-9.4, -0.5]**). Three secondary comparisons on three classes: none is settled. The chooser is also handicapped on scans (see the rules).
+
+### Objects that can tip (7)
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 7.8 [1.9, 18.5] | 1.8 [1.0, 3.5] | 53% | 4% | 8.0 [1.1, 21.1] | 0.7 [0.4, 1.4] | 73% | 6% |
+| truth, true robot | 28.1 [16.4, 39.5] | 10.2 [2.9, 16.3] | 24% | 21% | 26.8 [11.4, 45.5] | 2.2 [1.0, 12.1] | 49% | 24% |
+| truth | 26.0 [17.5, 35.9] | 11.8 [7.9, 17.4] | 9% | 17% | 24.5 [13.6, 36.4] | 4.3 [3.3, 9.2] | 27% | 20% |
+| truth, robot uncorrected | 27.2 [15.1, 42.0] | 14.1 [8.7, 19.4] | 4% | 17% | 29.5 [16.5, 43.6] | 9.0 [4.3, 15.9] | 17% | 24% |
+| defaults | 51.3 [30.6, 75.8] | 31.0 [22.6, 100.0] | 0% | 36% | 60.0 [38.1, 84.2] | 100.0 [18.0, 100.0] | 3% | 51% |
+| Part B | 31.6 [21.3, 45.8] | 18.1 [14.0, 27.0] | 4% | 19% | 32.9 [20.2, 47.9] | 15.4 [6.7, 24.7] | 11% | 24% |
+| defaults + 5 CMA-ES | 30.3 [19.1, 43.1] | 11.2 [9.7, 18.0] | 9% | 21% | 32.3 [16.9, 49.6] | 5.1 [2.1, 12.3] | 30% | 29% |
+| Part B + 5 CMA-ES | 30.9 [18.6, 44.0] | 9.4 [4.7, 19.0] | 13% | 24% | 33.8 [18.4, 49.6] | 3.6 [1.8, 22.1] | 39% | 31% |
+| Part B + 5 editor | 37.5 [22.8, 51.1] | 12.9 [5.6, 28.8] | 11% | 30% | 35.4 [18.0, 51.9] | 4.8 [2.0, 47.5] | 29% | 31% |
+| Part B + 5 CMA-ES, box | 38.5 [24.8, 53.0] | 15.0 [8.3, 31.1] | 10% | 30% | 39.1 [22.1, 56.2] | 8.9 [5.5, 100.0] | 17% | 34% |
+| (not pushing at all) | 25.1 | 24.2 | 0% | 0% | 25.1 | 24.2 | 0% | 0% |
+
+Knocked over, open-loop: every setting known 4% [0, 13], true numbers 17% [9, 27], Part B 19% [6, 37], Part B + 5 CMA-ES 24% [11, 39], defaults 31% [7, 61].
+
+- **Not shown to beat leaving the object alone** (not pushing minus Part B + 5 CMA-ES: -5.8 cm [-19.3, 6.4]). Medians are far better than means: it lands well or it falls over.
+- **With every setting known it works** (7.8 cm, median 1.8), so the failures come from the mismatch. Even the true robot & true numbers knock over 21%: here the surface settings matter most (**20.2 cm [10.0, 31.6]**).
+- The scan helps more than for sliding objects: box minus scan **7.5 [4.3, 11.1]** for Part B + 5 CMA-ES, **12.2 [4.1, 19.2]** for the true numbers. Calibration from Part B is not shown to help (0.7 [-7.2, 7.7]).
+- The pitcher base fails in every row (39 cm even with everything known).
+
+### Objects that can roll (5)
+
+Distance without the tilt rule, since turning over is how they move.
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 3.2 [2.1, 4.6] | 1.9 [1.2, 2.5] | 52% | 0% | 5.2 [1.0, 13.0] | 0.7 [0.4, 1.5] | 72% | 2% |
+| truth, true robot | 12.5 [9.2, 15.5] | 9.5 [7.1, 11.3] | 12% | 0% | 10.1 [3.8, 21.3] | 3.3 [1.8, 8.4] | 38% | 4% |
+| truth | 19.1 [11.2, 32.9] | 13.3 [8.2, 19.5] | 4% | 4% | 12.6 [5.9, 24.8] | 5.7 [3.0, 7.4] | 20% | 6% |
+| truth, robot uncorrected | 17.2 [12.5, 22.6] | 16.3 [12.5, 19.8] | 6% | 0% | 9.2 [6.5, 13.3] | 6.1 [4.7, 8.0] | 12% | 2% |
+| truth, box | 36.1 [24.5, 53.9] | 23.4 [19.5, 54.6] | 0% | 10% | 36.3 [18.8, 57.7] | 16.3 [9.3, 50.5] | 12% | 22% |
+| defaults | 52.5 [39.9, 64.4] | 35.5 [27.7, 68.4] | 0% | 26% | 64.7 [50.4, 78.6] | 89.3 [42.6, 100.0] | 0% | 44% |
+| Part B | 16.6 [12.4, 19.7] | 15.7 [12.3, 19.0] | 6% | 0% | 11.9 [8.6, 15.1] | 11.3 [6.6, 14.2] | 6% | 0% |
+| defaults + 5 CMA-ES | 24.8 [13.9, 37.4] | 15.2 [10.0, 24.4] | 0% | 6% | 21.1 [7.6, 38.4] | 9.3 [5.6, 18.0] | 12% | 10% |
+| Part B + 5 CMA-ES | 20.6 [11.3, 32.6] | 12.9 [8.2, 20.1] | 8% | 2% | 17.3 [7.8, 33.2] | 6.6 [5.2, 15.3] | 18% | 6% |
+| Part B + 5 editor | 22.1 [16.8, 30.5] | 19.1 [13.9, 21.2] | 0% | 2% | 21.2 [13.7, 32.7] | 11.4 [8.9, 13.9] | 4% | 4% |
+| (not pushing at all) | 24.9 | 26.0 | 0% | 0% | 24.9 | 26.0 | 0% | 0% |
+
+Turned by more than 30 degrees, open-loop: 56 to 84% of episodes, depending on the row.
+
+- **Part B + 5 CMA-ES is not shown to beat not pushing** (4.4 cm [-8.5, 13.8]), nor Part B without test pushes (-4.0 [-15.0, 1.9]).
+- *Post hoc,* the rows that do beat not pushing open-loop: every setting known (21.7 cm [19.5, 23.8]), the true robot (12.4 [8.8, 16.1]), 5 chosen pushes with CMA-ES (10.1 [7.3, 13.4]), Part B without test pushes (8.3 [5.7, 12.6]) & the true numbers with the robot uncorrected (7.8 [1.5, 12.8]). 5 of 17 rows on 5 objects, so a hint.
+- The scan clearly beats the box: **3.7 [2.4, 4.9]** & **17.0 [11.7, 22.4]**. 5 objects: read this as a hint.
+
+### The v1 set alone: the fairer check of Part B (7 sliding objects)
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 1.0 [0.8, 1.4] | 0.7 [0.6, 0.8] | 91% | 0% | 2.1 [0.4, 4.9] | 0.3 [0.2, 0.4] | 93% | 1% |
+| truth | 8.6 [7.1, 10.0] | 6.3 [3.8, 8.7] | 20% | 0% | 3.6 [2.4, 4.9] | 1.7 [1.2, 2.2] | 54% | 0% |
+| defaults | 62.2 [47.1, 77.9] | 57.5 [31.6, 100.0] | 0% | 40% | 67.8 [52.6, 83.2] | 100.0 [46.0, 100.0] | 0% | 51% |
+| Part B | 34.4 [19.1, 53.0] | 19.4 [10.4, 36.3] | 4% | 16% | 40.1 [20.4, 61.5] | 18.5 [3.2, 79.3] | 19% | 26% |
+| defaults + 5 CMA-ES | 9.6 [5.1, 15.7] | 4.9 [2.4, 7.9] | 23% | 3% | 4.6 [2.4, 8.0] | 2.1 [1.0, 3.6] | 49% | 1% |
+| Part B + 5 CMA-ES | 7.4 [5.1, 10.6] | 3.5 [2.7, 5.6] | 31% | 1% | 3.8 [1.5, 7.3] | 1.7 [1.1, 2.6] | 64% | 1% |
+| Part B + 5 editor | 7.6 [4.7, 11.7] | 4.6 [3.2, 6.2] | 20% | 1% | 4.2 [2.1, 7.5] | 1.9 [1.2, 3.2] | 53% | 1% |
+| (not pushing at all) | 24.0 | 23.2 | 0% | 0% | 24.0 | 23.2 | 0% | 0% |
+
+| first | second | open-loop: first minus second, cm | closed-loop |
+|---|---|---|---|
+| Part B | Part B + 5 CMA-ES | **27.0 [12.9, 43.1]** | **36.3 [17.5, 57.6]** |
+| defaults | defaults + 5 CMA-ES | **52.7 [40.7, 66.5]** | **63.2 [48.5, 78.4]** |
+| defaults | Part B | **27.8 [9.6, 50.0]** | **27.7 [10.6, 49.4]** |
+| defaults + 5 CMA-ES | Part B + 5 CMA-ES | 2.1 [-0.6, 5.2] | 0.8 [-0.0, 1.7] |
+| Part B + 5 CMA-ES, robot uncorrected | Part B + 5 CMA-ES | **2.3 [1.0, 3.3]** | 0.8 [-0.9, 2.1] |
+| Part B + 5 CMA-ES | truth | -1.1 [-3.4, 1.3] | 0.2 [-2.4, 3.8] |
+| Part B + 5 CMA-ES, box | Part B + 5 CMA-ES | 2.8 [-1.4, 6.0] | **1.9 [0.8, 3.1]** |
+
+Much the same picture, except that calibrating the robot is shown to help here (2.3 cm). Without pushing, Part B beats defaults but not doing nothing (34.4 against 24.0 cm). After pushing, its 2.1 cm lead is not shown.
+
+### What each kind of mismatch costs (sliding objects, 2 draws each, mean open-loop / closed-loop, cm)
+
+| reality | every setting known | true numbers, robot uncorrected | true numbers, robot calibrated | Part B + 5, uncorrected | Part B + 5, calibrated |
+|---|---|---|---|---|---|
+| no mismatch | 1.0 / 0.5 | 1.0 / 0.5 | 5.2 / 1.4 | 4.2 / 1.2 | 5.4 / 2.0 |
+| robot only | 2.6 / 2.5 | 19.2 / 14.1 | 3.8 / 3.5 | 12.4 / 8.1 | 8.3 / 7.0 |
+| surface only | 1.0 / 0.5 | 2.5 / 0.6 | 5.5 / 2.3 | 4.7 / 2.1 | 5.2 / 3.5 |
+| robot & surface | 2.5 / 2.8 | 18.3 / 13.7 | 5.9 / 3.7 | 17.6 / 14.2 | 8.3 / 7.8 |
+
+- **An uncorrected robot is the expensive one:** 2.6 -> 19.2 cm for the true numbers when the robot is far off. The surface alone costs 1.5 cm.
+- **The robot calibration pays only when the robot is really off.** It saves 15.3 cm [13.1, 17.3] in "robot only", & where the robot was already right its error costs 4.2 cm [2.6, 6.0] (no mismatch) & 3.0 [1.4, 4.6] (surface only). That probably explains why question c is not shown for the main row over the random realities.
+- **Light objects fall short under "robot only" even with everything known** (gelatin box, scissors, foam brick: up to 16 cm). Probably the planner's force limit, which scales with the object's weight & C6's light puck, cannot move a 0.3 kg pusher far enough; not checked.
+
+### Spread over the 10 random realities, & the robot fits
+
+| reality | pusher_mass, true -> fitted | pusher_damping, true -> fitted | force_gain, true -> fitted |
+|---|---|---|---|
+| random 0 | 0.21 -> 0.28 | 2.73 -> 2.25 | 0.77 -> 0.74 |
+| random 1 | 0.11 -> 0.09 | 0.64 -> 1.67 | 0.82 -> 1.08 |
+| random 2 | 0.19 -> 0.18 | 1.11 -> 1.10 | 1.23 -> 1.15 |
+| random 3 | 0.23 -> 0.23 | 0.78 -> 0.89 | 0.78 -> 0.86 |
+| random 4 | 0.17 -> 0.16 | 3.02 -> 3.50 | 1.16 -> 1.27 |
+| random 5 | 0.05 -> 0.02 | 0.61 -> 1.40 | 0.85 -> 0.83 |
+| random 6 | 0.10 -> 0.17 | 1.62 -> 1.07 | 1.13 -> 1.17 |
+| random 7 | 0.08 -> 0.06 | 1.30 -> 2.69 | 1.20 -> 1.44 |
+| random 8 | 0.38 -> 0.40 | 0.63 -> 0.98 | 1.11 -> 1.17 |
+| random 9 | 0.08 -> 0.09 | 0.69 -> 1.48 | 0.86 -> 1.00 |
+| no mismatch | 0.10 -> 0.09 | 1.00 -> 1.37 | 1.00 -> 1.07 |
+| robot only | 0.30 -> 0.35 | 3.00 -> 3.48 | 0.80 -> 0.84 |
+| surface only | 0.10 -> 0.07 | 1.00 -> 1.08 | 1.00 -> 0.90 |
+| robot & surface | 0.30 -> 0.48 | 3.00 -> 4.36 | 0.80 -> 0.93 |
+
+- **Mean open-loop error per reality** runs from 4.0 to 15.0 cm for the true numbers, 3.6 to 15.2 for Part B + 5 CMA-ES & 4.1 to 15.2 for the editor (sd 3.1 to 3.6 cm).
+- **The robot calibration is not reliably better than none:** Part B + 5 CMA-ES is closer uncorrected in 3 of 10 realities, most in 5 & 6. *Post hoc,* resampling realities instead of objects gives the same verdicts on a, b, c & d; for e the box-minus-scan interval then just excludes 0 (3.1 [0.1, 6.8]).
+- **The fits are loose** (gain up to 32% off, damping up to 2.6 times, pusher mass once 2.5 times), & the fitted pair can be wrong together & still explain the kit. They are blind to pusher friction, which `payoff/robot_cal.py` does not fit; "true robot" includes it.
+- **Landing cost of the loose fit:** 4.5 cm [3.2, 5.9] with the true numbers, 2.8 cm [1.2, 4.6] with Part B + 5 CMA-ES (6.1 cm with the true robot).
+
+### Does this support retraining the editor?
+
+**No, not on this evidence.** Sliding objects, calibrated robot, 5 random pushes:
+
+| | open-loop, cm | closed-loop, cm |
+|---|---|---|
+| Part B + 5, CMA-ES | 8.9 [5.8, 13.0] | 4.9 [1.8, 9.2] |
+| Part B + 5, editor | 8.3 [6.1, 11.0] | 3.4 [2.1, 5.1] |
+| the true numbers | 8.8 [7.5, 10.4] | 3.5 [2.5, 4.9] |
+| CMA-ES minus editor | 0.6 [-2.3, 4.0] | 1.5 [-0.9, 5.1] |
+| editor minus truth (*post hoc*) | -0.5 [-2.5, 1.6] | -0.1 [-1.4, 1.5] |
+
+- **A calibrator that found the exact numbers would gain nothing we can show:** the editor already lands where the true numbers do; the interval allows at most 1.6 cm. For CMA-ES the gap is 0.1 cm, at most 3.7.
+- **The rest is elsewhere.** The true numbers' 8.8 cm split into the robot fit's error 4.5, the surface 3.4 & a floor of 1.0.
+- **Two caveats.** The true numbers are not a strict floor: in a wrong simulator, wrong numbers can compensate. *Post hoc,* Part B + 5 chosen CMA-ES lands 2.3 cm [0.7, 4.0] closer than the truth. & once the robot is right, better numbers might count again: CMA-ES is then 1.8 cm [-0.9, 5.0] behind the truth (closed-loop 1.8 [0.1, 4.2]).
+- **Not tested:** the editor with the true robot, & an editor trained on scans or on these realities. This editor was trained on boxes. On tipping objects it trails the truth by 11.5 cm [0.6, 22.6] (*post hoc*), but there CMA-ES's gap is not shown.
+
+The larger & better-supported target is the robot calibration. The decision is the owner's.
+
+### What this corrects in Benchmark v1 & C12
+
+- **"Planning fails even with the true numbers" (v1: 26.8 cm against 24.8 for not pushing) holds for the average, not for objects that slide.** In v1's own results the 7 of its objects that slide land 10.4 cm off with the true numbers, against 24.6 for not pushing; the other 7 land 43.3 cm off & supply 67 of the 68 lost episodes (*post hoc*, v2's classes on v1's saved results). In v2 the same 7 land 8.6 cm off (24.0 for not pushing). **v2 does not make the pooled number better:** averaged over all 14 with v1's rule, the true numbers land 26.4 cm off, not pushing 24.3.
+- **"No row beats leaving the object where it is" (v1, C11, C12)** is wrong for sliding objects: all v2 rows but the two without test pushes from a guess (defaults, Part B) do. In C12's own results the scan-aware rows land 8.9 cm (truth) & 9.6 cm (Part B + 5 pushes) off on those 7. For tipping objects it stands, unless everything is known. For rolling ones it is mixed: 5 of 17 rows beat not pushing (*post hoc*), the main row is not shown to.
+- **C12's "contact settings dominate"** was mostly the friction cone, a numerical choice (audit: 1.4 -> 10.2 cm on 9 objects). With the same cone everywhere, unknown surface settings cost the true numbers 1.5 cm (surface only) to 3.4 cm (random realities) on sliding objects. An uncorrected robot costs them 17 cm in the "robot only" case, whose offsets are large, & 3.0 cm more than a calibrated one over the random realities. For tipping objects the surface still costs 20 cm.
+- **C12's "the shape does not clearly help" stands** for calibrated sliding objects (3.1 [-0.5, 6.6]); for tipping & rolling ones the scan now clearly beats the box.
+
+### Limits & oddities
+
+- 17, 7 & 5 objects, 1 draw per object & random reality; the tipping & rolling classes are too small to settle anything. Many secondary comparisons: single ones that just pass are not settled.
+- **The "still moving after 5 s" column in the run's output is not usable.** Some objects at rest jitter in the simulator above the waiting threshold (dice, large marker, tuna can, foam brick, pudding box). Checked at rest on 6 objects in 4 realities: they drift 0.5 mm or less in 5 s, so scores should not be affected; the robot only waits longer.
+- The class rule says what can happen. No sliding object was expected to tip, but the light spatula was lost in reality 3 by several rows, in one case even with everything known (closed-loop).
+- Realities were chosen by us, not measured on a robot.
+
+Reproduce (data under `data/`, not committed):
+
+```
+uv run python -m payoff.bench_v2 --classes      # objects & classes
+uv run python -m payoff.bench_v2 --self-check   # no mismatch, true numbers: median 0.88 cm open, 0.31 closed
+uv run python -m payoff.bench_v2                # ~35 min on 6 processes, + ~10 for the robot fits the first time
+```
