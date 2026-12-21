@@ -41,3 +41,15 @@ Written & committed before any training & before any result. Tracker item C12, a
 - A free sanity check, seen before writing this: one push per direction, 8 directions, on 4 test objects (mug, Phillips screwdriver, foam brick, plate) at the true numbers: the scan world's predicted end points are closer to reality's than the box world's for the mug & plate, but still 1 to 15 cm off over 5 to 47 cm of travel. The contact settings matter. No rule was changed after it. The timing run (mug & Phillips screwdriver x 5 draws, with an untrained scan editor) printed every row's mean distance & was seen: on those 10 episodes scan-aware truth was not better than box truth (46 vs 38 cm). Nothing was changed after it.
 - 14 objects; intervals over objects are wide. One training seed.
 - The training shapes are stretched, so many are not shapes that exist; the test objects' own shapes are never seen in training.
+
+## Diagnostic before training (asked by the master agent, 2026-12-21)
+
+**A simulator check: it uses no learned model, makes no API call & tunes nothing.** Why: in the timing run, scan-aware truth landed worse than box truth (46 vs 38 cm on 2 objects), which should not happen if the planner's world has reality's shape.
+
+`payoff/c12_diagnostic.py`: the **truth row only** (the planner is handed the true four numbers), C10's 14 objects, **5 draws each** (C10's seeds & streams), open-loop & closed-loop mean & median & lost, for the scan-aware planner & for C6's box planner, each against three realities:
+
+- **(a)** the planner's own world: same shape (scan or box) & the planner's contact settings. Zero mismatch: it should land near C6's 1.1 cm. If it does not, that is a bug in the scan world, the planner's settings for scans or the push & blocked logic; it is found, fixed & stated here before anything else runs.
+- **(b)** the same shape with C10's changed contact settings (pusher friction 0.5, `condim` 4 with spinning friction, pyramidal cone), no camera noise.
+- **(c)** C10's full reality: (b) plus the camera noise. The camera only sees the test pushes, & the truth row makes none (the closed-loop planner sees the pose exactly, as in C10), so (c) must equal (b); it is run anyway as a check.
+
+Box planner: reality is a box of the table's size (for (b) & (c), with C10's contact). Scan-aware planner: the posed scan. Reality starts from its own 1 s rest pose, as in C10. Mac, at most 4 processes. Results go into the PR as a short "C12 diagnostic" note, not RESULTS.md.
