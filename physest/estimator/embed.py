@@ -107,6 +107,26 @@ def pick_device():
     return "cpu"
 
 
+def open_rgb(path):
+    """A photo as an upright RGB picture on white.
+
+    Two things a plain convert("RGB") gets wrong: a phone stores a sideways
+    photo plus a "turn me" tag (EXIF orientation), & a cut-out product photo
+    has a transparent background whose hidden color is usually black. The
+    encoder was trained on upright products on white, so the tag is applied &
+    transparency is pasted onto white. Any other photo comes out exactly as
+    convert("RGB") gives it.
+    """
+    from PIL import Image, ImageOps
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im)
+        if im.mode in ("RGBA", "LA", "PA", "RGBa", "La") or "transparency" in im.info:
+            im = im.convert("RGBA")
+            white = Image.new("RGBA", im.size, "white")
+            return Image.alpha_composite(white, im).convert("RGB")
+        return im.convert("RGB")
+
+
 class Encoder:
     """The frozen image encoder. encode(files) -> array [n, 768]."""
 
@@ -121,13 +141,9 @@ class Encoder:
         self.model = SiglipVisionModel.from_pretrained(name).eval().to(self.device)
 
     def encode(self, files, batch=64):
-        from PIL import Image
         out = []
         for i in range(0, len(files), batch):
-            images = []
-            for f in files[i:i + batch]:
-                with Image.open(f) as im:
-                    images.append(im.convert("RGB"))
+            images = [open_rgb(f) for f in files[i:i + batch]]
             pixels = self.processor(images=images, return_tensors="pt")["pixel_values"]
             with self.torch.no_grad():  # no training, so no gradients needed
                 emb = self.model(pixel_values=pixels.to(self.device)).pooler_output

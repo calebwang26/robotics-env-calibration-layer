@@ -12,15 +12,19 @@ objects on a real table score about 0.66 to 0.72.
 
 What is done with it: a weight w between 0 & 1.
     similarity >= high         w = 1   trust the head as it is
-    similarity <= low          w = 0   decline: hand back the wide prior
+    similarity <= low          w = 0   hardly trust it: a range as wide as the prior's
     in between                 w rises in a straight line
 `low` & `high` are the similarity below which 1% & 5% of family-held-out ABO
 validation photos fall, so about 95% of in-distribution objects are untouched.
 
-The estimate becomes a blend of the head & a wide prior: with probability w
-the head is right, otherwise all we know is the prior. That mixture is
-summarised by its mean & spread in log units (see blend), so the spread also
-grows when the head & the prior disagree.
+The range comes from a blend of the head & a wide prior: with probability w
+the head is right, otherwise all we know is the prior. The spread of that
+mixture in log units (see blend) also grows when the head & the prior disagree.
+
+The center stays the head's own (Familiarity.widen, B35). Until B35 it moved to
+the mixture's mean (Familiarity.adjust, kept because the published tables used
+it), i.e. toward one fixed density near 419 kg/m^3 for every strange object,
+which turned out to be a worse guess than the head's even there (RESULTS.md, B35).
 
 The wide prior:
     with a size     density anywhere from very light packaged goods to solid
@@ -107,7 +111,8 @@ class Familiarity:
 
         log_volume given: the prior is on density, so its center for mass is
         the prior density times each object's volume. Not given: the mass prior.
-        Returns (mu, sigma, weight).
+        Returns (mu, sigma, weight). This moves the center too: it is the rule
+        behind the tables published before B35. Live estimates use widen().
         """
         w = self.weight(similarity)
         if log_volume is None:
@@ -116,6 +121,12 @@ class Familiarity:
             prior_mu, prior_sigma = self.density_prior[0] + np.asarray(log_volume, float), self.density_prior[1]
         mu, sigma = blend(mu_log_mass, sigma, prior_mu, prior_sigma, w)
         return mu, sigma, w
+
+    def widen(self, mu_log_mass, sigma, similarity, log_volume=None):
+        """The live rule (B35): adjust()'s spread & weight, but the head's own
+        center, untouched. Same arguments & return as adjust."""
+        _, wide, w = self.adjust(mu_log_mass, sigma, similarity, log_volume)
+        return mu_log_mass, wide, w
 
     @classmethod
     def build(cls, train_rows, val_rows, embeddings, densest_material,
