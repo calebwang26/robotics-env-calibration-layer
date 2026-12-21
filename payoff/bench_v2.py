@@ -16,8 +16,8 @@ The pieces, in the order they run:
     run_episode     every row on one draw of one object in one reality
     report          tables per class & per reality
 
-New calibrators & push choosers plug in by name: add a line to CALIBRATORS or
-PUSH_PLANS, then a Row that names it.
+New calibrators & push choosers plug in by name: add a line to CALIBRATORS, PUSH_PLANS
+(all pushes up front) or STEP_PLANS (one at a time, watching each), then a Row that names it.
 
     uv run python -m payoff.bench_v2 --classes      # objects & classes, free
     uv run python -m payoff.bench_v2 --self-check   # no mismatch, true numbers
@@ -42,6 +42,7 @@ from eval.answer_keys import ycb_mass
 from payoff import bench_v1 as bv
 from payoff import metrics, robot_cal
 from payoff import real_objects as ro
+from payoff.active import TestedStd, choose_pushes
 from payoff.calibrate import OBSERVE_EVERY, Pushes, plan_pushes, start_state
 from payoff.env import (BOX_ID, BOX_QUAT, BOX_XY, LOST_DISTANCE, N_STATE, Simulator, yaw_of)
 from payoff.experiment import TARGET_DISTANCE, TARGET_YAW, Condition, make_belief
@@ -98,7 +99,7 @@ class Row:
                 "true" (the robot's four settings) or "everything" (the surface too)
     pushes      test pushes; 0 = no calibration
     calibrator  a name in CALIBRATORS
-    push_plan   a name in PUSH_PLANS
+    push_plan   a name in PUSH_PLANS or STEP_PLANS
     world       "scan" or "box": the shape the planner & calibrator simulate"""
 
     name: str
@@ -121,11 +122,12 @@ def cma(sim, row, seed):
     return ro.make_calibrator(sim, ro.Row("", "", row.pushes, 100 if row.pushes <= 2 else 300), seed)
 
 
-def c6_editor(sim, row, seed):
+def c6_editor(sim, row, seed, keep_start=False):
     """A17's editor (trained on boxes). It reads the object's three sides, so a scan world's
     longer context is switched off while it runs; the worlds it compares with the recording
-    are `sim`'s."""
+    are `sim`'s. keep_start (C16): its starting guess may win."""
     editor = ro.make_calibrator(sim, ro.Row("", "", row.pushes, editor=bv.EDITOR), seed)
+    editor.keep_start = keep_start
 
     def calibrate(estimate, pushes):
         own = getattr(sim, "editor_context", None)
@@ -135,13 +137,39 @@ def c6_editor(sim, row, seed):
         finally:
             sim.editor_context = own
             calibrate.worlds_used = editor.worlds_used
+            if keep_start:
+                calibrate.kept_start = editor.kept_start
     return calibrate
 
 
+def keep_start_editor(sim, row, seed):
+    return c6_editor(sim, row, seed, keep_start=True)
+
+
+def tested(base):
+    """C16's tested std around any calibrator of this file: the same means, so the same plan &
+    landing; what changes is the stated uncertainty."""
+    return lambda sim, row, seed: TestedStd(sim, base(sim, row, seed), seed)
+
+
+def chosen_pushes(sim, estimate, n, seed, act):
+    """C16's push chooser (payoff/active.py), with its own random stream. Where turning over
+    is how the object moves (run_job lifts tilt_lost for the rolling class) its 20 degree
+    rule is lifted too; otherwise the chooser is C16's as scored."""
+    rolls = getattr(sim, "tilt_lost", 0) == math.inf
+    chosen = choose_pushes(sim, estimate, n, act, np.random.default_rng([seed, 5]),
+                           max_tilt=math.inf if rolls else None)
+    return chosen.pushes, chosen.worlds[-1]
+
+
 # name -> (sim, row, seed) -> calibrate(estimate, pushes) -> estimate
-CALIBRATORS = {"CMA-ES": cma, "editor": c6_editor}
+CALIBRATORS = {"CMA-ES": cma, "editor": c6_editor, "editor, keep start": keep_start_editor,
+               "CMA-ES, tested std": tested(cma), "editor, tested std": tested(c6_editor)}
 # name -> (sim, estimate, n, seed) -> Pushes
 PUSH_PLANS = {"random": random_pushes}
+# name -> (sim, estimate, n, seed, act) -> (Pushes with what was seen, runs simulated to choose).
+# act(push, k) makes push k in reality & returns it with its recording: all a plan may see of it.
+STEP_PLANS = {"chosen": chosen_pushes}
 
 ROWS = (
     Row("truth, all known", "truth", "everything"),
@@ -158,6 +186,9 @@ ROWS = (
     Row("Part B + 5 CMA-ES, robot uncorrected", "part_b", "nothing", 5, "CMA-ES"),
     Row("Part B + 5 CMA-ES, true robot", "part_b", "true", 5, "CMA-ES"),
     Row("Part B + 5 CMA-ES, box", "part_b", pushes=5, calibrator="CMA-ES", world="box"),
+    Row("Part B + 2 chosen CMA-ES", "part_b", pushes=2, calibrator="CMA-ES", push_plan="chosen"),
+    Row("Part B + 5 chosen CMA-ES", "part_b", pushes=5, calibrator="CMA-ES", push_plan="chosen"),
+    Row("Part B + 5 chosen editor", "part_b", pushes=5, calibrator="editor", push_plan="chosen"),
 )
 FIXED_ROWS = tuple(r for r in ROWS if r.name in (
     "truth, all known", "truth", "truth, robot uncorrected", "Part B + 5 CMA-ES",
@@ -179,6 +210,9 @@ COMPARISONS = (
     ("Part B + 5 CMA-ES", "Part B + 5 editor"),                     # secondary
     ("Part B + 2 CMA-ES", "Part B + 5 CMA-ES"),
     (STILL, "Part B + 5 CMA-ES"),
+    ("Part B + 2 CMA-ES", "Part B + 2 chosen CMA-ES"),              # C16's chosen pushes
+    ("Part B + 5 CMA-ES", "Part B + 5 chosen CMA-ES"),
+    ("Part B + 5 editor", "Part B + 5 chosen editor"),
 )
 MAIN = (0, 3, 4, 7, 10)  # the main comparison of each question, a to e
 
@@ -373,6 +407,22 @@ def record(sim, real, start, pushes, seed):
     return replace(pushes, seen=np.where(visible[..., None], pose, np.nan))
 
 
+def push_seed(seed, k):
+    """The camera's seed for push k of a step-by-step plan: one stream per push, away from
+    every episode's own seed (all below 100,000)."""
+    return 10_000_000 + 10 * seed + k
+
+
+def calibration_pushes(sim, real_sim, real, start, estimate, row, seed):
+    """The row's test pushes, made & filmed: (Pushes, runs simulated to choose them, None for
+    a plan made up front)."""
+    if row.push_plan not in STEP_PLANS:
+        return record(real_sim, real, start, PUSH_PLANS[row.push_plan](sim, estimate, row.pushes, seed), seed), None
+    return STEP_PLANS[row.push_plan](
+        sim, estimate, row.pushes, seed,
+        lambda push, k: record(real_sim, real, start, push, push_seed(seed, k)))
+
+
 def outcome(state, moving, target):
     """Where the object came to rest: distance without & with Benchmark v1's tilt rule."""
     far = float(np.linalg.norm(state[BOX_XY] - target)) if np.isfinite(state).all() else math.inf
@@ -458,12 +508,18 @@ def play_row(sim, real_sim, real, start, target, true, obj, row, seed, config):
     """Calibrate if the row pushes, plan in `sim`, push in `real`. Open loop: both pushes
     planned up front, 1 s apart. Closed loop: push, wait for rest, look, re-plan, push."""
     seen = getattr(sim, "seen", None) or (lambda state: bv.seen_as_box(sim, state))
-    estimate, worlds = ro.starting_estimate(row.start, true, obj), 0
+    estimate, worlds, extra = ro.starting_estimate(row.start, true, obj), 0, {}
     if row.pushes:
-        pushes = record(real_sim, real, start, PUSH_PLANS[row.push_plan](sim, estimate, row.pushes, seed), seed)
+        pushes, choosing = calibration_pushes(sim, real_sim, real, start, estimate, row, seed)
         calibrate = CALIBRATORS[row.calibrator](sim, row, seed)
         estimate = calibrate(estimate, pushes)
         worlds = getattr(calibrate, "worlds_used", 0)
+        if choosing is not None:
+            extra["choosing_runs"] = choosing
+        if hasattr(calibrate, "kept_start"):
+            extra["kept_start"] = calibrate.kept_start
+        if hasattr(calibrate, "belief"):  # the tested std
+            extra["std"] = {n: p.std for n, p in estimate.params.items()}
     belief, _ = make_belief(sim, Condition("mean planning"), estimate, None, None)
     rng = np.random.default_rng([seed, 1])
     commands, _ = plan(sim, belief, start_state(sim), target, TARGET_YAW, config, rng)
@@ -481,7 +537,7 @@ def play_row(sim, real_sim, real, start, target, true, obj, row, seed, config):
         waited += wait
     out["closed"] = outcome(state, moving, target)
     return {**out, "waited": waited, "worlds": worlds,
-            "believed": {n: p.mean for n, p in estimate.params.items()}}
+            "believed": {n: p.mean for n, p in estimate.params.items()}, **extra}
 
 
 def run_job(job):
@@ -567,7 +623,8 @@ def view(results, kind, names=None):
             continue
         rows = {STILL: {m + s: v for m in ("open", "closed") for s, v in (("", e["do_nothing"]), ("_lost", False))}}
         for name, r in e["rows"].items():
-            rows[name] = {"worlds": r["worlds"], "believed": r["believed"]}
+            rows[name] = {"worlds": r["worlds"], "believed": r["believed"],
+                          "choosing_runs": r.get("choosing_runs", 0)}
             for m in ("open", "closed"):
                 rows[name].update({m: r[m][value], m + "_lost": r[m][value] >= LOST_DISTANCE,
                                    m + "_over": r[m]["over"], m + "_moving": r[m]["moving"]})
@@ -602,6 +659,19 @@ def reality_table(results, names, rows):
     return "\n".join(lines)
 
 
+def cost_table(results, rows):
+    """Simulated runs (one push in one world) per episode before the plan is made: `worlds`
+    in the parameter table counts parameter sets, each run through every push, & leaves out
+    what choosing the pushes cost."""
+    lines = ["| planned with | runs to choose the pushes | runs to calibrate | together |", "|---|---|---|---|"]
+    for row in rows:
+        if row.pushes:
+            choose = ro.by_object(results, lambda e: e["rows"][row.name]["choosing_runs"]).mean()
+            fit = ro.by_object(results, lambda e: e["rows"][row.name]["worlds"]).mean() * row.pushes
+            lines.append(f"| {row.name} | {choose:.0f} | {fit:.0f} | {choose + fit:.0f} |")
+    return "\n".join(lines)
+
+
 def class_table(objects):
     lines = ["| object | set | mass, g | size at rest, cm | tip ratio | height change | class |", "|---|---|---|---|---|---|---|"]
     for o in objects:
@@ -630,7 +700,7 @@ def report(results, objects, fits):
         if not some:
             continue
         print(f"\n## {kind}: {len(mine)} objects\n\n### Random realities\n\n{ro.error_table(some, ROWS)}\n\n"
-              f"{ro.difference_table(some, comparisons)}\n\n{ro.parameter_table(some, ROWS)}")
+              f"{ro.difference_table(some, comparisons)}\n\n{ro.parameter_table(some, ROWS)}\n\n{cost_table(some, ROWS)}")
         if kind != "slides":
             print("\n" + over_table(some, ROWS, kind))
         print(f"\n### Fixed realities, median open / closed, cm\n\n{reality_table(fixed, FIXED, FIXED_ROWS)}"

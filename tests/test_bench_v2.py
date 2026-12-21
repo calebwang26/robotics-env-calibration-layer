@@ -13,9 +13,11 @@ import numpy as np
 import pytest
 
 from estimates import ParamEstimate
+from payoff import active
 from payoff import bench_v1 as bv
 from payoff import bench_v2 as b2
 from payoff import real_objects as ro
+from payoff.calibrate import Pushes
 from payoff.env import BOX_QUAT, BOX_XY, initial_state
 from payoff.mismatch import SAME, Reality
 from payoff.planner import PlannerConfig
@@ -121,7 +123,7 @@ def test_rows_name_things_that_exist():
     assert len(names) == len(b2.ROWS) + 1 and set(b2.FIXED_ROWS) <= set(b2.ROWS) and len(b2.FIXED_ROWS) == 5
     assert all(a in names and b in names for a, b in b2.COMPARISONS)
     for r in b2.ROWS:
-        assert not r.pushes or (r.calibrator in b2.CALIBRATORS and r.push_plan in b2.PUSH_PLANS)
+        assert not r.pushes or (r.calibrator in b2.CALIBRATORS and r.push_plan in {**b2.PUSH_PLANS, **b2.STEP_PLANS})
     v1, c6 = [[o for o in b2.scored_objects()[0] if o["set"] == s] for s in ("v1", "C6")]
     assert (len(v1), len(c6)) == (14, 15)
 
@@ -139,6 +141,64 @@ def test_new_calibrators_plug_in_by_name(box, monkeypatch):
     monkeypatch.setattr(ro, "planner_config", lambda size: PlannerConfig(population=8, iterations=1, n_elite=2))
     e = b2.run_job((box, "random 0", SAME, [1], rows))[0]
     assert e["rows"]["mine"]["open"] == e["rows"]["Part B"]["open"]
+
+
+def test_a_step_plan_sees_each_push_before_the_next(box, monkeypatch):
+    looks = []
+
+    def plan(sim, estimate, n, seed, act):
+        made = []
+        for k in range(n):
+            push = act(b2.random_pushes(sim, estimate, 1, seed), k)  # the same push every time
+            looks.append(push.seen)
+            made.append(push)
+        return Pushes(*(np.concatenate([getattr(p, f) for p in made]) for f in ("pusher_xy", "force_xy", "seen"))), 7
+
+    given = []
+    monkeypatch.setitem(b2.STEP_PLANS, "mine", plan)
+    monkeypatch.setitem(b2.CALIBRATORS, "mine", lambda *_: lambda estimate, pushes: given.append(pushes) or estimate)
+    monkeypatch.setattr(ro, "planner_config", lambda size: PlannerConfig(population=8, iterations=1, n_elite=2))
+    row = b2.Row("mine", "part_b", pushes=2, calibrator="mine", push_plan="mine")
+    e = b2.run_job((box, "random 0", SAME, [1], (row,)))[0]
+    assert e["rows"]["mine"]["choosing_runs"] == 7 and given[0].seen.shape == (2, 25, 3)
+    np.testing.assert_array_equal(given[0].seen, np.concatenate(looks))
+    difference = looks[0] - looks[1]           # one push, two noise streams of the camera's size
+    assert 0.001 < np.nanstd(difference[..., :2]) < 0.006
+    assert "| mine | 7 | 0 | 7 |" in b2.cost_table(b2.view([{**e, "class": "slides"}], "slides"), (row,))
+
+
+def test_c16_plugs_in(box, monkeypatch):
+    """C16's chooser, keep-start & tested std on a scan (payoff/active.py)."""
+    monkeypatch.setattr(ro, "planner_config", lambda size: PlannerConfig(population=8, iterations=1, n_elite=2))
+    monkeypatch.setattr(b2, "cma", lambda sim, row, seed: ro.make_calibrator(sim, ro.Row("", "", 2, 16), seed))
+    monkeypatch.setitem(b2.CALIBRATORS, "CMA-ES", b2.cma)
+    monkeypatch.setitem(b2.CALIBRATORS, "tested", b2.tested(b2.cma))
+    rows = [b2.Row(c, "part_b", pushes=2, calibrator=c, push_plan="chosen", world=w)
+            for c, w in (("CMA-ES", "scan"), ("tested", "scan"))]
+    rows.append(b2.Row("box", "part_b", pushes=2, calibrator="CMA-ES", push_plan="chosen", world="box"))
+    out = b2.run_job((box, "random 0", b2.ROBOT_ONLY, [1], rows))[0]["rows"]
+    runs = 2 * active.CANDIDATES * active.PARTICLES + active.UPDATE[0] * active.UPDATE[1]
+    assert all(r["choosing_runs"] == runs for r in out.values())
+    assert out["tested"]["open"] == out["CMA-ES"]["open"]          # the means do not move
+    assert out["tested"]["worlds"] == out["CMA-ES"]["worlds"] + active.FINAL[0] * active.FINAL[1]
+    assert all(v > 0 for v in out["tested"]["std"].values()) and "std" not in out["CMA-ES"]
+
+
+@pytest.mark.parametrize("kind, limit", [("rolls", math.inf), ("tips", None), ("slides", None)])
+def test_the_chooser_lets_only_rolling_objects_turn_over(box, monkeypatch, kind, limit):
+    given = []
+
+    def choose(sim, estimate, n, act, rng, max_tilt=None):
+        given.append(max_tilt)
+        push = act(b2.random_pushes(sim, estimate, n, 0), 0)
+        return active.Chosen(push, (1,) * n, (0.0,) * n)
+
+    monkeypatch.setattr(b2, "choose_pushes", choose)
+    monkeypatch.setitem(b2.CALIBRATORS, "mine", lambda *_: lambda estimate, pushes: estimate)
+    monkeypatch.setattr(ro, "planner_config", lambda size: PlannerConfig(population=8, iterations=1, n_elite=2))
+    b2.run_job(({**box, "class": kind}, "random 0", SAME, [1],
+                (b2.Row("mine", "part_b", pushes=2, calibrator="mine", push_plan="chosen"),)))
+    assert given == [limit]
 
 
 def test_robot_fit_runs_on_scans(box):

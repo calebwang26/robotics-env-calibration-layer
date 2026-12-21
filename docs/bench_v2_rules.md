@@ -1,6 +1,6 @@
 # Benchmark v2: rules (tracker item C15)
 
-Written & committed before any scored run. Code: `payoff/bench_v2.py`. One run; afterwards only crash fixes, each stated. New calibrators from C16 may be added as extra rows before the run, in a commit that says so; the rows, comparisons, ranges & classes below stay.
+Written & committed before any scored run. Code: `payoff/bench_v2.py`. One run; afterwards only crash fixes, each stated. New calibrators from C16 may be added as extra rows before the run, in a commit that says so (done, see "Added before the run"); the rows, comparisons, ranges & classes below stay.
 
 **Seen before this file was committed:** Benchmark v1's & C12's results & an audit of them (which objects tipped or rolled in v1; that the friction cone alone took the scan-aware truth row on the 9 others from 1.4 to 10.2 cm; that the closed loop looked while objects still moved). For v2: the class table, the no-mismatch check on 2 objects (plate, sugar box), timings on 2 objects, & three robot fits in the no-mismatch reality to choose the fit's budget. The timings (plate, pitcher base) ran every row once in random reality 0 with an uncorrected robot & printed seconds only; no score from a reality with a mismatch has been seen.
 
@@ -87,6 +87,25 @@ Scan world, calibrated robot, C6's random test pushes unless said. "+ 5" = calib
 | Part B + 5 CMA-ES, box | e |
 
 Fixed realities run 5 rows: truth all known, truth, truth uncorrected, Part B + 5 CMA-ES, & the same uncorrected.
+
+### Added before the run: C16's chosen pushes
+
+Added on 2026-12-21, after C16 was merged & before any scored run of this benchmark. Nothing above was changed by it.
+
+| row | its twin with random pushes |
+|---|---|
+| Part B + 2 chosen CMA-ES | Part B + 2 CMA-ES |
+| Part B + 5 chosen CMA-ES | Part B + 5 CMA-ES |
+| Part B + 5 chosen editor | Part B + 5 editor |
+
+Calibrated robot, scan world. The three twin comparisons are secondary.
+
+- **Why these three:** each has a twin above, so the difference is the choice of pushes alone. C16's own suggestion, "2 chosen, editor", was replaced because "Part B + 2 editor" is not a row here.
+- **C16's results are known.** Its one landing comparison that passed (CMA-ES, 2 pushes, -4.0 cm) rests on 3 lost boxes; the others are mostly not shown.
+- **The chooser is partly handicapped on scans.** It drops pushes with over 5% believed risk of a 20 degree lean or of leaving the view; if none passes it takes the least risky, often a push that barely moves the object. Measured beforehand without scores (1 draw per object, 5 pushes, no mismatch), no candidate passed in 24%, 37% & 88% of choices on slides, tips & rolls. For **rolls** the lean rule is therefore off (`max_tilt=math.inf`), as it is for the planner; slides & tips keep C16's rule as scored.
+- Its camera model does not know this benchmark's 2 mm offset per push. Each chosen push has its own camera-noise stream, so twins differ in noise too.
+
+**Robot fits, computed beforehand** by the master agent at `5b84c6c` & cached; nothing they depend on has changed since. Seen before the run, as true against fitted settings only: loose. Motor gain is mostly within about 20% (worst 32%), damping up to more than 2 times too high, pusher mass once 2.5 times too low. No landing score was seen.
 
 ## Task & scores
 
