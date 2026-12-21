@@ -4,10 +4,14 @@ Rules: `docs/a21_rules.md` (committed before anything was scored).
 
 MIT Push's recorded pusher paths (C13's folds) push a *simulated* rect1 whose
 center of mass is off-center (10 to 35 mm, one per fold). Two realities: the
-calibrators' own simulator ("same") & one with C10's contact change ("gap").
+calibrators' own simulator ("same") & one with a contact change ("gap").
+"gap" has C10's friction cones reversed; the rerun (rules, addendum) has C10's
+direction: calibrators elliptic, reality elliptic ("same_c10") or C10's
+pyramidal one ("gap_c10").
 A20's friction guesses, calibrators & push sets (random / chosen) are reused.
 
     uv run python -m payoff.bench_a21 score
+    uv run python -m payoff.bench_a21 rerun     # same_c10 & gap_c10
 """
 
 import argparse
@@ -27,9 +31,11 @@ from payoff import bench_c13 as c13
 from physest.datasets import mitpush as mp
 
 REALITIES = ("same", "gap")
+RERUN = ("same_c10", "gap_c10")
+CAL_CONE = {"same": "pyramidal", "gap": "pyramidal", "same_c10": "elliptic", "gap_c10": "elliptic"}
 NOISE = np.array([0.0005, 0.0005, math.radians(0.5)])   # m, m, rad per frame
 A20_RESULTS = Path("data/a20/results.json")
-OUT = Path("data/a21/results.json")
+OUT = {"score": Path("data/a21/results.json"), "rerun": Path("data/a21/rerun.json")}
 CALS, SETS = a20.CALS, a20.SETS
 
 
@@ -44,10 +50,11 @@ def truth(fold):
 
 
 def reality_world(theta, reality):
-    body, contact = ae.world(theta)
-    if reality == "gap":
+    with ae.calibrator_cone(CAL_CONE[reality]):
+        body, contact = ae.world(theta)
+    if reality in ("gap", "gap_c10"):
         contact = replace(contact, pusher_friction=2 * contact.pusher_friction, condim=4,
-                          torsional=0.005, cone="elliptic")
+                          torsional=0.005, cone="elliptic" if reality == "gap" else "pyramidal")
     return body, contact
 
 
@@ -85,30 +92,37 @@ def final_error(pred_theta, real_final, tip):
 def run_fold(args):
     import torch
     torch.set_num_threads(1)
-    index, fold, a20_sets, zip_path = args
+    index, fold, a20_sets, zip_path, realities = args
     z = mp.PushZip(zip_path)
     editor = ae.load(str(a8.CKPT))
     th_true = truth(index)
     test_tips = [z.load(n).tip for n in fold["test"]]
     t0 = time.time()
     out = {"fold": index, "truth": th_true.tolist(), "thetas": {}, "rows": {}}
-    for reality in REALITIES:
-        finals = [reality_pose(th_true, reality, t, [t[-1, 0]])[0] for t in test_tips]
-        thetas = {}
-        for g in a20.GUESSES:
-            thetas[f"{g}_nofit"] = a20.full(g, (0.0, 0.0))
-            thetas[f"{g}_truth"] = th_true if g == "measured" else a20.full(g, th_true[2:])
-            for s in SETS:
-                tips = [z.load(n).tip for n in a20_sets[g][s]]
-                pushes = recorded(th_true, reality, tips, np.random.default_rng([21, index, 1]))
-                thetas[f"{g}_cma_{s}"], _ = a20.cma_com(pushes, g, index)
-                thetas[f"{g}_editor_{s}"] = a20.editor_com(editor, pushes, g)
-                thetas[f"{g}_particle_{s}"] = particle_com(pushes, g)
-        out["thetas"][reality] = {k: [float(x) for x in v] for k, v in thetas.items()}
-        out["rows"][reality] = [{k: final_error(th, f, t) for k, th in thetas.items()}
-                                for t, f in zip(test_tips, finals)]
+    for reality in realities:
+        with ae.calibrator_cone(CAL_CONE[reality]):
+            out["thetas"][reality], out["rows"][reality] = run_reality(
+                index, th_true, reality, test_tips, a20_sets, z, editor)
     out["seconds"] = time.time() - t0
     return out
+
+
+def run_reality(index, th_true, reality, test_tips, a20_sets, z, editor):
+    """(numbers found, held-out errors) of every row in one reality."""
+    finals = [reality_pose(th_true, reality, t, [t[-1, 0]])[0] for t in test_tips]
+    thetas = {}
+    for g in a20.GUESSES:
+        thetas[f"{g}_nofit"] = a20.full(g, (0.0, 0.0))
+        thetas[f"{g}_truth"] = th_true if g == "measured" else a20.full(g, th_true[2:])
+        for s in SETS:
+            tips = [z.load(n).tip for n in a20_sets[g][s]]
+            pushes = recorded(th_true, reality, tips, np.random.default_rng([21, index, 1]))
+            thetas[f"{g}_cma_{s}"], _ = a20.cma_com(pushes, g, index)
+            thetas[f"{g}_editor_{s}"] = a20.editor_com(editor, pushes, g)
+            thetas[f"{g}_particle_{s}"] = particle_com(pushes, g)
+    return ({k: [float(x) for x in v] for k, v in thetas.items()},
+            [{k: final_error(th, f, t) for k, th in thetas.items()}
+             for t, f in zip(test_tips, finals)])
 
 
 def ci(results, reality, a, b):
@@ -119,7 +133,7 @@ def ci(results, reality, a, b):
 
 def tables(results):
     out = []
-    for reality in REALITIES:
+    for reality in results[0]["rows"]:
         rows = [r for f in results for r in f["rows"][reality]]
         out += [f"### reality: {reality}", "", "| row | position, mm: median | mean | angle, deg: median | mean "
                 "| CoM error, mm: median [min, max] | within 10 mm |", "|---|---|---|---|---|---|---|"]
@@ -140,6 +154,8 @@ def tables(results):
             out.append(f"| {g}_truth minus {g}_nofit | {ci(results, reality, f'{g}_truth', f'{g}_nofit')} |")
             for c in CALS:
                 out.append(f"| {g}_{c}_O minus {g}_{c}_R | {ci(results, reality, f'{g}_{c}_O', f'{g}_{c}_R')} |")
+            for c in ("cma", "particle"):
+                out.append(f"| {g}_{c}_O minus {g}_editor_O | {ci(results, reality, f'{g}_{c}_O', f'{g}_editor_O')} |")
         out.append("")
     com = 1000 * np.array([np.linalg.norm(f["truth"][2:]) for f in results])
     out.append(f"True centers of mass: {np.median(com):.1f} mm from the center (median), {com.min():.1f} to {com.max():.1f}.")
@@ -148,17 +164,18 @@ def tables(results):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["score"])
+    ap.add_argument("step", choices=["score", "rerun"])
     ap.add_argument("--zip", default=a8.ZIP)
     ap.add_argument("--processes", type=int, default=20)
     args = ap.parse_args()
     t0 = time.time()
     _, folds, _, _ = a8.setup(args.zip)
     a20_sets = {r["fold"]: r["sets"] for r in json.loads(A20_RESULTS.read_text())}
+    realities = REALITIES if args.step == "score" else RERUN
     with Pool(args.processes) as p:
-        results = p.map(run_fold, [(i, f, a20_sets[i], args.zip) for i, f in enumerate(folds)])
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(results, indent=1))
+        results = p.map(run_fold, [(i, f, a20_sets[i], args.zip, realities) for i, f in enumerate(folds)])
+    OUT[args.step].parent.mkdir(parents=True, exist_ok=True)
+    OUT[args.step].write_text(json.dumps(results, indent=1))
     print(tables(results))
     print(f"\n{(time.time() - t0) / 60:.1f} min on {args.processes} processes")
 
