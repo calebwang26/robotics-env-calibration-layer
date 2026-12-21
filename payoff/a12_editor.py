@@ -102,7 +102,19 @@ def poses(theta, tips):
     """Object poses [k, N_FRAMES, 3] (m, m, rad) of the pushes `tips` (recorded
     pusher paths) in the world of theta, at C13's frames. NaN if blown up."""
     body, contact = world(theta)
-    return np.stack([replay(body, contact, tip, frames_of(tip)) for tip in tips])
+    return np.stack([safe_replay(body, contact, tip, frames_of(tip)) for tip in tips])
+
+
+def safe_replay(body, contact, tip, frames):
+    """planar_replay.replay, but a MuJoCo engine error (e.g. "Could not allocate
+    memory" when a world's contacts overflow MuJoCo's arena) counts as blown up:
+    NaN rows. Crash fix found while generating pairs (stated in RESULTS.md)."""
+    try:
+        return replay(body, contact, tip, frames)
+    except ValueError as err:
+        if "engine error" not in str(err):
+            raise
+        return np.full((len(frames), 3), np.nan)
 
 
 def frames_of(tip):

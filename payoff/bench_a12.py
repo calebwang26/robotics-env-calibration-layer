@@ -27,7 +27,6 @@ from pathlib import Path
 
 import numpy as np
 
-from envs.planar_replay import replay
 from payoff import a12_editor as ae
 from payoff import bench_c13 as c13
 from payoff.metrics import bootstrap_ci
@@ -82,7 +81,7 @@ def score_fold(args):
         push = test[row["name"]]
         for cond, theta in thetas.items():
             body, contact = ae.world(theta)
-            row[cond] = c13.final_errors(replay(body, contact, push.tip, [push.tip[-1, 0]])[0], push)
+            row[cond] = c13.final_errors(ae.safe_replay(body, contact, push.tip, [push.tip[-1, 0]])[0], push)
     out["fit"] = {"b_fit": [out["fit_b"][n] for n in ae.NAMES],
                   **{k: [float(v) for v in thetas[k]] for k in ("e_editor", "e1_editor_round1",
                                                                   "f_editor_measured")}}

@@ -127,3 +127,17 @@ def test_training_noise_size():
     std = noisy.std(dim=(0, 1, 2)).numpy()
     # size ~ U(0, 1) times max: overall std = max / sqrt(3)
     np.testing.assert_allclose(std, ae.NOISE_MAX / np.sqrt(3), rtol=0.05)
+
+
+def test_engine_error_counts_as_blown_up(monkeypatch):
+    def boom(*args, **kwargs):
+        raise ValueError("Error: engine error: Could not allocate memory")
+    monkeypatch.setattr(ae, "replay", boom)
+    pose = ae.poses(np.array([0.3, 0.25, 0, 0]), [straight_tip()])
+    assert np.all(np.isnan(pose))
+
+    def other(*args, **kwargs):
+        raise ValueError("something else")
+    monkeypatch.setattr(ae, "replay", other)
+    with pytest.raises(ValueError):
+        ae.poses(np.array([0.3, 0.25, 0, 0]), [straight_tip()])
