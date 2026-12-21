@@ -3,8 +3,8 @@
 Three steps, each its own function:
 
     choose_params   pick the physics numbers for every object: the estimates'
-                    means, or a random draw from mean +- std, with optional
-                    hand-given values on top
+                    medians or means, or a random draw as wide as their stds,
+                    with optional hand-given values on top
     scene_xml       write the layout (table, boxes, poses) as MuJoCo XML
     apply_params    write the physics numbers into the compiled model
 
@@ -70,6 +70,7 @@ Cached constants. MuJoCo keeps numbers derived from mass (used to scale
     that a changed mass only half takes effect.
 """
 
+import math
 import xml.etree.ElementTree as ET
 
 import mujoco
@@ -112,7 +113,11 @@ MIN_INERTIA = 1e-12  # kg*m^2; inertia must be > 0
 # A sampled shape factor is kept at least this far above zero.
 MIN_SHAPE_FACTOR = 0.05
 
-MODES = ("mean", "sample")
+MODES = ("median", "mean", "sample")
+# These cannot be negative & are often known only to a factor, so their spread
+# is read as a lognormal: a bell curve on a log scale.
+LOGNORMAL_NAMES = ("mass", "friction")
+DRAWS = ("lognormal", "gaussian")
 
 # What an object rests on. Its friction against these is the estimate's.
 SUPPORTS = ("table", "floor")
@@ -220,14 +225,47 @@ def object_estimates(obj):
     return params, defaulted
 
 
-def choose_params(scene, mode="mean", rng=None, overrides=None):
+def _log_scale(p):
+    """(center, spread) on the log scale of the lognormal with this estimate's
+    mean & std: the inverse of `physest.estimator.estimate.lognormal_mean_std`.
+    None if there is no such lognormal (std 0, or a mean that is not positive)."""
+    if not (p.mean > 0 and p.std > 0):
+        return None
+    variance = math.log1p((p.std / p.mean) ** 2)
+    return math.log(p.mean) - variance / 2, math.sqrt(variance)
+
+
+def _pick(name, p, mode, noise, draw):
+    """One parameter's value before clipping. noise is a standard-normal number."""
+    log = _log_scale(p) if name in LOGNORMAL_NAMES else None
+    if mode == "median":
+        return p.mean if log is None else math.exp(log[0])
+    if mode == "mean":
+        return p.mean
+    if log is None or draw == "gaussian":
+        return p.mean + p.std * noise
+    return math.exp(log[0] + log[1] * noise)
+
+
+def choose_params(scene, mode="mean", rng=None, overrides=None, draw="lognormal"):
     """Pick mass, friction, com_x & com_y for every object in the scene.
 
-    mode="mean"    use each estimate's best guess.
-    mode="sample"  draw each parameter from a Gaussian with the estimate's
-                   mean & std. This is domain randomisation whose width comes
-                   from how unsure the estimate is: a mass read off a product
-                   page barely moves, a guessed friction moves a lot.
+    mode="median"  the recommended single best guess: the value as likely to be
+                   too high as too low. It differs from the mean only for mass
+                   & friction, whose spread is read as a lognormal, & only
+                   when the std is large: a mass known to a factor of 4 or so
+                   (median 385 g) has a mean of 967 g.
+    mode="mean"    use each estimate's mean. Still the default, so existing
+                   callers get what they always got; too heavy for a wide mass.
+    mode="sample"  draw each parameter at random with the estimate's mean &
+                   std: mass & friction from a lognormal (always positive),
+                   the rest from a Gaussian. This is domain randomisation whose
+                   width comes from how unsure the estimate is: a mass read off
+                   a product page barely moves, a guessed friction moves a lot.
+    draw           for mode="sample" only. "gaussian" draws mass & friction
+                   from a Gaussian too, as this function did before C14; a wide
+                   mass then often lands below zero & is clipped to 1 gram. Kept
+                   so that published payoff rows can be reproduced.
     overrides      {object id: {parameter name: value}}. A value given here is
                    used as it is, whatever the mode. Any subset of objects &
                    parameters may be given; the rest follow `mode`.
@@ -251,14 +289,16 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
     `object_estimates`); `build_scene` lists those in info["defaulted"]. A
     missing mass or friction raises unless an override supplies it.
     """
-    params, clipped, _ = _choose(scene, mode, rng, overrides)
+    params, clipped, _ = _choose(scene, mode, rng, overrides, draw)
     return params, clipped
 
 
-def _choose(scene, mode, rng, overrides):
+def _choose(scene, mode, rng, overrides, draw="lognormal"):
     """`choose_params` plus the list of defaulted values, for the info dict."""
     if mode not in MODES:
         raise SceneError(f"unknown mode {mode!r}; allowed: {', '.join(MODES)}")
+    if draw not in DRAWS:
+        raise SceneError(f"unknown draw {draw!r}; allowed: {', '.join(DRAWS)}")
     if mode == "sample":
         rng = _as_rng(rng)
     overrides = overrides or {}
@@ -297,7 +337,7 @@ def _choose(scene, mode, rng, overrides):
                 if name in defaulted_names:
                     defaulted.append({"object": obj.id, "param": name,
                                       "mean": p.mean, "std": p.std})
-                requested = p.mean if noise is None else p.mean + p.std * float(noise[i])
+                requested = _pick(name, p, mode, None if noise is None else float(noise[i]), draw)
                 value = float(np.clip(requested, low, high))
                 if value != requested:
                     clipped.append({"object": obj.id, "param": name,

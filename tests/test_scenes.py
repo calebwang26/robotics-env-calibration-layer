@@ -15,7 +15,7 @@ import pytest
 from envs import push_box
 from estimates import ObjectEstimate, ParamEstimate, save
 from payoff.env import pushing_xml
-from physest.estimator.estimate import center_of_mass_default
+from physest.estimator.estimate import center_of_mass_default, lognormal_mean_std
 from scenes import demo
 from scenes import (SceneDescription, SceneError, SceneObject, TableSpec, load_scene, save_scene,
                     scene_from_dict, scene_to_dict)
@@ -304,7 +304,9 @@ def test_sample_mode_needs_an_rng_and_mode_must_be_known():
     with pytest.raises(SceneError, match="needs rng"):
         choose_params(one_box(), mode="sample")
     with pytest.raises(SceneError, match="unknown mode"):
-        choose_params(one_box(), mode="median")
+        choose_params(one_box(), mode="mode")
+    with pytest.raises(SceneError, match="unknown draw"):
+        choose_params(one_box(), mode="sample", rng=0, draw="uniform")
 
 
 def test_sampling_is_deterministic_per_seed():
@@ -549,6 +551,46 @@ def test_object_on_object_contact_uses_the_larger_friction():
     pair = {model.geom("slippy").id, model.geom("grippy").id}
     between = [c.friction[0] for c in data.contact if {int(c.geom1), int(c.geom2)} == pair]
     assert between and all(f == 0.7 for f in between)
+
+
+# --- sampling & the median (C14) --------------------------------------------
+
+def wide_box(median=0.385, sigma=1.36):
+    """The audit's case: a mass whose log has this center & spread."""
+    mean, std = lognormal_mean_std(math.log(median), sigma)
+    return one_box(mass=mean, friction=0.14, stds=(std, 0.079, 0.005, 0.005))
+
+
+def test_a_wide_mass_is_drawn_from_its_lognormal():
+    scene, rng = wide_box(), np.random.default_rng(0)
+    drawn = [choose_params(scene, mode="sample", rng=rng)[0]["box"] for _ in range(6000)]
+    mass = np.log([d["mass"] for d in drawn])
+    assert np.mean(np.exp(mass) <= MIN_MASS) < 0.001  # was 34%
+    assert np.exp(np.median(mass)) == pytest.approx(0.385, rel=0.06)
+    assert mass.std() == pytest.approx(1.36, rel=0.04)
+    friction = np.array([d["friction"] for d in drawn])
+    assert friction.mean() == pytest.approx(0.14, rel=0.03)
+    assert friction.std() == pytest.approx(0.079, rel=0.06)
+
+
+def test_the_old_gaussian_draw_is_still_there_when_asked_for():
+    noise = np.random.default_rng(4).standard_normal(4)  # friction, mass, com_x, com_y
+    params, _ = choose_params(one_box(), mode="sample", rng=4, draw="gaussian")
+    assert params["box"] == {"friction": 0.5 + 0.1 * noise[0], "mass": 0.5 + 0.05 * noise[1],
+                             "com_x": 0.005 * noise[2], "com_y": 0.005 * noise[3]}
+
+
+def test_median_mode_uses_the_median_of_mass_and_friction():
+    scene = wide_box()
+    params, clipped = choose_params(scene, mode="median")
+    assert params["box"]["mass"] == pytest.approx(0.385) and clipped == []
+    assert params["box"]["friction"] == pytest.approx(0.14 / math.sqrt(1 + (0.079 / 0.14) ** 2))
+    assert choose_params(scene)[0]["box"]["mass"] == pytest.approx(0.97, rel=0.01)  # mean: unchanged
+    exact = one_box(stds=(0, 0, 0, 0))
+    assert choose_params(exact, mode="median") == choose_params(exact)
+    model, info = build_scene(scene, mode="median")
+    assert info["mode"] == "median"
+    assert model.body_mass[model.body("box").id] == params["box"]["mass"]
 
 
 # --- friction against the table, & against anything else (C14) ---------------

@@ -22,8 +22,8 @@ scene = SceneDescription(
     ],
 )
 
-model, info = build_scene(scene)                           # every estimate's best guess
-model, info = build_scene(scene, mode="sample", rng=0)     # one random draw from mean ± std
+model, info = build_scene(scene, mode="median")            # every estimate's best guess (recommended)
+model, info = build_scene(scene, mode="sample", rng=0)     # one random draw, as wide as the stds
 model, info = build_scene(scene, overrides={               # hand-given (e.g. true) values
     "mug": {"mass": 0.31, "friction": 0.52, "com_x": 0.0, "com_y": 0.004}})
 
@@ -34,9 +34,10 @@ info["defaulted"]                  # center-of-mass values the estimate lacked, 
 info["objects"]["mug"]["qpos_adr"] # where the mug's position starts in data.qpos
 ```
 
-- `mode="mean"` uses each estimate's mean.
-- `mode="sample"` draws every parameter from a Gaussian with the estimate's mean & std. This is domain randomisation whose width comes from the estimates themselves: a mass read off a product page barely moves, a guessed friction moves a lot. `rng` is a seed or a numpy `Generator`; the same seed gives the same scene.
-- `overrides` replaces any subset of objects & parameters, in either mode. The rest follow `mode`.
+- `mode="median"` is the one to use for a single best guess: the value as likely to be too high as too low. Mass & friction are read as lognormals (a bell curve on a log scale), because they cannot be negative & are often known only to a factor. For a small std it equals the mean; for a mass known only to a factor of about 4 it does not (median 385 g, mean 967 g).
+- `mode="mean"` uses each estimate's mean. It is still the default, so nothing built before `"median"` existed changes, but it builds a widely uncertain mass far too heavy.
+- `mode="sample"` draws every parameter at random with the estimate's mean & std: mass & friction from a lognormal, the rest from a Gaussian. (Until C14 all were Gaussian: 34% of the draws for the mass above were clipped to exactly 1 g. `choose_params(..., draw="gaussian")` still does that, to reproduce published payoff rows.) This is domain randomisation whose width comes from the estimates themselves: a mass read off a product page barely moves, a guessed friction moves a lot. `rng` is a seed or a numpy `Generator`; the same seed gives the same scene.
+- `overrides` replaces any subset of objects & parameters, in any mode. The rest follow `mode`.
 
 `choose_params(scene, mode, rng, overrides)` returns just the numbers, without building anything.
 
