@@ -648,8 +648,8 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      physest.estimator.predict.predict, for tests.
     vision           B32: when the learned estimator answers (so for every object,
                      unless estimator=False), combine it with one paid
-                     vision-model call (C1: mean of log masses, the estimator's
-                     range; fallback.combine_with_vision). None or True: do so when
+                     vision-model call (C1: mean of log masses, a range that
+                     grows with their disagreement; fallback.combine_with_vision). None or True: do so when
                      `client` is given or an API key is set; False: the estimator
                      alone, no API call (replays of cached runs pass False)
     estimator_checkpoints  folder with the estimator's trained heads; None
