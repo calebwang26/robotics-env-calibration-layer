@@ -16,7 +16,9 @@ but without running the page's JavaScript. Consequences worth knowing:
 
 Every fetch goes through the shared on-disk cache (cache.py, step "fetch"),
 so a rerun never contacts the site again & an experiment can be repeated on
-exactly the same text. Fetching is free, so nothing is written to the ledger.
+exactly the same text. One exception: a TRANSIENT failure (a 503, a timeout)
+is saved for offline replays only; an online rerun asks the site again.
+Fetching is free, so nothing is written to the ledger.
 """
 
 import html
@@ -43,6 +45,40 @@ FETCH_VERSION = "plain-http-v1"
 
 class FetchError(RuntimeError):
     """The page could not be fetched or is not a web page. Message says why."""
+
+
+# Failures that may be gone a minute later: the server is busy, limiting our
+# rate or broken (HTTP codes), or the connection failed (Python error names).
+# A 403 or 404, a wrong content type or an oversized page is an answer, not an
+# accident. Read from the message, so that failures saved before this rule
+# existed are covered too.
+_TRANSIENT_HTTP = {408, 425, 429, 500, 502, 503, 504}
+_TRANSIENT_ERROR = re.compile(
+    r"(?:URLError|TimeoutError|OSError|SSL\w*|Connection\w+|RemoteDisconnected|IncompleteRead)\b")
+
+# Shops answer some automated requests with a "are you a robot" page & HTTP
+# 200. It has no product on it, so it must not count as a page that was read.
+# Such pages are a few lines long (160 to 230 characters seen); the length
+# limit keeps a long product page that contains the same words.
+CHALLENGE_MAX_CHARS = 1_500
+_CHALLENGE = re.compile(
+    r"click the button below to continue shopping|robot or human|(?:confirm|verify)(?:ing)? "
+    r"(?:that )?you(?:'re| are) (?:a )?human|enter the characters you see below|"
+    r"checking your browser|unusual traffic|pardon our interruption", re.IGNORECASE)
+
+
+def is_challenge_page(text):
+    """True if the text is a shop's bot check instead of a product page."""
+    text = " ".join((text or "").replace("\u2019", "'").split())
+    return len(text) <= CHALLENGE_MAX_CHARS and bool(_CHALLENGE.search(text))
+
+
+def is_transient(error):
+    """True if this fetch error message names a failure worth trying again."""
+    code = re.match(r"HTTP (\d+)", error)
+    if code:
+        return int(code.group(1)) in _TRANSIENT_HTTP
+    return bool(_TRANSIENT_ERROR.match(error))
 
 
 _BLOCK_END = r"(?i)<(br|/p|/div|/li|/tr|/h\d|/td|/th|/dt|/dd|/section)[^>]*>"
@@ -107,8 +143,10 @@ def http_get(url):
 def fetch_page(url, cache, get=None):
     """Readable text of one page, through the cache.
 
-    Returns (title, text). A failure is cached too (so a blocked site isn't
-    retried on every rerun) & raised as FetchError each time.
+    Returns (title, text). A lasting failure is cached too (so a blocked site
+    isn't retried on every rerun) & raised as FetchError each time. A transient
+    one (`is_transient`) is replayed only in offline mode; otherwise the site
+    is asked again.
 
     url    the page
     cache  the shared Cache; in offline mode an unsaved page raises CacheMiss
@@ -125,7 +163,11 @@ def fetch_page(url, cache, get=None):
             return {"ok": False, "error": str(e)}
         return {"ok": True, "title": title, "text": text}
 
-    record, _hit = cache.call(FETCH_STEP, FETCH_VERSION, inputs, inputs, real_fetch)
+    saved = None if cache.refresh or cache.offline else cache.get(FETCH_STEP, FETCH_VERSION, inputs)
+    if saved and is_transient(saved["response"].get("error", "")):
+        record = cache.put(FETCH_STEP, FETCH_VERSION, inputs, inputs, real_fetch())
+    else:
+        record, _hit = cache.call(FETCH_STEP, FETCH_VERSION, inputs, inputs, real_fetch)
     response = record["response"]
     if not response.get("ok"):
         raise FetchError(response.get("error", "unknown error"))

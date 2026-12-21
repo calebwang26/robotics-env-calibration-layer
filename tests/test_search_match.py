@@ -8,10 +8,12 @@ import pytest
 from estimates import format as est_format
 from physest.containers import allowance
 from physest.search import extract, match, to_estimate
+from physest.search.fuse import median_and_spread
 from physest.search.types import (Candidate, MatchVerdict, ObjectDescription,
                                   ObjectQuery, ProductSpecs, SpecValue)
 
 # Our object: a kettle measured at 24.1 x 21.0 x 17.8 cm.
+LB_KG = 0.45359237
 OURS = (0.241, 0.210, 0.178)
 QUERY = ObjectQuery(id="kettle_01", image_paths=("kettle.jpg",), dimensions_m=OURS)
 DESCRIPTION = ObjectDescription(category="kettle", brand="Acme", model_text="KT-200")
@@ -22,6 +24,16 @@ OTHER_PAGE = Candidate(url="https://shop.example/other",
                        title="Borealis Whistling Kettle", page_text="A classic kettle.")
 UNRELATED_PAGE = Candidate(url="https://shop.example/x", title="Garden hose reel",
                            page_text="Holds 30 m of hose.")
+
+
+def mid(mass):
+    """The weight the page lists: the estimate's median, not its mean."""
+    return median_and_spread(mass)[0]
+
+
+def spread(mass):
+    """One std around that median, in kg."""
+    return median_and_spread(mass)[1]
 
 
 def specs_with(dims=None, item_kg=None, shipping_kg=None, url=PAGE.url, note=""):
@@ -212,8 +224,8 @@ def test_exact_match_with_item_weight_gives_a_tight_mass():
     est = to_estimate.to_estimate("kettle_01", EXACT, specs_with(dims=OURS, item_kg=0.86),
                                   dimensions_m=OURS, label="steel kettle")
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(0.86)
-    assert mass.std == pytest.approx(0.86 * to_estimate.EXACT_REL_STD)
+    assert mid(mass) == pytest.approx(0.86)
+    assert spread(mass) == pytest.approx(0.86 * to_estimate.EXACT_REL_STD)
     assert (mass.units, mass.source, mass.reference) == ("kg", "exact_match", PAGE.url)
     assert est.dimensions_m == OURS and est.label == "steel kettle"
     assert roundtrip(est) == est
@@ -225,9 +237,9 @@ def test_near_match_scales_by_volume_and_is_wider():
                                   dimensions_m=OURS)
     mass = est.params["mass"]
     ratio = 1.0 / 1.1 ** 3
-    assert mass.mean == pytest.approx(ratio)            # same density, smaller box
+    assert mid(mass) == pytest.approx(ratio)            # same density, smaller box
     # The near std, plus half of the correction as one more independent error.
-    assert mass.std == pytest.approx(mass.mean * math.hypot(
+    assert spread(mass) == pytest.approx(mid(mass) * math.hypot(
         to_estimate.NEAR_REL_STD, to_estimate.SCALE_STD_SHARE * (1 - ratio)))
     assert mass.source == "near_match"
     assert mass.reference == PAGE.url and "volume ratio" in mass.note
@@ -246,28 +258,28 @@ def test_photo_check_same_means_the_weight_is_never_scaled():
     # page listed 10.2 x 15.2 x 3.1 cm (closed length, open length, width).
     ours, listed = (0.102, 0.031, 0.013), (0.102, 0.152, 0.031)
     mass = near_mass(listed, photo_check="same", error=3.9, ours=ours)
-    assert mass.mean == pytest.approx(1.0)
-    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)   # sizes disagree: wide
+    assert mid(mass) == pytest.approx(1.0)
+    assert spread(mass) == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)   # sizes disagree: wide
     assert "not scaled" in mass.note and "does not fit ours" in mass.note
     # Sizes that do agree earn the tighter near std; still no scaling.
     mass = near_mass(scaled(OURS, 1.1), photo_check="same", error=0.10)
-    assert mass.mean == pytest.approx(1.0)
-    assert mass.std == pytest.approx(to_estimate.NEAR_REL_STD)
+    assert mid(mass) == pytest.approx(1.0)
+    assert spread(mass) == pytest.approx(to_estimate.NEAR_REL_STD)
 
 
 def test_a_listed_size_of_another_shape_is_not_scaled_by():
     ours, listed = (0.102, 0.031, 0.013), (0.102, 0.152, 0.031)
     mass = near_mass(listed, photo_check="sibling", error=3.9, ours=ours)
-    assert mass.mean == pytest.approx(1.0)                              # not 0.09
-    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert mid(mass) == pytest.approx(1.0)                              # not 0.09
+    assert spread(mass) == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
     assert "different shape" in mass.note
 
 
 def test_scale_factor_is_bounded():
     # Same shape, but 1.3x bigger on every side: volume ratio 0.46, under the bound.
     mass = near_mass(scaled(OURS, 1.3), error=0.30)
-    assert mass.mean == pytest.approx(1.0) and "outside 0.5 to 2.0" in mass.note
-    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert mid(mass) == pytest.approx(1.0) and "outside 0.5 to 2.0" in mass.note
+    assert spread(mass) == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
     assert to_estimate.scale_factor(OURS, scaled(OURS, 1.25))[0] == pytest.approx(1 / 1.25 ** 3)
 
 
@@ -275,15 +287,15 @@ def test_std_grows_with_the_scale_factor():
     small, large = near_mass(scaled(OURS, 1.02)), near_mass(scaled(OURS, 0.80))
     assert small.std / small.mean < large.std / large.mean
     ratio = 1 / 0.8 ** 3                                # 1.95: nearly the upper bound
-    assert large.mean == pytest.approx(ratio)
+    assert mid(large) == pytest.approx(ratio)
     assert large.std / large.mean > 0.5                 # never narrow after a big scale
 
 
 def test_near_match_without_sizes_is_unscaled_and_widest():
     est = to_estimate.to_estimate("k", NEAR, specs_with(item_kg=1.0))
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(1.0)
-    assert mass.std == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert mid(mass) == pytest.approx(1.0)
+    assert spread(mass) == pytest.approx(to_estimate.NEAR_NO_DIMS_REL_STD)
     assert est.dimensions_m is None
     assert roundtrip(est) == est
 
@@ -292,10 +304,10 @@ def test_shipping_weight_only_is_an_upper_bound_with_a_note():
     est = to_estimate.to_estimate("k", EXACT, specs_with(dims=OURS, shipping_kg=2.0),
                                   dimensions_m=OURS)
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(2.0 * to_estimate.SHIPPING_ITEM_FRACTION)
-    assert mass.mean < 2.0
+    assert mid(mass) == pytest.approx(2.0 * to_estimate.SHIPPING_ITEM_FRACTION)
+    assert mid(mass) < 2.0
     # The listed shipping weight sits exactly one std above the mean.
-    assert mass.mean + mass.std == pytest.approx(2.0)
+    assert mid(mass) + spread(mass) == pytest.approx(2.0)
     assert mass.source == "exact_match"
     assert "upper bound" in mass.note and "shipping weight" in mass.note
     assert roundtrip(est) == est
@@ -303,7 +315,7 @@ def test_shipping_weight_only_is_an_upper_bound_with_a_note():
 
 def test_item_weight_is_used_in_preference_to_shipping_weight():
     est = to_estimate.to_estimate("k", EXACT, specs_with(item_kg=0.86, shipping_kg=1.27))
-    assert est.params["mass"].mean == pytest.approx(0.86)
+    assert mid(est.params["mass"]) == pytest.approx(0.86)
     assert est.params["mass"].note is None
 
 
@@ -338,7 +350,7 @@ def test_a_match_with_no_weight_on_the_page_gives_no_mass():
 
 def test_tiny_objects_get_the_std_floor():
     est = to_estimate.to_estimate("k", EXACT, specs_with(item_kg=0.010))
-    assert est.params["mass"].std == pytest.approx(to_estimate.MIN_MASS_STD_KG)
+    assert spread(est.params["mass"]) == pytest.approx(to_estimate.MIN_MASS_STD_KG)
 
 
 def test_end_to_end_page_to_saved_estimate(tmp_path):
@@ -354,7 +366,7 @@ def test_end_to_end_page_to_saved_estimate(tmp_path):
     est_format.save(est, path)
     loaded = est_format.load(path)
     assert loaded == est
-    assert loaded.params["mass"].mean == pytest.approx(1.9 * 0.45359237)
+    assert mid(loaded.params["mass"]) == pytest.approx(1.9 * 0.45359237)
     assert loaded.params["mass"].source == "exact_match"
 
 
@@ -444,14 +456,15 @@ def test_net_weight_only_mass_and_pack_division():
     mass = to_estimate.mass_from_match(exact, specs)
     # Kind of package not given: B26's all-packages line supplies the shell.
     shell, shell_std, _ = allowance.shell_mass(allowance.UNKNOWN, 0.340)
-    assert mass.mean == pytest.approx(0.340 + shell) and "net weight" in mass.note
+    assert mid(mass) == pytest.approx(0.340 + shell) and "net weight" in mass.note
     assert "not recognised" in mass.note and "all-packages" in mass.note
-    assert mass.std == pytest.approx(math.hypot(shell_std, to_estimate.EXACT_REL_STD * mass.mean))
+    assert spread(mass) == pytest.approx(math.hypot(
+        shell_std, to_estimate.EXACT_REL_STD * mid(mass), 0.0005))     # 340 g: rounded to 1 g
     # A net weight is per unit already: a pack count does not divide it.
     assert to_estimate.mass_from_match(exact, specs, pack_count=12).mean == mass.mean
     assert to_estimate.mass_from_match(exact, specs, pack_count=None) is None
     item = specs_with(item_kg=1.2)
-    assert to_estimate.mass_from_match(exact, item, pack_count=12).mean == pytest.approx(0.1)
+    assert mid(to_estimate.mass_from_match(exact, item, pack_count=12)) == pytest.approx(0.1)
 
 
 def test_stated_size_conflict_and_brand_plus_name_word():
@@ -472,10 +485,11 @@ def test_net_weight_allowance_depends_on_the_kind_of_package():
         mass = to_estimate.mass_from_match(exact, specs, package_type=kind,
                                            package_from="the page's title")
         shell, shell_std, _ = allowance.shell_mass(kind, 0.300)
-        assert mass.mean == pytest.approx(0.300 + shell)
-        # The std is the line's own scatter plus the usual exact-match share.
-        assert mass.std == pytest.approx(
-            math.hypot(shell_std, to_estimate.EXACT_REL_STD * mass.mean))
+        assert mid(mass) == pytest.approx(0.300 + shell)
+        # The std is the line's own scatter, the usual exact-match share & half
+        # the last printed digit.
+        assert spread(mass) == pytest.approx(
+            math.hypot(shell_std, to_estimate.EXACT_REL_STD * mid(mass), 0.0005))
         assert kind in mass.note and "the page's title" in mass.note
         masses[kind] = mass.mean
     # A glass jar is far heavier than a can, a can than a bottle, a bottle than film.
@@ -484,7 +498,7 @@ def test_net_weight_allowance_depends_on_the_kind_of_package():
     assert masses["glass_jar"] > 0.300 * 1.5
     # An item weight is the whole object already: the kind changes nothing.
     item = ProductSpecs(url=PAGE.url, item_weight=SpecValue(0.5, "kg", "Item weight: 0.5 kg"))
-    assert to_estimate.mass_from_match(exact, item, package_type="glass_jar").mean == 0.5
+    assert mid(to_estimate.mass_from_match(exact, item, package_type="glass_jar")) == pytest.approx(0.5)
 
 
 def test_package_kind_reads_the_description_before_the_page_title():
@@ -526,6 +540,43 @@ def test_to_estimate_takes_a_package_kind_and_an_optional_surface():
     assert on_wood.params["friction"] == friction_with_surface("glass", wood)
     assert on_wood.params["mass"] == plain.params["mass"]
     assert est_format.from_dict(est_format.to_dict(on_wood)) == on_wood   # still a valid record
+
+
+# ---------- B34: a listed weight is the median, & printed digits are rounded ----------
+def test_a_listed_weight_is_the_median_of_the_estimate():
+    from payoff.median import lognormal_median
+    for verdict, rel in ((EXACT, to_estimate.EXACT_REL_STD), (NEAR, to_estimate.NEAR_NO_DIMS_REL_STD)):
+        mass = to_estimate.mass_from_match(verdict, specs_with(item_kg=0.86))
+        assert mass.std / mass.mean == pytest.approx(rel, rel=1e-3)
+        assert mass.mean == pytest.approx(0.86 * math.sqrt(1 + rel ** 2), rel=1e-4)
+        assert lognormal_median(mass.mean, mass.std) == pytest.approx(0.86)
+
+
+@pytest.mark.parametrize("quote, kg, half_digit_kg", [
+    ("Weight 0.1 lb", 0.1 * LB_KG, 0.05 * LB_KG),
+    ("Weight: 1 lb", LB_KG, 0.5 * LB_KG),
+    ("0.1 lb (45 g)", 0.1 * LB_KG, 0.0005),               # the finer of two prints of one weight
+    ("7 lb 14 oz", 7.875 * LB_KG, 0.5 * LB_KG / 16),
+    ("8 1/2 lb", 8.5 * LB_KG, 0.25 * LB_KG),
+    ("1.250 kg", 1.25, 0.0005),
+    ("2,5 kg", 2.5, 0.05),                                # decimal comma
+    ("0,250 kg", 0.250, 0.0005),
+    ("1.250,5 g", 1.2505, 0.00005),
+    ("Weight (g): 136", 0.136, 0.0005),                   # the unit is in the label
+    ("no number here", 0.136, 0.0),
+])
+def test_rounding_error_is_half_the_last_printed_digit(quote, kg, half_digit_kg):
+    assert to_estimate.rounding_error(SpecValue(kg, "kg", quote)) == pytest.approx(half_digit_kg)
+
+
+def test_a_coarsely_printed_weight_gets_the_rounding_in_its_std():
+    specs = ProductSpecs(url=PAGE.url, item_weight=SpecValue(0.1 * LB_KG, "kg", "Item Weight 0.1 lb"))
+    median, spread = median_and_spread(to_estimate.mass_from_match(EXACT, specs))
+    assert median == pytest.approx(0.1 * LB_KG)
+    assert spread == pytest.approx(math.hypot(0.05 * median, 0.05 * LB_KG))   # 45 +- 23 g, not 5
+    # A pack's weight is divided, & its rounding with it.
+    pack = to_estimate.mass_from_match(EXACT, specs, pack_count=10)
+    assert "rounded" in pack.note
 
 
 # ---- B33: material & origin words, single model tokens -------------------------------
