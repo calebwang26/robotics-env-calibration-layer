@@ -532,8 +532,14 @@ def test_a_recognised_support_surface_is_optional_and_changes_only_friction(tmp_
     both, _, _ = pipeline.friction_from_materials(["stainless steel"], against="oak",
                                                   surface=rubber)
     assert both == stated
-    # No material the table knows: the recognised surface is looked up alone.
-    alone, material, note = pipeline.friction_from_materials(["unobtainium"], surface=rubber)
+    # No material the table knows: the wide default, not the surface alone (C17).
+    default, material, note = pipeline.friction_from_materials(["unobtainium"], surface=rubber)
+    assert material is None and default.source == "default"
+    assert default.mean == pipeline.friction_from_materials(["unobtainium"])[0].mean
+    assert "black rubber mat" in note and "alone is not used" in note
+    # Looking the surface up alone (rule R4) has to be asked for.
+    alone, material, note = pipeline.friction_from_materials(["unobtainium"], surface=rubber,
+                                                             surface_alone=True)
     assert material is None and alone == friction_with_surface(None, rubber)
     assert "support surface alone" in note
 

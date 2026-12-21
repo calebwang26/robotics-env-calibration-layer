@@ -96,6 +96,42 @@ What the builder does with them:
 
 Plain box objects are built exactly as before.
 
+## From photos & a scan to a scene object (tracker item C17)
+
+`scenes/from_query.py` joins the pieces: it runs the search pipeline on one object, adds what a scan knows & returns an object ready for `build_scene`.
+
+```python
+from physest.search.types import ObjectQuery
+from scenes import SceneDescription
+from scenes.builder import build_scene
+from scenes.from_query import object_from_query
+
+ready = object_from_query(ObjectQuery("mug", ("mug.jpg",)),   # no size: the mesh gives it
+                          mesh_path="mug.glb", against="oak")
+model, info = build_scene(SceneDescription(objects=[ready.object]), mode="median")
+print("\n".join(ready.notes))      # one line per number: value, source, link, how it was made
+```
+
+or, from the command line:
+
+```
+uv run --env-file .env python -m scenes.from_query --image mug.jpg --mesh mug.glb --against oak --scene-out data/mug_scene.json
+```
+
+A run costs what a pipeline run costs (every call is cached, so a rerun is free; `--offline` never pays).
+
+| Number | Comes from | Without it |
+|---|---|---|
+| mass | the pipeline: search fused with the photo guess | an error: a made-up mass would decide the whole result |
+| friction | the material table, asked about the object's material against the support surface | the table's wide default |
+| size | the query's measured size, else the mesh's bounding box | an error, before anything is paid for |
+| center of mass, inertia | the mesh, uniform density assumed | centered with a wide std; a uniform box |
+
+- **Measured size & mesh.** Give the size in the mesh's x, y, z order. If the two differ by up to 10% on each axis, the mesh is stretched to the measured size, so the box, center of mass & inertia agree. More than that is refused: it means wrong units, up axis or axis order.
+- **Support surface.** State it (`against="oak"`), pass a `SurfaceEstimate` you already have (`surface=`), or ask for it to be recognised from the photo (`detect_surface=True`, one small paid vision call whose cost is in the ledger but not in the pipeline's own cost line). Stated beats recognised. By default nothing is detected.
+- **Unknown object material.** A surface alone does not set friction: with no usable object material the answer is the table's wide default. Looking the surface up on its own (`surface_alone=True`) is there to try but did not prove itself: on the 18 measured pairs of B24 it was closer 8 times & farther 7, & on towels it was far too high.
+- **No support geom is added.** The builder's table stands for the surface, & its contact pair holds the object's friction exactly. If you add a shelf or tray yourself, see "Friction against anything added later" below.
+
 ## Scene files
 
 `save_scene(scene, "scene.json")` writes one self-contained file with every estimate embedded. `save_scene(scene, "scene.json", estimate_dir="estimates")` writes each estimate as its own file in the shared estimate format & references it. `load_scene` reads both. A hand-written file can point at files Part B produced:
@@ -185,6 +221,6 @@ Where it breaks:
 uv run python -m pytest tests/test_scenes.py
 ```
 
-They check that the built mass, inertia, center of mass & contact friction are the requested ones, that the model equals one compiled with the numbers written straight into the XML, that a pushed box slides the textbook distance, that heavier boxes slide less, higher friction stops them sooner & an off-center mass makes them turn, that sampling is repeatable & has the estimates' spread, that scenes of 1, 3 & 10 boxes stay stable, that `update_scene` equals a rebuild, & that the demo runs.
+`tests/test_scenes_from_query.py` covers the front door with stand-ins for the pipeline & the API (no network, key or trained model). `tests/test_scenes.py` checks that the built mass, inertia, center of mass & contact friction are the requested ones, that the model equals one compiled with the numbers written straight into the XML, that a pushed box slides the textbook distance, that heavier boxes slide less, higher friction stops them sooner & an off-center mass makes them turn, that sampling is repeatable & has the estimates' spread, that scenes of 1, 3 & 10 boxes stay stable, that `update_scene` equals a rebuild, & that the demo runs.
 
 `tests/test_scene_restitution.py` covers the bounce helper: the formula & its inverse, refused inputs, & drops in MuJoCo for targets 0.1 to 0.9, three masses, both ways of attaching the settings, a flat & a tilted box, & the two documented failures (too few steps per contact; the 5 ms step without the speed correction).
