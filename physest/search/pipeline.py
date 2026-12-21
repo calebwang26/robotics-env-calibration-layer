@@ -405,7 +405,7 @@ def resolve_material(name):
     return None
 
 
-def friction_from_materials(names, against=None, surface=None):
+def friction_from_materials(names, against=None, surface=None, surface_alone=False):
     """(friction estimate, material name or None, note) for a list of material
     names, best first.
 
@@ -421,13 +421,19 @@ def friction_from_materials(names, against=None, surface=None):
              `SurfaceEstimate` from `physest.surface.identify_surface`
              (tracker item B24). The friction is then
              `friction_with_surface`'s confidence-weighted mix of table
-             lookups, for the first name the table has friction data for; if
-             it has none for any name, the recognised surface is looked up on
-             its own (that function's rule R4). Ignored when `against` is
-             given: a surface the caller states outright beats a recognised one.
+             lookups, for the first name the table has friction data for.
+             Ignored when `against` is given: a surface the caller states
+             outright beats a recognised one.
+    surface_alone  what to do when no name has friction data but `surface` is
+             given. False (the default): the wide default, as without a
+             surface. True: look the recognised surface up on its own (rule R4
+             of `friction_with_surface`). Off since C17, as unproven: on the 18
+             measured pairs of B24 its mean error was a little smaller (0.173
+             against 0.196), but it was closer 8 times & farther 7, reads
+             higher (bias +0.105 against +0.089) & was far off on towels.
     """
     if surface is not None and against is None:
-        return _friction_on_surface(names, surface)
+        return _friction_on_surface(names, surface, surface_alone)
     tried = []
     for name in names:
         row = resolve_material(name)
@@ -443,7 +449,7 @@ def friction_from_materials(names, against=None, surface=None):
     return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
 
 
-def _friction_on_surface(names, surface):
+def _friction_on_surface(names, surface, surface_alone):
     """`friction_from_materials` for a recognised support surface."""
     # Imported here so that a run without a surface never loads this code.
     from physest.surface.friction import friction_with_surface
@@ -455,6 +461,11 @@ def _friction_on_surface(names, surface):
                 return (estimate, row.name,
                         f"friction for '{row.name}' (named as '{name}') on the recognised "
                         f"support surface ({surface.what_it_is or 'no description'})")
+    if not surface_alone:
+        why = ("no material named by the page or the description has friction data in the "
+               f"material table; the support surface ({surface.what_it_is or 'no description'}) "
+               "alone is not used")
+        return materials.default_friction(why=why), None, f"friction is the wide default: {why}"
     estimate = friction_with_surface(None, surface)
     return (estimate, None,
             "friction from the recognised support surface alone "
@@ -613,7 +624,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
                  max_candidates=DEFAULT_MAX_CANDIDATES, estimator=None,
                  estimator_checkpoints=None, surface=None, reverse_image=False,
-                 image_post=None, vision=None):
+                 image_post=None, vision=None, surface_alone=False):
     """Run one object through the whole search layer.
 
     query            photos & (optionally) the measured size
@@ -661,6 +672,9 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      pipeline never makes that vision call itself: None (the
                      default) leaves friction exactly as before. Ignored when
                      `against` is given.
+    surface_alone    True: when no material is known, take friction from
+                     `surface` alone instead of the wide default (off by
+                     default; see `friction_from_materials`)
     reverse_image    also look the photos up with Google Cloud Vision & add
                      the pages that show them to the candidates. Sends the
                      photos to Google; needs GOOGLE_CLOUD_VISION_API_KEY
@@ -693,7 +707,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         """Assemble the estimate from whatever was found & close the trace."""
         params = {}
         friction, trace.material, note = friction_from_materials(material_names, against,
-                                                                 surface)
+                                                                 surface, surface_alone)
         params["friction"] = friction
         trace.notes.append(note)
         if mass is not None:
