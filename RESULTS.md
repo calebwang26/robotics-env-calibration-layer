@@ -3332,6 +3332,64 @@ Limits: photo rotation, transparency & WebP are covered by tests with made-up pi
 
 Reproduce: `uv run python -m physest.estimator.b35 --cache` (about a minute; needs the data, result files & bundles its docstring lists).
 
+### B36: the old weight guess against the new one, on objects never used here (2026-12-21)
+
+**Verdicts, by the rules fixed beforehand (`docs/b36_rules.md`):**
+
+| question | new minus old, mean abs log error | accuracy verdict | new minus old, log loss | ranges verdict |
+|---|---|---|---|---|
+| **size given (primary)** | -0.035 [-0.053, -0.018] | **better** | -0.126 [-0.162, -0.084] | **better** |
+| size not given | -0.225 [-0.284, -0.166] | **better** | -0.331 [-0.384, -0.283] | **better** |
+
+Neither group alone is clearly worse on accuracy, & coverage is not "too narrow" by the rules' limits (60% & 90%).
+
+**This covers #80 & the photo guess only.** #77 (label reading) & #79 (search result fused with the photo guess) act on web pages, which this run never opened. They still have no fresh check.
+
+The rules & the list of 380 objects were committed before any guess was computed, & nothing in them changed afterwards. Objects: 88 products (38 of the Amazon Robotics Challenge 2017, `arc`; 50 of the Australian Supermarket Object Set, `asos`) & 292 tableware & household things of the Metropolitan Museum (`museum`). Both paths use the same photo, trained model & vision answer (`claude-haiku-5-5`). Code: `physest/estimator/b36.py`, `physest/datasets/weighed_fresh.py`.
+
+ALDE = mean |ln(guess / true)|. "Range" = share of true weights inside +-1 (68%) or +-1.96 (95%) log-stds. Log loss judges center & range together; lower is better. Brackets: paired bootstrap 95% interval (10,000 draws, seed 0). Wherever a row mixes products & museum objects, each group counts half; the medians are over all its objects. Rows below the first are description only, with no verdict.
+
+Size given (old = `b30.combine` with the estimator as published; new = `b30.combine_live`):
+
+| objects | n | ALDE old | new | median old | new | 68% range old | new | 95% range old | new | log loss old | new | ALDE new - old | log loss new - old |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **all, both groups weighing the same** | 380 | 0.444 | 0.409 | 0.366 | 0.350 | 89% | 83% | 99% | 96% | 1.09 | 0.97 | -0.035 [-0.053, -0.018] | -0.126 [-0.162, -0.084] |
+| products | 88 | 0.443 | 0.408 | 0.350 | 0.333 | 92% | 88% | 99% | 98% | 1.19 | 1.01 | -0.035 [-0.068, -0.005] | -0.180 [-0.235, -0.110] |
+| museum | 292 | 0.445 | 0.410 | 0.387 | 0.360 | 86% | 79% | 98% | 95% | 0.99 | 0.92 | -0.035 [-0.051, -0.018] | -0.072 [-0.116, -0.023] |
+| ... of them, `arc` | 38 | 0.496 | 0.456 | 0.375 | 0.346 | 89% | 87% | 97% | 95% | 1.26 | 1.14 | -0.040 [-0.098, +0.013] | -0.118 [-0.232, +0.030] |
+| ... of them, `asos` | 50 | 0.402 | 0.371 | 0.339 | 0.304 | 94% | 88% | 100% | 100% | 1.13 | 0.91 | -0.031 [-0.066, +0.002] | -0.227 [-0.265, -0.182] |
+| familiar photo | 175 | 0.456 | 0.456 | 0.348 | 0.348 | 80% | 70% | 97% | 92% | 0.93 | 0.95 | +0.000 [+0.000, +0.000] | +0.017 [-0.061, +0.108] |
+| unfamiliar photo | 205 | 0.441 | 0.379 | 0.391 | 0.351 | 96% | 93% | 100% | 100% | 1.22 | 0.98 | -0.062 [-0.091, -0.034] | -0.238 [-0.256, -0.217] |
+
+Size not given (old = the photo-only estimator alone; new = combined with the photo-only vision answer):
+
+| objects | n | ALDE old | new | median old | new | 68% range old | new | 95% range old | new | log loss old | new | ALDE new - old | log loss new - old |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **all, both groups weighing the same** | 380 | 0.841 | 0.617 | 0.728 | 0.535 | 79% | 83% | 95% | 96% | 1.68 | 1.35 | -0.225 [-0.284, -0.166] | -0.331 [-0.384, -0.283] |
+| products | 88 | 0.704 | 0.557 | 0.492 | 0.478 | 84% | 86% | 97% | 97% | 1.64 | 1.33 | -0.146 [-0.235, -0.057] | -0.315 [-0.369, -0.262] |
+| museum | 292 | 0.979 | 0.676 | 0.778 | 0.558 | 73% | 79% | 92% | 96% | 1.72 | 1.38 | -0.303 [-0.382, -0.227] | -0.347 [-0.436, -0.268] |
+| ... of them, `arc` | 38 | 0.694 | 0.558 | 0.530 | 0.460 | 84% | 89% | 97% | 97% | 1.68 | 1.34 | -0.136 [-0.256, -0.012] | -0.344 [-0.415, -0.283] |
+| ... of them, `asos` | 50 | 0.711 | 0.557 | 0.491 | 0.497 | 84% | 84% | 96% | 96% | 1.61 | 1.32 | -0.154 [-0.281, -0.033] | -0.293 [-0.373, -0.220] |
+| familiar photo | 175 | 0.864 | 0.649 | 0.667 | 0.554 | 65% | 69% | 89% | 94% | 1.56 | 1.22 | -0.215 [-0.280, -0.152] | -0.342 [-0.443, -0.246] |
+| unfamiliar photo | 205 | 0.849 | 0.594 | 0.800 | 0.532 | 89% | 93% | 99% | 98% | 1.77 | 1.45 | -0.255 [-0.345, -0.165] | -0.328 [-0.365, -0.292] |
+
+Description, not verdicts:
+
+- With a size, the accuracy change comes from the unfamiliar photos. On familiar ones the center is the same by construction; there the new range is narrower (68% range holds 70%, was 80%) & the log loss cannot be told apart.
+- Both paths' ranges mostly hold more than their nominal share here, so they are still rather wide.
+
+Spend, from the ledger: **$0.2080** (847 requests: $0.0030 for the cost check on 6 objects, $0.2050 for the full run). 87 of the requests are second tries with a longer answer limit, as the rules allow; no vision call failed in the end & all 380 objects were scored.
+
+Limits:
+
+- 292 of the 380 are museum pieces: much silver, glazed clay & glass, many bowls & vases. They are not typical robot objects.
+- `asos` does not say how its weights were obtained, & its pictures are renders of 3D models.
+- Printed net weights may be legible in some product photos, & the vision model may know some objects. Both paths share the vision answer, so with a size this favors neither. Without a size only the new path uses it, so there it can add to the gain.
+- Near-copies were judged by photo similarity, which can miss a product photographed differently.
+- Photo rotation, transparency & impossible sizes were not tested.
+
+Reproduce: `uv run python -m physest.estimator.b36 --score` on the saved answers (its docstring lists the steps before that).
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
