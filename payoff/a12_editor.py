@@ -27,7 +27,8 @@ this is a new editor with the same model code & recipe.
 
 import math
 import os
-from dataclasses import asdict, dataclass
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
@@ -93,9 +94,24 @@ def params(theta):
     return dict(zip(NAMES, (float(v) for v in theta)))
 
 
+_cone = "pyramidal"  # the calibrators' friction cone, C13's; see calibrator_cone
+
+
+@contextmanager
+def calibrator_cone(cone):
+    """Within this block, every calibrator's simulator uses this friction cone (A21's rerun)."""
+    global _cone
+    before, _cone = _cone, cone
+    try:
+        yield
+    finally:
+        _cone = before
+
+
 def world(theta):
     """theta [4] -> (Body, Contact), as condition (b)'s worlds."""
-    return c13.world(params(theta), False)
+    body, contact = c13.world(params(theta), False)
+    return body, replace(contact, cone=_cone)
 
 
 def poses(theta, tips):
