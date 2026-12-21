@@ -61,7 +61,7 @@ from physest.search import ledger, reverse_image as image_search
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
 from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
-from physest.search.fetch import FetchError, fetch_page
+from physest.search.fetch import FetchError, fetch_page, is_challenge_page
 from physest.search.extract import object_counts, pack_count
 from physest.search.fallback import C1_MARK, learned_mass
 from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
@@ -110,10 +110,11 @@ _CHECK_RANK = {"same": 3, None: 2, "unclear": 1, "sibling": 0, "different": 0}
 WEIGHT_QUERY_SUFFIX = "weight specifications"
 
 # Search's page text is capped at about 5,000 tokens (search.MAX_CONTENT_TOKENS),
-# which is roughly 15,000 to 20,000 characters. Text at least this long has
-# probably hit that cap, so the spec table may be missing: we then fetch the
+# which was seen to bite at 12,000 to 15,000 characters (spec tables are full
+# of numbers, which take more tokens per character than prose). Text at least
+# this long has probably hit that cap, so the spec table may be missing: we then fetch the
 # page ourselves & use our copy if it is longer.
-SEARCH_TEXT_PROBABLY_CUT_CHARS = 15_000
+SEARCH_TEXT_PROBABLY_CUT_CHARS = 12_000
 
 # ---- density cross-check ----------------------------------------------------------
 # "Bounding-box density" = mass / (width x depth x height). An object can't be
@@ -252,9 +253,12 @@ def page_text_for(candidate, fetch, blocked_domains=()):
 
     The rule: use search's copy when it exists & looks complete. When it is
     missing, or long enough to have hit search's cap, fetch the page ourselves
-    & use our copy if we got one (& it is the longer of the two).
+    & use our copy if we got one (& it is the longer of the two). A shop's bot
+    check (fetch.is_challenge_page) is not page text, from either source.
     """
     have = candidate.page_text or ""
+    if is_challenge_page(have):
+        have = ""
     probably_cut = len(have) >= SEARCH_TEXT_PROBABLY_CUT_CHARS
     if have and not probably_cut:
         return candidate.title, have, "search fetch", ""
@@ -270,6 +274,11 @@ def page_text_for(candidate, fetch, blocked_domains=()):
                     f"probably cut off at {len(have):,} characters; own fetch failed ({e})")
         return candidate.title, "", "none", f"search did not fetch it; own fetch failed ({e})"
 
+    if is_challenge_page(own):
+        if have:
+            return (candidate.title, have, "search fetch",
+                    f"probably cut off at {len(have):,} characters; own fetch got a bot check")
+        return candidate.title, "", "none", "the site answered with a bot check, not the page"
     if have and len(own) <= len(have):
         return (candidate.title, have, "search fetch",
                 f"probably cut off at {len(have):,} characters, but our own fetch was "

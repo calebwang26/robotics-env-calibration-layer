@@ -699,6 +699,63 @@ def test_a_failed_fetch_is_cached_too(tmp_path):
     assert calls == ["https://x.example/p"]      # the site was contacted once
 
 
+@pytest.mark.parametrize("error", ["HTTP 503", "HTTP 429", "TimeoutError: timed out",
+                                   "URLError: connection reset"])
+def test_a_transient_failure_is_retried_but_still_replays_offline(tmp_path, error):
+    cache, calls = Cache(tmp_path), []
+
+    def get(url):
+        calls.append(url)
+        if len(calls) == 1:
+            raise fetch.FetchError(error)
+        return "<title>Kettle</title><p>1.9 lb</p>"
+    url = "https://x.example/p"
+    with pytest.raises(fetch.FetchError, match=error):
+        fetch.fetch_page(url, cache, get=get)
+    # Offline, the run is repeated as it happened: the failure, not a crash.
+    with pytest.raises(fetch.FetchError, match=error):
+        fetch.fetch_page(url, Cache(tmp_path, offline=True), get=get)
+    assert len(calls) == 1
+    # Online, the site is asked again, & the good answer is then kept.
+    assert "1.9 lb" in fetch.fetch_page(url, cache, get=get)[1]
+    assert "1.9 lb" in fetch.fetch_page(url, cache, get=get)[1]
+    assert len(calls) == 2
+
+
+AMAZON_WALL = ("Amazon.com \n Click the button below to continue shopping\n Continue shopping \n "
+               "Conditions of Use \n Privacy Policy \n \u00a9 1996-2025, Amazon.com, Inc. or its affiliates")
+WALMART_WALL = ("Robot or human? \n Robot or human?\n Activate and hold the button to confirm that "
+                "you\u2019re human. Thank You!\n Terms of Use \n Privacy Policy")
+
+
+def test_a_bot_wall_is_recognised_but_a_product_page_is_not():
+    assert fetch.is_challenge_page(AMAZON_WALL) and fetch.is_challenge_page(WALMART_WALL)
+    assert not fetch.is_challenge_page(MAKER_PAGE) and not fetch.is_challenge_page("")
+    # A real page that happens to contain such words is long.
+    assert not fetch.is_challenge_page(MAKER_PAGE + "A toy: robot or human? " * 100)
+
+
+def test_bot_walls_do_not_use_up_reading_slots(tmp_path, photo):
+    walls = [("https://a.example/1", "Acme Kettle KT-200"), ("https://b.example/2", "Acme Kettle KT-200")]
+    shop = "https://shop.example/acme-kt-200"
+    est, trace, _ = run(
+        tmp_path, photo, results=walls + [(shop, "Acme Kettle KT-200")],
+        fetched=[(walls[0][0], AMAZON_WALL)],              # search's own copy can be a wall too
+        pages={walls[0][0]: AMAZON_WALL, walls[1][0]: WALMART_WALL, shop: MAKER_PAGE},
+        answers={shop: MAKER_ANSWER}, max_candidates=1)
+    assert [bool(t.skipped) for t in trace.candidates] == [True, True, False]
+    assert all("bot check" in t.skipped for t in trace.candidates[:2])
+    assert est.params["mass"].source == "exact_match"
+
+
+def test_search_text_near_the_token_cap_counts_as_cut_off():
+    # Search's 5,000-token cap was seen to bite from about 12,000 characters.
+    url, cut = "https://x.example/p", "x" * 12_000
+    _, text, source, _ = pipeline.page_text_for(
+        Candidate(url=url, page_text=cut), fake_fetch({url: cut + " 1.9 lb"}))
+    assert source == "own fetch" and text.endswith("1.9 lb")
+
+
 # ---------- fetch helpers ----------
 def test_html_to_text_keeps_table_cells_on_their_own_lines():
     page = ("<html><head><title>Acme &amp; Co</title><style>p{}</style></head><body>"
