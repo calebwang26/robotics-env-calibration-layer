@@ -63,7 +63,7 @@ from physest.search.describe import DEFAULT_MODEL, DescribeError, describe
 from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_detailed
 from physest.search.fetch import FetchError, fetch_page
 from physest.search.extract import object_counts, pack_count
-from physest.search.fallback import learned_mass
+from physest.search.fallback import C1_MARK, learned_mass
 from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
                                   stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
@@ -582,7 +582,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                  max_queries=DEFAULT_MAX_QUERIES, fetch_pages=DEFAULT_FETCH_PAGES,
                  max_candidates=DEFAULT_MAX_CANDIDATES, estimator=None,
                  estimator_checkpoints=None, surface=None, reverse_image=False,
-                 image_post=None):
+                 image_post=None, vision=None):
     """Run one object through the whole search layer.
 
     query            photos & (optionally) the measured size
@@ -613,6 +613,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                      (the evaluation scripts that score search alone want
                      this). A function: a stand-in for
                      physest.estimator.predict.predict, for tests.
+    vision           B32: when the learned estimator answers, combine it with one
+                     vision-model call (C1: mean of log masses, the estimator's
+                     range; fallback.combine_with_vision). None or True: do so when
+                     `client` is given or an API key is set; False: the estimator
+                     alone, no API call (replays of cached runs pass False)
     estimator_checkpoints  folder with the estimator's trained heads; None
                      for its default (checkpoints/physest_estimator)
     surface          optional: what the object rests on as recognised from a
@@ -690,8 +695,12 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             mass, problem = learned_mass(
                 query, material=names[0] if names else None,
                 checkpoint_dir=estimator_checkpoints,
-                predict_fn=estimator if callable(estimator) else None)
-            if mass is not None:
+                predict_fn=estimator if callable(estimator) else None,
+                vision=vision, cache=cache, client=client)
+            if mass is not None and (mass.note or "").startswith(C1_MARK):
+                trace.fallback = (f"search gave no mass ({why}); the mass is C1: the learned estimator's "
+                                  f"answer combined with one vision-model call, source '{mass.source}'")
+            elif mass is not None:
                 trace.fallback = (f"search gave no mass ({why}); the mass is the learned "
                                   f"estimator's answer, source '{mass.source}', unchanged")
             else:
@@ -1136,6 +1145,9 @@ def main(argv=None):
                     help="don't re-read the photo & search again when nothing is exact")
     ap.add_argument("--no-estimator", action="store_true",
                     help="when search gives no mass, do not ask the learned estimator")
+    ap.add_argument("--no-vision", action="store_true",
+                    help="when the learned estimator answers, do not add the vision-model call (C1): "
+                         "the estimator alone, no API call")
     ap.add_argument("--reverse-image", action="store_true",
                     help="also look the photo(s) up with Google Cloud Vision: SENDS THEM TO "
                          "GOOGLE & needs GOOGLE_CLOUD_VISION_API_KEY")
@@ -1162,7 +1174,8 @@ def main(argv=None):
             photo_checks=a.photo_checks, second_reading=not a.no_second_reading,
             max_candidates=a.max_candidates,
             estimator=False if a.no_estimator else None,
-            estimator_checkpoints=a.checkpoints, reverse_image=a.reverse_image)
+            estimator_checkpoints=a.checkpoints, reverse_image=a.reverse_image,
+            vision=False if a.no_vision else None)
     except (CacheMiss, image_search.MissingKeyError) as e:
         raise SystemExit(str(e))
     print(format_trace(estimate, trace))
