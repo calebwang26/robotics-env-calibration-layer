@@ -21,11 +21,24 @@ from estimates import format as est_format
 from physest.containers import allowance
 from physest.search import extract, fetch, pipeline, to_estimate
 from physest.search.cache import Cache, CacheMiss
+from physest.search.fuse import median_and_spread
 from physest.search.types import Candidate, ObjectQuery
 from physest.search.verify import PhotoCheck, Revision
 
 LB = 0.45359237
 IN = 0.0254
+HALF_DIGIT = 0.05 * LB     # "1.9 lb" is printed to 0.1 lb
+
+
+def mid(mass):
+    """The weight the page lists: the estimate's median, not its mean."""
+    return median_and_spread(mass)[0]
+
+
+def spread(mass):
+    """One std around that median, in kg."""
+    return median_and_spread(mass)[1]
+
 
 # Our object: a kettle measured at 24.1 x 21.0 x 17.8 cm (9.5 x 8.25 x 7 in).
 OURS = (9.5 * IN, 8.25 * IN, 7 * IN)
@@ -178,8 +191,8 @@ def test_exact_match_path(tmp_path, photo):
         fetched=[(MAKER_URL, MAKER_PAGE)], answers={MAKER_URL: MAKER_ANSWER})
 
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(1.9 * LB)
-    assert mass.std == pytest.approx(1.9 * LB * to_estimate.EXACT_REL_STD)
+    assert mid(mass) == pytest.approx(1.9 * LB)
+    assert spread(mass) == pytest.approx(math.hypot(1.9 * LB * to_estimate.EXACT_REL_STD, HALF_DIGIT))
     assert mass.source == "exact_match" and mass.reference == MAKER_URL and mass.note is None
     # Friction from the material table, center of mass from the shared default.
     assert est.params["friction"].source == "material_table"
@@ -223,9 +236,9 @@ def test_near_match_path(tmp_path, photo):
     assert trace.candidates[0].verdict.level == "near"
     assert mass.source == "near_match"
     ratio = (OURS[0] * OURS[1] * OURS[2]) / (0.277 * 0.241 * 0.204)
-    assert mass.mean == pytest.approx(1.4 * ratio)            # scaled to our size
-    assert mass.std == pytest.approx(mass.mean * math.hypot(
-        to_estimate.NEAR_REL_STD, to_estimate.SCALE_STD_SHARE * (1 - ratio)))
+    assert mid(mass) == pytest.approx(1.4 * ratio)            # scaled to our size
+    assert spread(mass) == pytest.approx(mid(mass) * math.hypot(
+        to_estimate.NEAR_REL_STD, to_estimate.SCALE_STD_SHARE * (1 - ratio), 0.05 / 1.4))
     # A near match's page is about a different product, so the material seen
     # in OUR photo is used for friction.
     assert trace.material == "stainless_steel"
@@ -238,8 +251,8 @@ def test_shipping_weight_only_path(tmp_path, photo):
                         fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer})
     mass = est.params["mass"]
     parcel = 2.8 * LB
-    assert mass.mean == pytest.approx(parcel * to_estimate.SHIPPING_ITEM_FRACTION)
-    assert mass.mean + mass.std == pytest.approx(parcel)      # the bound is 1 std up
+    assert mid(mass) == pytest.approx(parcel * to_estimate.SHIPPING_ITEM_FRACTION)
+    assert mid(mass) + spread(mass) == pytest.approx(parcel, rel=2e-3)      # the bound is 1 std up
     assert mass.source == "exact_match" and mass.reference == MAKER_URL
     assert "upper bound" in mass.note
     assert "only a shipping weight" in trace.chosen_why
@@ -377,7 +390,7 @@ def test_a_page_the_photo_check_calls_a_sibling_drops_behind_unchecked_ones(tmp_
         check=check)
     assert check.calls == [a, b]
     assert trace.candidates[trace.chosen].url == b
-    assert est.params["mass"].mean == pytest.approx(2.0 * LB)
+    assert mid(est.params["mass"]) == pytest.approx(2.0 * LB)
 
 
 # ---------- which page text is read ----------
@@ -402,7 +415,7 @@ def test_page_not_fetched_by_search_is_fetched_by_us(tmp_path, photo):
     t = trace.candidates[0]
     assert fetcher.calls == [MAKER_URL]
     assert t.text_source == "own fetch" and "search did not fetch" in t.text_note
-    assert est.params["mass"].mean == pytest.approx(1.9 * LB)
+    assert mid(est.params["mass"]) == pytest.approx(1.9 * LB)
 
 
 def test_cut_off_search_text_is_replaced_by_our_longer_copy(tmp_path, photo):
@@ -555,12 +568,12 @@ def test_mass_too_heavy_for_the_material_is_flagged_and_downgraded(tmp_path, pho
                         fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer},
                         description={**DESCRIPTION, "materials": ["polypropylene"]})
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(33 * LB)                  # reported as found ...
+    assert mid(mass) == pytest.approx(33 * LB)                  # reported as found ...
     assert any("density check FAILED" in f and "above solid" in f for f in trace.flags)
     # ... but no longer as an exact match, & with a wide std.
     assert trace.candidates[trace.chosen].verdict.level == "exact"
     assert mass.source == "near_match" and "sanity check failed" in mass.note
-    assert mass.std == pytest.approx(pipeline.SANITY_FAIL_REL_STD * mass.mean)
+    assert spread(mass) == pytest.approx(pipeline.SANITY_FAIL_REL_STD * mid(mass))
 
 
 def test_density_check_bounds():
@@ -617,13 +630,13 @@ def test_variant_named_by_the_description_is_chosen(tmp_path, photo):
     # Both options stay visible, & no spread is added when the choice is clear.
     assert specs.item_weight_options[1].value == pytest.approx(2.6 * LB)
     assert specs.item_weight_spread is None and specs.other == {}
-    assert est.params["mass"].mean == pytest.approx(1.9 * LB)
+    assert mid(est.params["mass"]) == pytest.approx(1.9 * LB)
 
     xl = {**DESCRIPTION, "model_text": "KT-200 XL"}
     est, trace, _ = run(tmp_path / "xl", photo, results=[(MAKER_URL, "Acme kettles")],
                         dims=None, fetched=[(MAKER_URL, VARIANT_PAGE)],
                         answers={MAKER_URL: VARIANT_ANSWER}, description=xl)
-    assert est.params["mass"].mean == pytest.approx(2.6 * LB)
+    assert mid(est.params["mass"]) == pytest.approx(2.6 * LB)
 
 
 def test_undecidable_variants_give_the_midpoint_and_a_wider_std(tmp_path, photo):
@@ -635,11 +648,11 @@ def test_undecidable_variants_give_the_midpoint_and_a_wider_std(tmp_path, photo)
     est, trace, _ = run(tmp_path, photo, results=[(MAKER_URL, "Acme Kettle KT-200")],
                         fetched=[(MAKER_URL, page)], answers={MAKER_URL: answer})
     mass, specs = est.params["mass"], trace.candidates[0].specs
-    assert mass.mean == pytest.approx(2.0 * LB)                       # the midpoint
+    assert mid(mass) == pytest.approx(2.0 * LB)                       # the midpoint
     assert specs.item_weight_spread == pytest.approx(0.2 * LB)
-    # Exact-match std & the half-range, combined as independent errors.
-    assert mass.std == pytest.approx(((2.0 * LB * 0.10) ** 2 + (0.2 * LB) ** 2) ** 0.5)
-    assert mass.mean - mass.std < 1.8 * LB and mass.mean + mass.std > 2.2 * LB
+    # Exact-match std, the half-range & the rounding, combined as independent errors.
+    assert spread(mass) == pytest.approx(math.hypot(2.0 * LB * 0.10, 0.2 * LB, HALF_DIGIT))
+    assert mid(mass) - spread(mass) < 1.8 * LB and mid(mass) + spread(mass) > 2.2 * LB
     assert "several item weights" in mass.note and mass.reference == MAKER_URL
     assert "midpoint" in specs.item_weight.note
 
@@ -663,7 +676,7 @@ def test_rerun_is_served_entirely_from_the_cache(tmp_path, photo):
         fetch=lambda u: fetch.fetch_page(u, cache, get=get))
     assert client.responses == [] and trace1.cost["requests"] == 4   # + the photo check
     assert trace1.cost["cost_usd"] > 0
-    assert first.params["mass"].mean == pytest.approx(1.9 * LB)
+    assert mid(first.params["mass"]) == pytest.approx(1.9 * LB)
     # The extract call went through the shared path: cached under its own step.
     assert (cache_dir / "extract").is_dir() and (cache_dir / "fetch").is_dir()
     assert (cache_dir / "verify").is_dir()
@@ -847,7 +860,7 @@ def test_photo_check_caps_an_exact_page_at_near(tmp_path, photo):
     assert t.photo_check.relation == "sibling" and t.verdict.level == "near"
     mass = est.params["mass"]
     assert mass.source == "near_match"
-    assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_REL_STD)
+    assert spread(mass) == pytest.approx(math.hypot(mid(mass) * to_estimate.NEAR_REL_STD, HALF_DIGIT))
     assert "photo check: sibling" in pipeline.format_trace(est, trace)
 
 
@@ -939,7 +952,7 @@ def test_second_reading_corrects_the_description_and_searches_again(tmp_path, ph
     assert trace.candidates_found == 2
     assert trace.candidates[trace.chosen].url == MAKER_URL
     assert est.params["mass"].source == "exact_match"
-    assert est.params["mass"].mean == pytest.approx(1.9 * LB)
+    assert mid(est.params["mass"]) == pytest.approx(1.9 * LB)
     assert est.label == "Acme KT-200 kettle"
     assert "Second reading" in pipeline.format_trace(est, trace)
 
@@ -980,8 +993,8 @@ def test_makers_page_is_preferred_and_a_disagreeing_reseller_widens_the_std(tmp_
     # The maker's page is also read first, whatever order search listed them in.
     assert [t.maker for t in trace.candidates] == [True, False]
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(1.9 * LB)                 # the maker's value
-    assert mass.std == pytest.approx(0.5 * LB)                  # widened to reach 2.4 lb
+    assert mid(mass) == pytest.approx(1.9 * LB)                 # the maker's value
+    assert spread(mass) == pytest.approx(0.5 * LB)                  # widened to reach 2.4 lb
     assert "disagrees with the maker's page" in mass.note and reseller in mass.note
     assert mass.reference == MAKER_URL
     assert "maker's own site" in trace.chosen_why
@@ -1137,7 +1150,7 @@ def test_editions_on_one_site_give_the_midpoint_with_their_spread(tmp_path, phot
         answers={MAKER_URL: MAKER_ANSWER, other: other_answer}, check=check)
     assert check.calls == [MAKER_URL]                      # the photo is not asked to pick one
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(2.0 * LB)
+    assert mid(mass) == pytest.approx(2.0 * LB)
     assert mass.std >= 0.1 * LB and "colours or editions" in mass.note
     assert any("colours or editions" in f for f in trace.flags)
 
@@ -1166,7 +1179,7 @@ def test_a_page_with_an_impossible_weight_loses_to_a_sane_one(tmp_path, photo):
         answers={bad: bad_answer, good: answer})
     assert "density check FAILED" in trace.candidates[0].insane
     assert trace.candidates[trace.chosen].url == good
-    assert est.params["mass"].mean == pytest.approx(1.9 * LB) and trace.flags == []
+    assert mid(est.params["mass"]) == pytest.approx(1.9 * LB) and trace.flags == []
     assert "SANITY" in pipeline.format_trace(est, trace)
 
 
@@ -1180,7 +1193,8 @@ def test_without_a_brand_a_near_match_is_a_lookalike_with_a_wide_std(tmp_path, p
     mass = est.params["mass"]
     assert trace.candidates[0].photo_check.relation == "same"      # the fake says "same" ...
     assert mass.source == "near_match" and "look-alike" in mass.note
-    assert mass.std == pytest.approx(mass.mean * to_estimate.NEAR_NO_DIMS_REL_STD)
+    assert spread(mass) == pytest.approx(
+        math.hypot(mid(mass) * to_estimate.NEAR_NO_DIMS_REL_STD, HALF_DIGIT))
 
 
 # ---------- packaged consumables: net weight, packs, no dimensions ----------
@@ -1209,8 +1223,9 @@ def test_net_weight_gets_a_packaging_allowance_and_can_be_exact_without_dimensio
     net = 12 * LB / 16
     # The describer saw a "blue can": B26's food-can line supplies the shell & its scatter.
     shell, shell_std, _ = allowance.shell_mass("food_can", net)
-    assert mass.mean == pytest.approx(net + shell)
-    assert mass.std == pytest.approx(math.hypot(shell_std, to_estimate.EXACT_REL_STD * mass.mean))
+    assert mid(mass) == pytest.approx(net + shell)
+    assert spread(mass) == pytest.approx(math.hypot(
+        shell_std, to_estimate.EXACT_REL_STD * mid(mass), 0.0005))     # "340g": rounded to 1 g
     assert "food_can" in mass.note and "'blue can'" in mass.note
     assert mass.source == "exact_match" and "net weight of the contents" in mass.note
     assert "net weight of the contents" in trace.chosen_why
@@ -1237,9 +1252,9 @@ def test_a_pack_listing_is_divided_by_its_stated_count(tmp_path, photo):
         {"value": 9.6, "unit": "lb", "variant": "", "quote": "Item Weight: 9.6 lb"}]}
     est, trace = grocery_run(tmp_path, photo, title, title + "\nItem Weight: 9.6 lb", answer)
     mass = est.params["mass"]
-    assert mass.mean == pytest.approx(9.6 * LB / 12)
+    assert mid(mass) == pytest.approx(9.6 * LB / 12)
     assert "divided by 12" in mass.note and "divided by 12" in trace.candidates[0].pack
-    assert mass.std / mass.mean > to_estimate.PACK_REL_STD
+    assert mass.std / mid(mass) > to_estimate.PACK_REL_STD
 
 
 def test_a_pack_listing_without_a_count_gives_no_mass(tmp_path, photo):
@@ -1260,7 +1275,7 @@ def test_our_object_being_the_pack_is_not_divided(tmp_path, photo):
                         fetched=[(url, title + "\nItem Weight: 9.6 lb")], answers={url: answer},
                         description={**GROCERY, "search_queries": ["Brandt Luncheon 12 pack case"]},
                         dims=(0.4, 0.3, 0.1))
-    assert est.params["mass"].mean == pytest.approx(9.6 * LB)
+    assert mid(est.params["mass"]) == pytest.approx(9.6 * LB)
     assert trace.candidates[0].pack == ""
 
 
@@ -1403,7 +1418,7 @@ def test_the_pipeline_fallback_is_c1_unless_vision_is_off(tmp_path, photo, monke
         "mass_kg": 6.0, "low_kg": 3.0, "high_kg": 12.0})
     est, trace, _ = no_weight_run(tmp_path, photo, estimator=fake_predict(), vision=True)
     mass = est.params["mass"]
-    assert mass.note.startswith("C1:") and mass.mean > 1.5 and mass.source == "learned_estimator"
+    assert mass.note.startswith("C1:") and mid(mass) > 1.5 and mass.source == "learned_estimator"
     assert "C1" in trace.fallback
     est, trace, _ = no_weight_run(tmp_path / "off", photo, estimator=fake_predict(), vision=False)
     assert est.params["mass"].mean == 1.5 and "unchanged" in trace.fallback

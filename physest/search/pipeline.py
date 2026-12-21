@@ -64,6 +64,7 @@ from physest.search.extract import UNLABELLED_NOTE, ExtractError, extract_specs_
 from physest.search.fetch import FetchError, fetch_page, is_challenge_page
 from physest.search.extract import object_counts, pack_count
 from physest.search.fallback import C1_MARK, learned_mass
+from physest.search.fuse import add_note, median_and_spread, with_median
 from physest.search.match import (DIM_CLOSE_TOL, dimension_error, quantities,
                                   stated_size_conflict)
 from physest.search.match import (brand_found, category_found, check_match, is_maker_page,
@@ -676,7 +677,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
             # sane"): the mass against our measured size, & the page's own
             # weight against its own size, both against what the material
             # allows. A failure downgrades the mass & is flagged.
-            note, flag = density_check(mass.mean, query.dimensions_m, material_names,
+            note, flag = density_check(median_and_spread(mass)[0], query.dimensions_m, material_names,
                                        packaged=bool(specs and specs.net_weight))
             if note:
                 trace.notes.append(note)
@@ -688,12 +689,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
                 trace.blocked_mass = mass
                 mass = None
             elif failed:
-                mass = dataclasses.replace(
-                    mass, source="near_match",
-                    std=max(mass.std, SANITY_FAIL_REL_STD * mass.mean),
-                    note="; ".join(n for n in (
-                        mass.note, "the data sanity check failed (see the flags), so this "
-                                   "is a rough guide only & its std was widened") if n))
+                middle, spread = median_and_spread(mass)
+                mass = with_median(
+                    mass, middle, max(spread, SANITY_FAIL_REL_STD * middle), source="near_match",
+                    note=add_note(mass, "the data sanity check failed (see the flags), so this "
+                                        "is a rough guide only & its std was widened"))
         if mass is None and estimator is not False:
             # Search has no mass: ask the learned estimator, & record why
             # search failed next to whatever it answers.
@@ -840,7 +840,7 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         t.insane = ""
         if t.mass is not None:
             names = (*_material_names(described), *t.specs.materials)
-            _, flag = density_check(t.mass.mean, query.dimensions_m, names,
+            _, flag = density_check(median_and_spread(t.mass)[0], query.dimensions_m, names,
                                     packaged=bool(t.specs.net_weight))
             t.insane = flag or page_density_flag(t.specs, names)
             if BLOCK_MARK in t.insane:
@@ -953,6 +953,11 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         trace.notes += [f"{t.url}: {t.pack}" for t in trace.candidates
                         if t.pack and "no mass" in t.pack]
 
+    # From here on a mass is compared & changed by its median (`kg`), the
+    # weight the page lists, & its spread around that: see fuse.py.
+    def kg(t):
+        return median_and_spread(t.mass)[0]
+
     # Editions of one model (see EDITION_TOL): other exact pages on the chosen
     # page's site with a different weight.
     def editions():
@@ -960,37 +965,38 @@ def run_pipeline(query: ObjectQuery, blocked_domains=(), cache=None, client=None
         return [t for t in trace.candidates
                 if t is not chosen and t.mass is not None and t.verdict.level == "exact"
                 and urlparse(t.url).netloc.lower() == host
-                and abs(t.mass.mean - chosen.mass.mean) > EDITION_TOL * chosen.mass.mean]
+                and abs(kg(t) - kg(chosen)) > EDITION_TOL * kg(chosen)]
 
     mass = chosen.mass
     same_model = editions() if mass is not None and chosen.verdict.level == "exact" else []
     if same_model:
-        values = [mass.mean] + [t.mass.mean for t in same_model]
-        middle, half_range = (max(values) + min(values)) / 2, (max(values) - min(values)) / 2
+        middle, spread = median_and_spread(mass)
+        values = [middle] + [kg(t) for t in same_model]
+        half_range = (max(values) - min(values)) / 2
         text = (f"{len(same_model)} other exact page(s) on the same site list this model at "
-                f"{', '.join(f'{t.mass.mean:.3g}' for t in same_model)} kg against "
-                f"{mass.mean:.3g} kg here (colours or editions); the midpoint is used & "
+                f"{', '.join(f'{v:.3g}' for v in values[1:])} kg against "
+                f"{middle:.3g} kg here (colours or editions); the midpoint is used & "
                 "half their range is added to the std")
         trace.flags.append(text)
-        mass = dataclasses.replace(mass, mean=middle, std=math.hypot(mass.std, half_range),
-                                   note="; ".join(n for n in (mass.note, text) if n))
+        mass = with_median(mass, (max(values) + min(values)) / 2,
+                           math.hypot(spread, half_range), note=add_note(mass, text))
 
     # Other "exact" pages that disagree on mass: keep the chosen value, say
     # so, & widen the std until the furthest of them is within one std.
     if mass is not None and chosen.verdict.level == "exact":
+        middle, spread = median_and_spread(mass)
         rivals = [t for t in trace.candidates
                   if t is not chosen and t.mass is not None and t.verdict.level == "exact"
                   and not any(t is e for e in same_model)
-                  and abs(t.mass.mean - mass.mean) > EXACT_DISAGREE_TOL * mass.mean]
+                  and abs(kg(t) - middle) > EXACT_DISAGREE_TOL * middle]
         if rivals:
             who = "the maker's page" if chosen.maker else "the chosen page"
-            listed = "; ".join(f"{t.url} gives {t.mass.mean:.3g} kg" for t in rivals)
-            text = (f"another exact match disagrees with {who} ({mass.mean:.3g} kg): {listed}; "
+            listed = "; ".join(f"{t.url} gives {kg(t):.3g} kg" for t in rivals)
+            text = (f"another exact match disagrees with {who} ({middle:.3g} kg): {listed}; "
                     "std widened to cover it")
             trace.flags.append(text)
-            gap = max(abs(t.mass.mean - mass.mean) for t in rivals)
-            mass = dataclasses.replace(mass, std=max(mass.std, gap),
-                                       note="; ".join(n for n in (mass.note, text) if n))
+            gap = max(abs(kg(t) - middle) for t in rivals)
+            mass = with_median(mass, middle, max(spread, gap), note=add_note(mass, text))
 
     # 6. Materials. The describer's contact material comes first: the surface
     # that touches the table, which is what friction is about (if it gave
@@ -1072,7 +1078,8 @@ def format_trace(estimate, trace):
         for reason in t.verdict.reasons:
             out.append(f"      - {reason}")
         if t.mass is not None:
-            out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg")
+            out.append(f"    mass from this page: {t.mass.mean:.4g} +- {t.mass.std:.3g} kg "
+                       f"(median {median_and_spread(t.mass)[0]:.4g})")
         if t.pack:
             out.append(f"    pack: {t.pack}")
         if t.insane:
@@ -1096,7 +1103,8 @@ def format_trace(estimate, trace):
     out.append(trace.chosen_why)
     out.append("\n== 4. Estimate ==")
     for name, p in estimate.params.items():
-        out.append(_param_line(name, p))
+        out.append(_param_line(name, p) + (
+            f"  (median {median_and_spread(p)[0]:.4g})" if name == "mass" else ""))
         if name in ("mass", "friction"):
             if p.reference:
                 out.append(f"            source: {p.reference}")
