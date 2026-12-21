@@ -3863,3 +3863,72 @@ Reproduce (data under `data/`, not committed; needs Benchmark v1's meshes & Part
 uv run python -m payoff.c12_diagnostic --processes 4     # the simulator check, ~3 min
 uv run python -m payoff.bench_c12 --cma-only             # 420 episodes x 18 rows, ~33 min on 7 processes
 ```
+
+## C13: how large is the real contact gap? MuJoCo against real pushes from MIT Push (2026-12-21)
+
+**On the only real pushes we could get, MuJoCo with its defaults already predicts where the object ends about as well as anything we fit, & fitting contact settings buys nothing.** Every simulated condition misses the real final position by about 1.5 to 1.9 mm (15 to 19% of the 1 cm push); repeats of the very same push scatter by 0.64 mm (6.4%). The gap left after fitting friction & center of mass, beyond that scatter, is about 10.6% of push travel. C10's invented contact change, measured the same way on the same pushes, is 7.4%: similar in size by the rule fixed before the run (ratio 1.4). Fitting 7 contact numbers on top changes nothing on held-out pushes (+0.01 mm [-0.10, 0.11]). The dataset's own measured friction is the best condition. One object on one surface, 1 cm pushes: read it as one data point.
+
+Rules: `docs/c13_rules.md` (commit 32597cd, before anything was scored).
+
+### The datasets
+
+| | Omnipush (arXiv 1910.00618) | MIT Push (arXiv 1604.04038) |
+|---|---|---|
+| Download | **None.** Push data lost in a 2021 hack (the page says so); `ftp://omnipush.mit.edu` times out; surviving Dropbox pieces refuse | Page's Dropbox links fail, but single-file links still serve from `dl.dropboxusercontent.com/s/...`; folder links (4 surfaces' full grids, repeated pushes, friction maps) do not |
+| Size | n/a (was 250 objects x 250 pushes) | `rect1_json.zip` 639 MB (3.8 GB unzipped, 35,130 JSON files) + meshes 78 kB + list of 19 flagged files |
+| Licence | CC BY 4.0 | None stated (page, paper, code repos); nothing forbids research use; not redistributed |
+| Format | bag / hdf5 / json (paper) | one JSON per push: `tip_pose`, `object_pose` [t, x, y, angle] & `ft_wrench` [t, fx, fy, tz], about 250 Hz, unsynchronised |
+| What we have | nothing | **rect1** (steel, 90 x 90 x 13 mm, 837 g) on **plywood**: 1 cm pushes at 20 mm/s, 341 push types (11 contact points x 31 angles on one side), 100 repeats each |
+| Measured friction | ABS "around 0.15" | plywood 0.28 new, 0.24 after wear; pusher-object 0.25 |
+
+Loader: `physest/datasets/mitpush.py`. This partly unblocks A12 (`docs/answer_keys.md` lists every MIT Push link as dead): the validation set & meshes download, the main grids do not.
+
+### Setup
+
+`envs/planar_replay.py`: MuJoCo (defaults: 2 ms, Euler, pyramidal cone), a free 90 x 90 x 13 mm box of 837 g on a plane, & a kinematic 9.5 mm pusher replaying the robot's recorded path. `payoff/bench_c13.py`: 20 folds, each with 5 training & 30 held-out pushes of different push types, drawn by seed 0 (600 held-out pushes). (b) & (c) are CMA-ES from MuJoCo's defaults, 600 worlds per fold each (each world replays the 5 training pushes; 608 & 605 used: CMA-ES finishes its last generation, so (b) got 8 more than the rules' "600"). Ranges are in the rules. One run, 2.8 min on 7 processes; no crash fixes. No held-out prediction blew up; some calibration worlds did, & were scored at the 5 cm cap as the rules say.
+
+### Results (600 held-out pushes, final pose when the pusher stops)
+
+| condition | position, mm: median | mean | % of push travel: median | mean | angle, deg: median | mean |
+|---|---|---|---|---|---|---|
+| (a) MuJoCo defaults, true mass | 1.70 | 1.75 | 16.9 | 17.4 | 1.36 | 1.62 |
+| (b) CMA-ES: both frictions & center of mass | 1.71 | 1.91 | 17.0 | 19.0 | 1.09 | 1.73 |
+| (c) as (b) + softness, torsional & rolling friction | 1.68 | 1.91 | 16.6 | 19.1 | 1.32 | 1.86 |
+| (d) dataset's measured friction, nothing fitted | **1.49** | **1.65** | **14.8** | **16.4** | **0.83** | **1.33** |
+| reference: the object does not move | 5.04 | 4.74 | 50.0 | 47.1 | 3.14 | 3.05 |
+| reference: repeat floor (mean of 20 other repeats) | 0.64 | 0.76 | 6.4 | 7.6 | 0.49 | 0.71 |
+| reference: C10's invented contact change (sim vs sim) | 0.74 | 0.74 | 7.4 | 7.4 | 0.73 | 1.01 |
+
+The real object moved a median 5.0 mm & 3.1 degrees per 10 mm push.
+
+Paired differences of per-fold means, 95% bootstrap over the 20 folds (seed 0, 4,000):
+
+| first minus second | position, mm | angle, deg |
+|---|---|---|
+| (b) fit minus (a) defaults | **+0.15 [0.01, 0.33]** (fit worse) | +0.11 [-0.05, 0.29] |
+| (c) fit + contact minus (b) fit | +0.01 [-0.10, 0.11] | **+0.13 [0.01, 0.25]** (worse) |
+| (d) measured minus (a) defaults | **-0.10 [-0.16, -0.05]** (measured better) | **-0.28 [-0.36, -0.20]** |
+| (b) fit minus (d) measured | **+0.26 [0.13, 0.44]** (fit worse) | **+0.40 [0.23, 0.57]** |
+
+Fitted numbers, median over folds [range]: (b) table friction 0.36 [0.06, 1.5], pusher friction 0.14 [0.05, 1.5], center of mass (-7.4, -13.5) mm [each spans most of +-40 mm]; (c) table friction 0.52, pusher 0.21, solref (0.028 s, 0.82), solimp dmin 0.79 dmax 0.86 width 1.4 mm, torsional 0.0002 m, rolling 0.0001 m, each spread over most of its range. The truth for the center of mass is (0, 0) (uniform steel).
+
+### Verdict
+
+- **(i) The real contact gap is similar in size to C10's invented one, & small in absolute terms.** After fitting friction & center of mass, MuJoCo misses by 10.6% of push travel beyond the repeat scatter (17.0% - 6.4%); C10's invented change shifts the same pushes by 7.4%. Ratio 1.4: "similar" by the rule. In mm both are under 1.1 mm on a 10 mm push. So C10's contact change was not an exaggeration of the real gap here; it was about its size. Why it hurt C10 so much (24 to 29 cm) is the long, force-driven, open-loop pushes there, where small per-push differences grow; these 1 cm position-controlled pushes cannot show that.
+- **(ii) Fitting contact parameters is not needed on this data.** (c) does not beat (b) (+0.01 mm, interval [-0.10, 0.11]) & is slightly worse in angle. Its training fit is a little better (rms mismatch 1.13 vs 1.20 mm, position & weighted angle), so the extra 7 numbers fit noise, not a missing effect.
+- **Fitting itself hurts here.** With 5 short pushes, CMA-ES's friction & center-of-mass numbers wander across their ranges (the center of mass by up to 40 mm on a uniform plate) & predict held-out pushes worse than the defaults (+0.15 mm) & the dataset's measured friction (+0.26 mm). In slow position-controlled pushes, contact geometry decides most of the motion & friction barely shows, so 5 pushes of 1 cm do not pin it. The measured friction (0.24 & 0.25) is the best condition, by 0.10 mm & 0.28 degrees over defaults.
+- **For the project:** calibrating contact settings is not justified by this evidence; a measured or well-guessed friction beats calibrating from a few tiny pushes. Whether that holds for longer, faster pushes & other objects & surfaces needs the rest of MIT Push (behind dead folder links) or another dataset.
+
+### Limits
+
+- **One object (rect1) on one surface (plywood), 1 cm quasi-static pushes.** The folds share both, so the intervals describe which pushes were drawn, not which objects. The task's "up to 20 objects" could not be met.
+- Pushes this short move the object only 5 mm; position-controlled & slow, they are far from C10's force-driven pushes, so the comparison with C10 is in one shared metric on these pushes, not on C10's task.
+- Plywood wears (0.28 -> 0.24); when these pushes were recorded is not stated.
+- The simulator's box ignores the dataset's tracking markers & the washer on top (the paper's reset mechanism); whether the paper's 837 g includes them is not stated.
+- Seen before the run: a sanity check on 6 side 1 to 3 pushes (not in the subset) & a timing run calibrating fold 0's training pushes.
+
+Reproduce (downloads in `data/c13/mitpush_raw/`, not committed; URLs in `physest/datasets/mitpush.py`):
+
+```
+uv run python -m payoff.bench_c13 --processes 7     # ~3 min on the M1 Pro
+```
