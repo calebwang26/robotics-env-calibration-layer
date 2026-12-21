@@ -12,6 +12,7 @@ from physest.geometry import box_inertia, mass_properties, spread
 from scenes import SceneDescription, SceneError, SceneObject, load_scene, save_scene
 from scenes.builder import apply_params, build_scene, choose_params, update_scene
 from scenes.shape import estimate_with_shape, object_from_mesh
+from tests.test_geometry import write_glb
 
 SIZE = (0.16, 0.06, 0.04)
 INERTIA = ("inertia_xx", "inertia_yy", "inertia_zz")
@@ -106,9 +107,12 @@ def test_built_model_carries_the_shape_values(club):
     p = obj.estimate.params
     assert model.body_ipos[body] == pytest.approx(
         [p["com_x"].mean, p["com_y"].mean, p["com_z"].mean])
-    assert model.body_inertia[body] == pytest.approx([p[n].mean for n in INERTIA])
+    # The club is low on one side, so it has an xz term as well as the diagonal.
+    assert world_inertia(model, body) == pytest.approx(props.inertia * 0.4, abs=1e-12)
+    assert [p[n].mean for n in INERTIA] == pytest.approx(np.diag(props.inertia) * 0.4)
     assert model.body_mass[body] == 0.4
-    assert set(values) == {"friction", "mass", "com_x", "com_y", "com_z", *INERTIA}
+    assert set(values) == {"friction", "mass", "com_x", "com_y", "com_z", *INERTIA,
+                           "inertia_xy", "inertia_xz", "inertia_yz"}
     # Not the uniform-box numbers: the club is easier to spin than its box.
     assert model.body_inertia[body][2] < 0.8 * box_inertia(0.4, SIZE)[2]
     # The collision shape is still the bounding box.
@@ -132,21 +136,23 @@ def test_plain_boxes_are_built_exactly_as_before(club):
 
 
 def test_a_twist_spins_the_object_at_the_rate_its_inertia_says(club):
-    # Float the object with gravity off & twist it about z: after t seconds it
-    # must turn at torque * t / Izz, with Izz from the mesh, not from the box.
-    obj, _ = club
+    # Float the object with gravity off & twist it about z for one step: the
+    # spin it gains is torque * t times the inverse of the mesh's inertia
+    # tensor (one step, because a lopsided object then starts to wobble).
+    obj, props = club
     model, info = build_scene(scene_of(obj))
     model.opt.gravity[:] = 0
     data = mujoco.MjData(model)
     adr = info["objects"]["club"]
     data.qpos[adr["qpos_adr"] + 2] = 1.0                    # one meter up, touching nothing
-    torque, steps = 1e-3, 100
+    torque, steps = 1e-3, 1
     for _ in range(steps):
         data.xfrc_applied[adr["body_id"], 5] = torque
         mujoco.mj_step(model, data)
-    izz = info["params"]["club"]["inertia_zz"]
-    spin = data.qvel[adr["dof_adr"] + 5]
-    assert spin == pytest.approx(torque * steps * model.opt.timestep / izz, rel=1e-6)
+    spins = data.qvel[adr["dof_adr"] + 3:adr["dof_adr"] + 6]
+    kick = np.array([0, 0, torque * steps * model.opt.timestep])
+    assert spins == pytest.approx(np.linalg.solve(props.inertia * 0.4, kick), rel=1e-6)
+    spin = spins[2]
     boxy = torque * steps * model.opt.timestep / box_inertia(0.4, SIZE)[2]
     assert spin > 1.2 * boxy
 
@@ -225,7 +231,12 @@ def test_overrides_and_bad_shape_values(club):
     with pytest.raises(SceneError, match="com_z"):
         choose_params(scene, overrides={"club": {"com_z": 0.02}})   # at the top face
     with pytest.raises(SceneError, match="unknown override"):
+        choose_params(scene, overrides={"club": {"inertia_yx": 1e-5}})
+    # Off-diagonal terms mean nothing without the diagonal, & must be possible too.
+    with pytest.raises(SceneError, match="all of inertia_xx"):
         choose_params(scene, overrides={"club": {"inertia_xy": 1e-5}})
+    with pytest.raises(SceneError, match="not possible for a real body"):
+        choose_params(scene, overrides={"club": {**given, "inertia_xy": 2e-4}})
     # apply_params refuses the same things & leaves the model alone.
     model, info = build_scene(scene)
     before = model.body_inertia.copy()
@@ -254,3 +265,81 @@ def test_com_z_alone_keeps_the_box_inertia():
     assert info["params"]["thing"]["com_z"] == -0.01
     assert model.body_ipos[body][2] == -0.01
     assert model.body_inertia[body] == pytest.approx(box_inertia(0.4, SIZE))
+
+
+# --- the full inertia tensor (C14) -------------------------------------------
+
+def rod(yaw_deg):
+    """A 30 x 2 x 2 cm rod whose mesh is turned about z: its natural spin axes
+    are not the mesh's x & y."""
+    v, f = box_mesh((0.3, 0.02, 0.02))
+    a = np.radians(yaw_deg)
+    turn = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    return mass_properties(v @ turn.T, f)
+
+
+def world_inertia(model, body):
+    """The body's inertia tensor along its own x, y, z, as MuJoCo uses it."""
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    to_world, to_body = data.ximat[body].reshape(3, 3), data.xmat[body].reshape(3, 3)
+    r = to_body.T @ to_world
+    return r @ np.diag(model.body_inertia[body]) @ r.T
+
+
+def test_a_turned_rod_keeps_its_natural_spin_axes():
+    props = rod(45)
+    shaped = estimate_with_shape(base_estimate(), props)
+    scene = scene_of(SceneObject("rod", shaped))
+    model, info = build_scene(scene)
+    body = model.body("rod").id
+    m = info["params"]["rod"]["mass"]
+    assert sorted(model.body_inertia[body]) == pytest.approx(sorted(box_inertia(m, (0.3, 0.02, 0.02))))
+    assert world_inertia(model, body) == pytest.approx(props.inertia * m, abs=1e-12)
+    # A twist along the rod spins it as easily as a thin rod, not as the
+    # diagonal alone says (about 50 times harder).
+    data = mujoco.MjData(model)
+    model.opt.gravity[:] = 0
+    data.qpos[2] = 0.5
+    along = np.array([1.0, 1.0, 0.0]) / np.sqrt(2)
+    mujoco.mj_forward(model, data)
+    data.xfrc_applied[body, 3:] = 1e-4 * along
+    mujoco.mj_step(model, data)
+    easy = box_inertia(m, (0.3, 0.02, 0.02))[0]
+    assert data.qvel[3:6] == pytest.approx(1e-4 * model.opt.timestep / easy * along, rel=1e-6)
+
+
+def test_updating_a_turned_object_matches_a_fresh_build_and_can_be_undone():
+    scene = scene_of(SceneObject("rod", estimate_with_shape(base_estimate(mass_std=0.1), rod(30))))
+    fields = ("body_mass", "body_inertia", "body_iquat", "body_ipos", "body_sameframe", "dof_M0",
+              "body_invweight0", "dof_invweight0")
+    straight = {"rod": {"inertia_xx": 1e-4, "inertia_yy": 2e-4, "inertia_zz": 2.5e-4}}
+    model, _ = build_scene(scene)
+    data = mujoco.MjData(model)
+    for overrides in (straight, None):
+        update_scene(model, data, scene, mode="sample", rng=3, overrides=overrides)
+        fresh, _ = build_scene(scene, mode="sample", rng=3, overrides=overrides)
+        for name in fields:
+            assert np.array_equal(getattr(model, name), getattr(fresh, name)), name
+
+
+def test_off_diagonals_follow_the_mass_and_survive_a_save(tmp_path):
+    scene = scene_of(SceneObject("rod", estimate_with_shape(base_estimate(), rod(45))))
+    save_scene(scene, tmp_path / "s.json")
+    scene = load_scene(tmp_path / "s.json")
+    light, _ = choose_params(scene, overrides={"rod": {"mass": 0.1}})
+    heavy, _ = choose_params(scene, overrides={"rod": {"mass": 0.3}})
+    for name in INERTIA + ("inertia_xy",):
+        assert heavy["rod"][name] == pytest.approx(3 * light["rod"][name], abs=1e-15)
+    # A straight mesh writes no off-diagonals, & clears ones left from before.
+    again = estimate_with_shape(scene.objects[0].estimate, rod(0))
+    assert not {"inertia_xy", "inertia_xz", "inertia_yz"} & set(again.params)
+
+
+def test_a_glb_bottle_stands_up(tmp_path):
+    v, f = box_mesh((0.06, 0.2, 0.06), center=(0, 0.1, 0))  # glTF: y is up
+    write_glb(tmp_path / "bottle.glb", [(v / 2, f, None)])  # its root scales by 2
+    obj, _ = object_from_mesh("bottle", base_estimate(), tmp_path / "bottle.glb")
+    assert obj.size_m == pytest.approx((0.06, 0.06, 0.2), rel=1e-6)
+    flat, _ = object_from_mesh("bottle", base_estimate(), tmp_path / "bottle.glb", up="z")
+    assert flat.size_m == pytest.approx((0.06, 0.2, 0.06), rel=1e-6)

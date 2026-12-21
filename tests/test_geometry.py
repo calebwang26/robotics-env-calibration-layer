@@ -455,6 +455,26 @@ def test_glb_parts_are_placed_and_joined(tmp_path):
     assert p.bbox_size == pytest.approx([8, 2, 2])
 
 
+def test_glb_is_turned_from_y_up_to_z_up_and_other_formats_are_not(tmp_path):
+    v, f = box((0.2, 0.6, 0.4), center=(1.0, 2.0, 3.0))
+    write_glb(tmp_path / "a.glb", [(v / 2, f, None)])
+    write_obj(tmp_path / "a.obj", v, f)
+
+    def center(name, **kw):
+        p = mass_properties(*read_mesh(tmp_path / name, **kw))
+        assert p.method == "mesh" and "facing inwards" not in p.note  # turned, not mirrored
+        return p.center_of_mass
+
+    turned = [1.0, -3.0, 2.0]
+    assert center("a.glb") == pytest.approx(turned, abs=1e-5)
+    assert center("a.glb", up="z") == pytest.approx([1.0, 2.0, 3.0], abs=1e-5)
+    assert center("a.obj") == pytest.approx([1.0, 2.0, 3.0])
+    assert center("a.obj", up="y") == pytest.approx(turned)
+    assert center("a.obj", up="x") == pytest.approx([2.0, 3.0, 1.0])
+    with pytest.raises(MeshError, match="up must be"):
+        read_mesh(tmp_path / "a.obj", up="down")
+
+
 @pytest.mark.parametrize("name, content, message", [
     ("a.xyz", b"whatever", "unsupported mesh type"),
     ("a.obj", b"# nothing here\n", "no vertices or no faces"),

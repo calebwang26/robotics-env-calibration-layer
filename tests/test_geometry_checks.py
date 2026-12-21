@@ -7,12 +7,13 @@ Run with: uv run python -m pytest tests/test_geometry_checks.py
 import numpy as np
 import pytest
 
-from estimates.format import KNOWN_UNITS, SOURCES, ObjectEstimate
+from estimates.format import KNOWN_UNITS, SOURCES, ObjectEstimate, from_dict, to_dict
 from physest.geometry import box_inertia, mass_properties, spread
 from physest.geometry import hilo_check, xden_check
 from physest.geometry.density_grid import (cavity_cells, cell_properties, enclosed_empty,
                                            uniform_solid)
 from physest.geometry.estimate import SOURCE, estimates_from_mesh, shape_estimates
+from tests.test_geometry import write_glb
 
 SIZE = (0.12, 0.08, 0.06)
 
@@ -110,6 +111,33 @@ def test_estimates_for_a_box_with_a_known_mass():
         assert est[f"inertia_{a}{a}"].std == pytest.approx(spread.INERTIA_REL_STD * expected[i])
     # The shared format accepts them alongside the usual parameters.
     ObjectEstimate(id="thing", label="a box", dimensions_m=list(SIZE), params=est)
+
+
+def test_a_turned_shape_also_gives_the_off_diagonal_inertia():
+    v, f = box((0.3, 0.02, 0.02))
+    c = np.sqrt(0.5)
+    props = mass_properties(v @ np.array([[c, -c, 0], [c, c, 0], [0, 0, 1]]).T, f, mass=1.0)
+    est = shape_estimates(props, mass_mean=2.0, mass_std=1.0)
+    thin, long = box_inertia(2.0, (0.3, 0.02, 0.02))[:2]
+    assert est["inertia_xy"].mean == pytest.approx((thin - long) / 2)  # x-y turned by 45 degrees
+    assert est["inertia_xz"].mean == pytest.approx(0, abs=1e-12)
+    assert est["inertia_xy"].units == "kg*m^2" and est["inertia_xy"].source == SOURCE
+    # One shared scale error: the same relative std as the diagonal.
+    rel = est["inertia_zz"].std / est["inertia_zz"].mean
+    assert est["inertia_xy"].std == pytest.approx(rel * abs(est["inertia_xy"].mean))
+    # The shared format carries them without a change, there & back.
+    whole = ObjectEstimate(id="rod", params=est)
+    assert from_dict(to_dict(whole)) == whole
+
+
+def test_the_xden_check_reads_glb_files_in_the_datasets_own_axes(tmp_path):
+    # XDen-1K's density points use the axes of its mesh.glb as stored.
+    v, f = box((0.04, 0.10, 0.06))
+    write_glb(tmp_path / "mesh.glb", [(v / 2, f, None)])
+    record = {"id": "1", "center_norm": [0, 0, 0], "unit_m": 1.0, "mass_kg": 1.0,
+              "size_m": [0.04, 0.10, 0.06], "cell_m": 0.002}
+    out = xden_check.mesh_record(record, tmp_path / "mesh.glb")
+    assert out["mesh_size_m"] == pytest.approx([0.04, 0.10, 0.06], rel=1e-6)
 
 
 def test_an_uncertain_mass_widens_inertia_but_not_center_of_mass():

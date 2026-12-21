@@ -92,7 +92,9 @@ def box_scene(size=BOX_SIZE):
 
 def pushing_xml(size=BOX_SIZE):
     """The box scene's XML with the pusher, its motors & its contact pair added."""
-    root = ET.fromstring(scene_xml(box_scene(size)))
+    # "priority": the payoff worlds edit the box geom's contact settings, which
+    # explicit table pairs would override (scenes/builder.py, "Friction").
+    root = ET.fromstring(scene_xml(box_scene(size), table_friction="priority"))
     world = root.find("worldbody")
     # The pusher starts far from the box; every push moves it into place.
     body = ET.SubElement(world, "body", name="pusher", pos=f"0 0 {size[2] / 2}")

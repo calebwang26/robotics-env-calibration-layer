@@ -232,6 +232,18 @@ def test_version_1_file_is_still_checked():
         from_dict(d)
 
 
+def test_every_inertia_term_has_fixed_units():
+    names = [f"inertia_{a}" for a in ("xx", "yy", "zz", "xy", "xz", "yz")]
+    assert {KNOWN_UNITS[n] for n in names} == {"kg*m^2"}
+    # Off-diagonal terms may be negative; the wrong units are refused.
+    good = ObjectEstimate(id="x", params={"inertia_xy": ParamEstimate(-1e-4, 1e-5, "kg*m^2",
+                                                                      "geometry")})
+    assert from_dict(to_dict(good)) == good
+    for name in names:
+        with pytest.raises(EstimateError, match=r"units must be 'kg\*m\^2'"):
+            ObjectEstimate(id="x", params={name: ParamEstimate(1.0, 0.1, "g*cm^2", "geometry")})
+
+
 # ---- theta conversion -----------------------------------------------------
 
 def test_shared_units_cover_every_theta_parameter():

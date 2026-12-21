@@ -25,12 +25,27 @@ are guesses.
 import math
 
 from estimates import ObjectEstimate, ParamEstimate
+from physest.datasets.abo import Limits
 from physest.materials import friction_estimate
 
 
 def bbox_volume(dims_m):
     length, width, height = dims_m
     return length * width * height
+
+
+def size_problem(dims_m, limits=Limits()):
+    """"" if the box could be a real object's, otherwise what is wrong with it.
+
+    A size in the wrong unit (0.8 mm cubes, a 180 m side) goes straight into
+    the mass, cubed. The limits are the ones the training listings had to pass
+    (physest.datasets.abo.Limits: every side 1 mm to 5 m), so outside them the
+    model has never seen an example either.
+    """
+    if all(limits.min_m <= d <= limits.max_m for d in dims_m):      # False for nan too
+        return ""
+    return (f"a side of {' x '.join(f'{d:.4g}' for d in dims_m)} m is outside "
+            f"{limits.min_m:g} to {limits.max_m:g} m")
 
 
 def log_density_to_log_mass(mu_log_density, dims_m):
@@ -83,8 +98,8 @@ def object_estimate(item_id, dims_m, mu_log_density, sigma_log, label="", materi
     dims_m                     measured bounding box (length, width, height), meters
     material                   the object's material as text, if known
     familiarity                None, or {"similarity": s, "weight": w} from
-                               familiarity.py when the prediction has been
-                               blended with the wide prior (see _mass_param)
+                               familiarity.py when the prediction's range has
+                               been widened by it (see _mass_param)
 
     What goes in:
       mass      mean +- std in kg, source "learned_estimator". The shared format
@@ -126,9 +141,13 @@ def _mass_param(mu_log_mass, sigma_log, how, model, prior, familiarity=None):
 
     weight 1 (or no familiarity check)  source "learned_estimator"
     weight between 0 & 1                source "learned_estimator", & the note
-                                        says it was widened toward the prior
-    weight 0                            source "default": the model declined &
-                                        this is only the prior
+                                        says the range was widened
+    weight 0                            source "default": the photo is unlike
+                                        anything in training. The center is
+                                        still the model's (B35), but it is a
+                                        low-trust guess with the prior's full
+                                        range, so code that treats "default"
+                                        as "no real evidence" stays right
     """
     mean, std = lognormal_mean_std(mu_log_mass, sigma_log)
     w = 1.0 if familiarity is None else float(familiarity["weight"])
@@ -138,10 +157,12 @@ def _mass_param(mu_log_mass, sigma_log, how, model, prior, familiarity=None):
         seen = (f"the photo is unlike the training photos (similarity "
                 f"{familiarity['similarity']:.2f} to the nearest one)")
         if w <= 0.0:
-            source, lead = "default", f"no learned estimate: {seen}, so this is only {prior}"
+            source, lead = "default", (f"low-trust guess: {seen}, so only the center comes from the "
+                                       f"{model}; the range is as wide as that of {prior}")
         else:
-            source, lead = "learned_estimator", (f"{model}, widened: {seen}, so it is blended "
-                                                 f"(weight {w:.2f} on the model) with {prior}")
+            source, lead = "learned_estimator", (f"{model}, widened: {seen}, so the center is the model's "
+                                                 f"& only the range is widened (weight {w:.2f} on "
+                                                 f"the model) toward that of {prior}")
     note = (f"{lead}: {how}; median mass {math.exp(mu_log_mass):.4g} kg. "
             "mean & std are those of the lognormal, so the mean is above the median")
     return ParamEstimate(mean, std, "kg", source, note=note)

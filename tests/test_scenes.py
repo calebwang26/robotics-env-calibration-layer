@@ -1,9 +1,11 @@
-"""Tests for the scene builder (tracker item C2). No network, no files outside tmp.
+"""Tests for the scene builder (tracker items C2 & C14). No network, no files outside tmp.
 
 Run with: uv run python -m pytest tests/test_scenes.py
 """
 
 import json
+import math
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import mujoco
@@ -12,7 +14,8 @@ import pytest
 
 from envs import push_box
 from estimates import ObjectEstimate, ParamEstimate, save
-from physest.estimator.estimate import center_of_mass_default
+from payoff.env import pushing_xml
+from physest.estimator.estimate import center_of_mass_default, lognormal_mean_std
 from scenes import demo
 from scenes import (SceneDescription, SceneError, SceneObject, TableSpec, load_scene, save_scene,
                     scene_from_dict, scene_to_dict)
@@ -301,7 +304,9 @@ def test_sample_mode_needs_an_rng_and_mode_must_be_known():
     with pytest.raises(SceneError, match="needs rng"):
         choose_params(one_box(), mode="sample")
     with pytest.raises(SceneError, match="unknown mode"):
-        choose_params(one_box(), mode="median")
+        choose_params(one_box(), mode="mode")
+    with pytest.raises(SceneError, match="unknown draw"):
+        choose_params(one_box(), mode="sample", rng=0, draw="uniform")
 
 
 def test_sampling_is_deterministic_per_seed():
@@ -460,13 +465,18 @@ def test_build_matches_a_model_compiled_with_the_numbers_written_in_the_xml():
         new = f'<inertial pos="{p["com_x"]!r} {p["com_y"]!r} 0" mass="{p["mass"]!r}" diaginertia="{inertia}"'
         assert xml.count(old) >= 1
         head, tail = xml.split(f'<body name="{obj.id}"')
+        mu = repr(p["friction"])
         tail = tail.replace(old, new, 1).replace(
-            'friction="0.5 0.005 0.0001"', f'friction="{p["friction"]!r} 0.005 0.0001"', 1)
+            'friction="0.5 0.005 0.0001"', f'friction="{mu} 0.005 0.0001"', 1)
+        for under in ("table", "floor"):
+            pair = f'name="{obj.id}:{under}" geom1="{under}" geom2="{obj.id}" condim="3" friction="'
+            assert tail.count(pair) == 1
+            tail = tail.replace(pair + "0.5 0.5 ", pair + f"{mu} {mu} ")
         xml = head + f'<body name="{obj.id}"' + tail
     ref = mujoco.MjModel.from_xml_string(xml)
     for name in ("body_mass", "body_inertia", "body_ipos", "body_iquat", "body_subtreemass",
                  "body_invweight0", "dof_invweight0", "dof_M0", "geom_friction",
-                 "geom_priority", "body_simple", "body_sameframe"):
+                 "geom_priority", "pair_friction", "body_simple", "body_sameframe"):
         assert np.allclose(getattr(model, name), getattr(ref, name), rtol=1e-12, atol=0), name
     assert model.stat.meaninertia == pytest.approx(ref.stat.meaninertia, rel=1e-12)
     assert model.stat.meanmass == pytest.approx(ref.stat.meanmass, rel=1e-12)
@@ -541,6 +551,133 @@ def test_object_on_object_contact_uses_the_larger_friction():
     pair = {model.geom("slippy").id, model.geom("grippy").id}
     between = [c.friction[0] for c in data.contact if {int(c.geom1), int(c.geom2)} == pair]
     assert between and all(f == 0.7 for f in between)
+
+
+# --- sampling & the median (C14) --------------------------------------------
+
+def wide_box(median=0.385, sigma=1.36):
+    """The audit's case: a mass whose log has this center & spread."""
+    mean, std = lognormal_mean_std(math.log(median), sigma)
+    return one_box(mass=mean, friction=0.14, stds=(std, 0.079, 0.005, 0.005))
+
+
+def test_a_wide_mass_is_drawn_from_its_lognormal():
+    scene, rng = wide_box(), np.random.default_rng(0)
+    drawn = [choose_params(scene, mode="sample", rng=rng)[0]["box"] for _ in range(6000)]
+    mass = np.log([d["mass"] for d in drawn])
+    assert np.mean(np.exp(mass) <= MIN_MASS) < 0.001  # was 34%
+    assert np.exp(np.median(mass)) == pytest.approx(0.385, rel=0.06)
+    assert mass.std() == pytest.approx(1.36, rel=0.04)
+    friction = np.array([d["friction"] for d in drawn])
+    assert friction.mean() == pytest.approx(0.14, rel=0.03)
+    assert friction.std() == pytest.approx(0.079, rel=0.06)
+
+
+def test_the_old_gaussian_draw_is_still_there_when_asked_for():
+    noise = np.random.default_rng(4).standard_normal(4)  # friction, mass, com_x, com_y
+    params, _ = choose_params(one_box(), mode="sample", rng=4, draw="gaussian")
+    assert params["box"] == {"friction": 0.5 + 0.1 * noise[0], "mass": 0.5 + 0.05 * noise[1],
+                             "com_x": 0.005 * noise[2], "com_y": 0.005 * noise[3]}
+
+
+def test_median_mode_uses_the_median_of_mass_and_friction():
+    scene = wide_box()
+    params, clipped = choose_params(scene, mode="median")
+    assert params["box"]["mass"] == pytest.approx(0.385) and clipped == []
+    assert params["box"]["friction"] == pytest.approx(0.14 / math.sqrt(1 + (0.079 / 0.14) ** 2))
+    assert choose_params(scene)[0]["box"]["mass"] == pytest.approx(0.97, rel=0.01)  # mean: unchanged
+    exact = one_box(stds=(0, 0, 0, 0))
+    assert choose_params(exact, mode="median") == choose_params(exact)
+    model, info = build_scene(scene, mode="median")
+    assert info["mode"] == "median"
+    assert model.body_mass[model.body("box").id] == params["box"]["mass"]
+
+
+# --- friction against the table, & against anything else (C14) ---------------
+
+@pytest.mark.parametrize("mu", [0.14, 0.4, 0.8])
+def test_a_box_on_a_slope_slips_at_the_right_angle(mu):
+    # Tilting gravity is the same as tilting the table. A low, flat box, so it
+    # slides rather than tips.
+    scene = SceneDescription(objects=[SceneObject("box", estimate(friction=mu), size_m=(0.12, 0.12, 0.02))],
+                             table=TableSpec((20.0, 20.0)))
+    model, _ = build_scene(scene)
+    for past in (-1.0, 1.0):  # degrees from the slipping angle
+        angle = math.atan(mu) + math.radians(past)
+        model.opt.gravity[:] = [G * math.sin(angle), 0, -G * math.cos(angle)]
+        data = mujoco.MjData(model)
+        step_for(model, data, 0.5)
+        before = data.qvel[0]
+        step_for(model, data, 1.0)
+        gained = data.qvel[0] - before  # in 1 s, so also the acceleration
+        if past < 0:
+            assert abs(data.qvel[0]) < 0.01
+        else:
+            felt = (math.sin(angle) - gained / G) / math.cos(angle)  # the friction it felt
+            assert gained > 0.1 and felt == pytest.approx(mu, abs=0.005)
+
+
+def gripped(finger_friction, mu):
+    """Two fingers squeeze the box in mid-air with 5 N each. Returns how far it
+    dropped in 1 s (the fingers do not move up or down)."""
+    scene = one_box(mass=0.3, friction=mu)
+    root = ET.fromstring(scene_xml(scene))
+    world, actuator = root.find("worldbody"), ET.SubElement(root, "actuator")
+    for name, side in (("left", 1), ("right", -1)):
+        body = ET.SubElement(world, "body", name=name, pos=f"0 {side * 0.051} 0.4")
+        ET.SubElement(body, "joint", name=name, type="slide", axis=f"0 {-side} 0", damping="5")
+        ET.SubElement(body, "geom", name=name, type="box", size="0.02 0.01 0.02", mass="0.1",
+                      friction=f"{finger_friction} 0.005 0.0001")
+        ET.SubElement(actuator, "motor", joint=name)
+    model = mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+    data = mujoco.MjData(model)
+    apply_params(model, data, choose_params(scene)[0])
+    data.qpos[model.joint("box").qposadr[0] + 2] = 0.4
+    data.ctrl[:] = 5.0
+    step_for(model, data, 1.0)
+    return 0.4 - data.xpos[model.body("box").id][2]
+
+
+def test_a_grippy_finger_holds_an_object_that_is_slippery_on_the_table():
+    # Needed: 0.3 kg * g = 2.9 N. Rubber fingers give up to 2 * 1.5 * 5 = 15 N.
+    assert abs(gripped(1.5, mu=0.14)) < 0.005
+    # Fingers as slippery as the object give 1.4 N, & it falls to the table.
+    assert gripped(0.14, mu=0.14) > 0.3
+
+
+def test_explicit_pairs_move_a_box_exactly_as_the_old_priority_route_does():
+    # payoff/env.py asks for the old route; the two must agree wherever only
+    # the object & what it rests on are touching.
+    scene = one_box(friction=0.3, com=(0.02, 0.01))
+    finals = []
+    for route in ("pair", "priority"):
+        model = mujoco.MjModel.from_xml_string(scene_xml(scene, table_friction=route))
+        assert model.npair == (2 if route == "pair" else 0)
+        data = mujoco.MjData(model)
+        apply_params(model, data, choose_params(scene)[0])
+        push(model, data, "box", (4.0, 1.0), 0.2)
+        step_for(model, data, 0.5)
+        finals.append(data.qpos.copy())
+    assert abs(finals[0][0]) > 0.05 and np.allclose(*finals, rtol=0, atol=1e-9)
+    with pytest.raises(SceneError, match="table_friction"):
+        scene_xml(scene, table_friction="magic")
+
+
+def test_payoff_keeps_the_priority_route():
+    # payoff/bench_v1.py, scan_world.py & mismatch.py edit the geom & take the
+    # first <pair> to be the pusher's; explicit table pairs would break both.
+    root = ET.fromstring(pushing_xml())
+    assert [p.get("name") for p in root.iter("pair")] == ["pusher_box"]
+    assert root.find(".//body[@name='box']/geom").get("priority") == "1"
+
+
+def test_update_scene_rewrites_the_pair_friction():
+    scene = one_box(friction=0.3)
+    model, _ = build_scene(scene)
+    update_scene(model, mujoco.MjData(model), scene, overrides={"box": {"friction": 0.9}})
+    fresh, _ = build_scene(scene, overrides={"box": {"friction": 0.9}})
+    assert np.array_equal(model.pair_friction, fresh.pair_friction)
+    assert np.all(model.pair_friction[:, :2] == 0.9)
 
 
 def slide(mass=0.3, friction=0.4, com=(0.0, 0.0), force=(3.0, 0.0), seconds=0.1):

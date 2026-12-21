@@ -1,0 +1,60 @@
+# The test suite, on every pull request & every push to main (tracker item S2).
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a PR cancels the run it replaces. Runs on main are never cancelled.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # No test downloads anything; this makes one that tries fail right away.
+  HF_HUB_OFFLINE: "1"
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux 1/3, os: ubuntu-24.04, shard: 0, shards: 3}
+          - {name: linux 2/3, os: ubuntu-24.04, shard: 1, shards: 3}
+          - {name: linux 3/3, os: ubuntu-24.04, shard: 2, shards: 3}
+          - {name: windows, os: windows-2025, shard: 0, shards: 1}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      # The runners have no GPU, but the lock's torch for Linux & Windows is a CUDA
+      # build of several GB. So install everything else from the lock, then the
+      # CPU build of the same torch version. uv.lock itself is not changed.
+      - name: Install (CPU torch)
+        run: |
+          skip=$(grep -oE '^name = "(torch|triton|nvidia-[^"]+|cuda-[^"]+)"' uv.lock |
+                 cut -d'"' -f2 | sort -u | sed 's/^/--no-install-package /')
+          version=$(grep -A1 '^name = "torch"' uv.lock | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          uv sync --locked $skip
+          uv pip install "torch==$version" --torch-backend cpu
+      # Every shards-th test file in name order, so a file always lands in the same shard.
+      - name: Test
+        run: |
+          files=$(ls tests/test_*.py | LC_ALL=C sort |
+                  awk -v n=${{ matrix.shards }} -v i=${{ matrix.shard }} '(NR - 1) % n == i')
+          uv run --no-sync python -m pytest -q -rfEs --durations=15 $files

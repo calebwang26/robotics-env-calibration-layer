@@ -64,6 +64,20 @@ MODEL_TEXT_MIN_CHARS = 4
 # (so a bare brand, or "Pro", is not a name).
 PRODUCT_NAME_MIN_LETTERS = 4
 
+# Words that say what a thing is made of or where. They are printed on thousands
+# of unrelated products ("TITANIUM", "Stainless Steel", "Made in China"), so
+# they never count as a product name or model text.
+GENERIC_WORDS = frozenset("""
+    titanium stainless steel steels inox iron cast aluminium aluminum copper brass bronze chrome
+    zinc tin metal alloy carbon plastic plastics nylon silicone rubber polypropylene polyethylene
+    polystyrene acrylic melamine abs pvc glass ceramic ceramics porcelain stoneware earthenware
+    enamel wood wooden bamboo oak pine leather cotton polyester wool
+    made in of by the product imported designed assembled origin country
+    china prc taiwan japan korea india vietnam thailand indonesia malaysia pakistan turkey
+    germany france italy spain portugal poland sweden denmark finland england britain uk eu
+    europe usa america canada mexico brazil
+    """.split())
+
 # The photo check (verify.py): a model looks at our photo(s) next to one
 # candidate's title, variant & stated size, & answers with one of these.
 #   same       visible evidence says it is this model & variant
@@ -156,6 +170,7 @@ def name_word_in_title(model_text, brand, title):
     brand_words = set(_words(brand or ""))
     title_words = set(_words(title or ""))
     return any(w.isalpha() and len(w) >= 4 and w not in brand_words and w not in _NAME_STOP
+               and w not in GENERIC_WORDS
                and w in title_words for w in _words(model_text or ""))
 
 
@@ -169,7 +184,8 @@ def name_words_in_title(model_text, brand, title):
     left out), & at least two thirds of them. Conservative on purpose."""
     brand_words = set(_words(brand or ""))
     words = [w for w in dict.fromkeys(_words(model_text or ""))
-             if w.isalpha() and len(w) >= 3 and w not in brand_words and w not in _NAME_STOP]
+             if w.isalpha() and len(w) >= 3 and w not in brand_words and w not in _NAME_STOP
+             and w not in GENERIC_WORDS]
     if len(words) < 2:
         return False
     title_words = set(_words(title or ""))
@@ -217,13 +233,65 @@ def _candidate_text(candidate):
     return " ".join([candidate.title, candidate.snippet, candidate.page_text, candidate.url])
 
 
+_YEAR = re.compile(r"(?:19|20)\d\d")
+# Prefixes of standards & material grades: "ISO9001" is not a product.
+_STANDARD = re.compile(r"(?:iso|en|din|ansi|astm|bs|aisi|sae|sus)\d")
+
+
+def _joined(text):
+    """A pattern for `text` that ignores spaces & punctuation, like _squash, but
+    never splits a number or starts or ends inside a longer one: "KT-200" is
+    in "the kt 200 kettle", not in "KT-2000"; "3062" is not in "$30.62"."""
+    parts = re.findall(r"[a-z]|\d+", text.lower())
+    return r"(?<!\d)" + r"[^a-z0-9]*".join(parts) + r"(?!\d)"
+
+
+def _model_token_found(token, words, text):
+    """True if one word of the printed text is by itself a model number that is
+    on the page. Two forms count:
+      letters then 3+ digits   "KT-200": the same token, a suffix allowed
+      4+ digits, not a year    "3062": inside a letter-led code ("FG3062PRPERI"),
+                               or alone. Alone, 4 digits are too common on long
+                               pages, so another word of the printed text
+                               (`words`) must be there too.
+    """
+    if re.fullmatch(r"[a-z]+\d[a-z0-9]*", token):
+        return (sum(c.isdigit() for c in token) >= 3 and not _STANDARD.match(token)
+                and bool(re.search(r"(?<![a-z0-9])" + _joined(token), text)))
+    if not re.fullmatch(r"\d{4,9}|\d{12,14}", token) or _YEAR.fullmatch(token):
+        return False  # 10 & 11 digits are phone numbers
+    if re.search(rf"(?<![a-z0-9])[a-z]{{1,6}}-?{token}(?!\d)", text):
+        return True
+    alone = re.search(rf"(?<![\w$\u00a3\u20ac.,]){token}(?!\w|[.,]\d)", text)
+    on_page = set(_words(text))
+    return bool(alone) and (len(token) >= 5 or any(w in on_page or w + "s" in on_page for w in words))
+
+
 def model_text_found(model_text, text):
     """True / False if the object's model number is / isn't in the page text;
-    None if there is no usable model number (see MODEL_TEXT_MIN_CHARS)."""
-    model = _squash(model_text)
-    if len(model) < MODEL_TEXT_MIN_CHARS or not any(c.isdigit() for c in model):
+    None if there is no usable model number (see MODEL_TEXT_MIN_CHARS).
+
+    The printed text counts as a whole ("KT-200" as "kt 200"), or by one word
+    of it that is a model number itself ("Ice Guard Pitcher 3062" on a page
+    for "FG3062PRPERI"). A size stamped on a tool ("1/4 x 4") counts only as a
+    whole. Text of only material & origin words, with at most a grade or a year
+    ("18/10 Stainless Steel", "Made in China 2019"), gives None.
+    """
+    squashed = _squash(model_text)
+    if len(squashed) < MODEL_TEXT_MIN_CHARS or not any(c.isdigit() for c in squashed):
         return None
-    return model in _squash(text)
+    core = re.sub(r"\d+\s*/\s*\d+", " ", _QUANTITY.sub(" ", model_text)).lower()
+    all_words = re.findall(r"[a-z]+", core)
+    words = [w for w in all_words if w not in GENERIC_WORDS]
+    if all_words and not words and all(len(n) < 4 or _YEAR.fullmatch(n)
+                                       for n in re.findall(r"\d+", core)):
+        return None
+    text = (text or "").lower()
+    if re.search(_joined(model_text), text):
+        return True
+    names = [w for w in words if len(w) >= 4]
+    return any(_model_token_found(_squash(token), names, text)
+               for token in re.split(r"[\s,;/()|]+", core) if token)
 
 
 def product_name_found(model_text, brand, title):
@@ -239,7 +307,9 @@ def product_name_found(model_text, brand, title):
     name = [w for w in _words(model_text) if w not in brand_words]
     if not name or any(c.isdigit() for w in name for c in w):
         return None
-    if sum(len(w) for w in name) < PRODUCT_NAME_MIN_LETTERS:
+    # Material & origin words don't count towards the letters needed, so
+    # "TITANIUM" or "Made in China" alone is no name.
+    if sum(len(w) for w in name if w not in GENERIC_WORDS) < PRODUCT_NAME_MIN_LETTERS:
         return None
     return True if f" {' '.join(name)} " in f" {' '.join(_words(title))} " else None
 

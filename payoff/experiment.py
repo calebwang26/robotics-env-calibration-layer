@@ -203,7 +203,8 @@ def make_belief(sim, condition, estimate, mass_log, rng, n_worlds=N_SAMPLED_WORL
             # floor; such a draw is raised to the floor.)
             drawn = math.exp(mass_log[0] + mass_log[1] * float(rng.standard_normal()))
             overrides = {BOX_ID: {"mass": max(drawn, MIN_MASS)}}
-        params, clipped = choose_params(scene, mode="sample", rng=rng, overrides=overrides)
+        params, clipped = choose_params(scene, mode="sample", rng=rng, overrides=overrides,
+                                        draw="gaussian")  # as published (C3)
         n_clipped += len(clipped)
         models.append(sim.model_with(params[BOX_ID]))
     return Belief(reference, tuple(models), central["mass"] * G, central["friction"]), n_clipped

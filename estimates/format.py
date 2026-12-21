@@ -66,6 +66,9 @@ KNOWN_UNITS = {
     "inertia_xx": "kg*m^2",           # rotational inertia about the center of mass,
     "inertia_yy": "kg*m^2",           # along the object's own x, y & z axes
     "inertia_zz": "kg*m^2",
+    "inertia_xy": "kg*m^2",           # off-diagonal terms, for an object whose natural spin
+    "inertia_xz": "kg*m^2",           # axes are not its x, y & z (tensor entries, so a
+    "inertia_yz": "kg*m^2",           # positive xy term here means minus the sum of m*x*y)
     "youngs_modulus": "Pa",           # stiffness of the material
     "shore_a": "shore_a",             # indentation hardness, Shore A scale (soft materials)
     "shore_d": "shore_d",             # indentation hardness, Shore D scale (hard materials)

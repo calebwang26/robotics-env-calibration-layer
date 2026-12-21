@@ -186,6 +186,9 @@ def read_glb(path):
     placement (a 4x4 matrix, or translation / rotation / scale). Every mesh
     part is read, moved by its node's placement, & all parts are joined into
     one mesh. Compressed meshes (Draco, meshopt) are not supported.
+
+    The points come back in the file's own axes, where y is up; `read_mesh`
+    turns them.
     """
     with open(path, "rb") as f:
         raw = f.read()
@@ -270,13 +273,32 @@ def _finish(path, vertices, faces):
 _READERS = {".obj": read_obj, ".ply": read_ply, ".stl": read_stl, ".glb": read_glb}
 
 
-def read_mesh(path):
+# The project's meshes have z up. The glTF standard says y is up in every .glb;
+# the other formats do not say, & are taken to be z-up already.
+_FORMAT_UP = {".glb": "y"}
+# For each upward axis, a rotation (never a mirror image) that brings it to z.
+_TO_Z_UP = {
+    "x": np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]]),   # (x, y, z) -> (y, z, x)
+    "y": np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]),  # (x, y, z) -> (x, -z, y)
+}
+
+
+def read_mesh(path, up=None):
     """Read a mesh file, choosing the reader by the file's extension.
 
-    Returns (vertices [n, 3] float64, faces [m, 3] int64).
+    up  which of the FILE's axes points up: "x", "y" or "z". None (default)
+        means the format's convention: "y" for .glb, "z" for the rest. The
+        mesh is turned so that this axis becomes z. "z" leaves the numbers as
+        they are in the file.
+
+    Returns (vertices [n, 3] float64, faces [m, 3] int64), with z up.
     """
+    if up not in (None, "x", "y", "z"):
+        raise MeshError(f"up must be 'x', 'y', 'z' or None, got {up!r}")
     ext = os.path.splitext(str(path))[1].lower()
     if ext not in _READERS:
         raise MeshError(f"{path}: unsupported mesh type {ext!r}; "
                         f"supported: {', '.join(sorted(_READERS))}")
-    return _READERS[ext](str(path))
+    vertices, faces = _READERS[ext](str(path))
+    up = up or _FORMAT_UP.get(ext, "z")
+    return (vertices if up == "z" else vertices @ _TO_Z_UP[up].T), faces

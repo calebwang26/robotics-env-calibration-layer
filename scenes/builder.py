@@ -3,8 +3,8 @@
 Three steps, each its own function:
 
     choose_params   pick the physics numbers for every object: the estimates'
-                    means, or a random draw from mean +- std, with optional
-                    hand-given values on top
+                    medians or means, or a random draw as wide as their stds,
+                    with optional hand-given values on top
     scene_xml       write the layout (table, boxes, poses) as MuJoCo XML
     apply_params    write the physics numbers into the compiled model
 
@@ -33,14 +33,30 @@ Real shape (tracker item B23). An estimate may also carry `com_z` & all three
     inertia / mass ratio & multiplies it by whatever mass was chosen: a
     sampled or overridden mass carries its inertia along. What the object
     collides with is still its bounding box, whatever its real shape.
+    When the object's natural spin axes are not its box's x, y & z (a rod lying
+    diagonally), the estimate also has `inertia_xy`, `inertia_xz` &
+    `inertia_yz`. MuJoCo wants the inertia about the natural axes plus the
+    rotation to them (`body_inertia` & `body_iquat`); `apply_params` works
+    both out.
 
-Friction. The estimate's `friction` is "this object against the table". Each
-    object's geom carries that value & has priority 1; the table has priority
-    0. MuJoCo uses the friction of the higher-priority geom, so object-table
-    contact gets exactly the estimate's value. Two objects touching have equal
-    priority, & MuJoCo then uses the LARGER of their two values. That is a
-    stand-in: the estimates say nothing about object-on-object friction.
-    Careful: an explicit <contact><pair> added later overrides all of this.
+Friction. The estimate's `friction` is "this object against the table". Every
+    object gets two explicit <contact><pair>s, against the table & against the
+    floor, which hold exactly that value; `apply_params` writes it there. The
+    object's geom carries the value too, for contact with anything else, where
+    MuJoCo's normal rule applies: the LARGER of the two geoms' values. So a
+    rubber finger (1.5) keeps its grip on an object that slides easily on the
+    table (0.14). Between two objects the larger value is a stand-in: the
+    estimates say nothing about object-on-object friction.
+    A pair ignores the geoms' own contact settings, so to change softness or
+    contact dimension against the table, edit the pair ("<id>:table"), not
+    the geom.
+
+    The old route (`scene_xml(table_friction="priority")`) has no pairs. It
+    gives the object's geom priority 1, which makes its friction win against
+    EVERYTHING, a gripper included. `payoff/env.py` still uses it, because the
+    payoff worlds edit the geom's contact settings & their published numbers
+    must not move; there the only other thing that touches the box is a pusher
+    with a pair of its own.
 
 Friction cone. The scene uses MuJoCo's "elliptic" friction cone, unlike
     push_box, which uses the default "pyramidal" one. With the default,
@@ -54,6 +70,7 @@ Cached constants. MuJoCo keeps numbers derived from mass (used to scale
     that a changed mass only half takes effect.
 """
 
+import math
 import xml.etree.ElementTree as ET
 
 import mujoco
@@ -88,12 +105,23 @@ COM_MAX_FRACTION = 0.9
 # Optional parameters that describe the real shape (B23). An object "has a
 # shape" when its estimate holds all three inertia values.
 INERTIA_NAMES = ("inertia_xx", "inertia_yy", "inertia_zz")
-SHAPE_NAMES = ("com_z",) + INERTIA_NAMES
+# The off-diagonal terms, for objects whose natural spin axes are not the box's.
+# Optional on top of those three; a missing one is zero.
+INERTIA_OFF_NAMES = ("inertia_xy", "inertia_xz", "inertia_yz")
+SHAPE_NAMES = ("com_z",) + INERTIA_NAMES + INERTIA_OFF_NAMES
 MIN_INERTIA = 1e-12  # kg*m^2; inertia must be > 0
 # A sampled shape factor is kept at least this far above zero.
 MIN_SHAPE_FACTOR = 0.05
 
-MODES = ("mean", "sample")
+MODES = ("median", "mean", "sample")
+# These cannot be negative & are often known only to a factor, so their spread
+# is read as a lognormal: a bell curve on a log scale.
+LOGNORMAL_NAMES = ("mass", "friction")
+DRAWS = ("lognormal", "gaussian")
+
+# What an object rests on. Its friction against these is the estimate's.
+SUPPORTS = ("table", "floor")
+TABLE_FRICTION_ROUTES = ("pair", "priority")
 
 
 def box_inertia(mass, size_m):
@@ -126,9 +154,10 @@ def shape_limits(size_m):
 def _check_shape_values(object_id, values, size_m):
     """Refuse shape values that are incomplete, out of range or impossible."""
     given = [n for n in INERTIA_NAMES if n in values]
-    if given and len(given) != len(INERTIA_NAMES):
+    off = [n for n in INERTIA_OFF_NAMES if n in values]
+    if (given or off) and len(given) != len(INERTIA_NAMES):
         raise SceneError(f"object {object_id!r}: give all of {', '.join(INERTIA_NAMES)} "
-                         f"or none; got only {', '.join(given)}")
+                         f"or none; got only {', '.join(given + off)}")
     for name, (low, high) in shape_limits(size_m).items():
         if name in values and not low <= values[name] <= high:  # also catches NaN
             raise SceneError(f"object {object_id!r}: {name} = {values[name]} is outside "
@@ -137,10 +166,36 @@ def _check_shape_values(object_id, values, size_m):
         # No real body can have one inertia larger than the other two together
         # (each is a sum of two of the same three non-negative spreads).
         ixx, iyy, izz = (values[n] for n in INERTIA_NAMES)
-        if max(ixx, iyy, izz) > (ixx + iyy + izz) / 2 * (1 + 1e-9):
-            raise SceneError(f"object {object_id!r}: inertia ({ixx}, {iyy}, {izz}) is not "
+        what = f"inertia ({ixx}, {iyy}, {izz})"
+        if off:  # the rule holds about the natural spin axes
+            if not np.all(np.isfinite([values[n] for n in off])):
+                raise SceneError(f"object {object_id!r}: {', '.join(off)} must be finite")
+            ixx, iyy, izz = np.linalg.eigvalsh(_inertia_matrix(values))
+            what += f" with {', '.join(f'{n} = {values[n]}' for n in off)}"
+        if min(ixx, iyy, izz) <= 0 or max(ixx, iyy, izz) > (ixx + iyy + izz) / 2 * (1 + 1e-9):
+            raise SceneError(f"object {object_id!r}: {what} is not "
                              f"possible for a real body: one value exceeds the sum of "
                              f"the other two")
+
+
+def _inertia_matrix(values):
+    """The 3x3 inertia tensor along the box's axes; missing off-diagonals are 0."""
+    xy, xz, yz = (values.get(n, 0.0) for n in INERTIA_OFF_NAMES)
+    xx, yy, zz = (values[n] for n in INERTIA_NAMES)
+    return np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+
+
+def _principal(values):
+    """Inertia values -> (moments about the natural spin axes [3], the rotation
+    to those axes as a quaternion [4]): the two things MuJoCo stores."""
+    if not any(values.get(n, 0.0) for n in INERTIA_OFF_NAMES):
+        return np.array([values[n] for n in INERTIA_NAMES]), np.array([1.0, 0.0, 0.0, 0.0])
+    moments, axes = np.linalg.eigh(_inertia_matrix(values))
+    if np.linalg.det(axes) < 0:  # a mirror image, not a rotation: flip one axis
+        axes[:, 2] *= -1
+    quat = np.zeros(4)
+    mujoco.mju_mat2Quat(quat, axes.flatten())
+    return moments, quat
 
 
 def _as_rng(rng):
@@ -170,25 +225,58 @@ def object_estimates(obj):
     return params, defaulted
 
 
-def choose_params(scene, mode="mean", rng=None, overrides=None):
+def _log_scale(p):
+    """(center, spread) on the log scale of the lognormal with this estimate's
+    mean & std: the inverse of `physest.estimator.estimate.lognormal_mean_std`.
+    None if there is no such lognormal (std 0, or a mean that is not positive)."""
+    if not (p.mean > 0 and p.std > 0):
+        return None
+    variance = math.log1p((p.std / p.mean) ** 2)
+    return math.log(p.mean) - variance / 2, math.sqrt(variance)
+
+
+def _pick(name, p, mode, noise, draw):
+    """One parameter's value before clipping. noise is a standard-normal number."""
+    log = _log_scale(p) if name in LOGNORMAL_NAMES else None
+    if mode == "median":
+        return p.mean if log is None else math.exp(log[0])
+    if mode == "mean":
+        return p.mean
+    if log is None or draw == "gaussian":
+        return p.mean + p.std * noise
+    return math.exp(log[0] + log[1] * noise)
+
+
+def choose_params(scene, mode="mean", rng=None, overrides=None, draw="lognormal"):
     """Pick mass, friction, com_x & com_y for every object in the scene.
 
-    mode="mean"    use each estimate's best guess.
-    mode="sample"  draw each parameter from a Gaussian with the estimate's
-                   mean & std. This is domain randomisation whose width comes
-                   from how unsure the estimate is: a mass read off a product
-                   page barely moves, a guessed friction moves a lot.
+    mode="median"  the recommended single best guess: the value as likely to be
+                   too high as too low. It differs from the mean only for mass
+                   & friction, whose spread is read as a lognormal, & only
+                   when the std is large: a mass known to a factor of 4 or so
+                   (median 385 g) has a mean of 967 g.
+    mode="mean"    use each estimate's mean. Still the default, so existing
+                   callers get what they always got; too heavy for a wide mass.
+    mode="sample"  draw each parameter at random with the estimate's mean &
+                   std: mass & friction from a lognormal (always positive),
+                   the rest from a Gaussian. This is domain randomisation whose
+                   width comes from how unsure the estimate is: a mass read off
+                   a product page barely moves, a guessed friction moves a lot.
+    draw           for mode="sample" only. "gaussian" draws mass & friction
+                   from a Gaussian too, as this function did before C14; a wide
+                   mass then often lands below zero & is clipped to 1 gram. Kept
+                   so that published payoff rows can be reproduced.
     overrides      {object id: {parameter name: value}}. A value given here is
                    used as it is, whatever the mode. Any subset of objects &
                    parameters may be given; the rest follow `mode`.
 
     Returns (params, clipped):
         params   {object id: {"friction":, "mass":, "com_x":, "com_y":}}, plus
-                 "com_z" & "inertia_xx/yy/zz" for objects whose estimate (or
+                 "com_z" & "inertia_xx/yy/zz" (& "_xy/xz/yz") for objects whose estimate (or
                  override) has them; see "Real shape" in the module docstring.
                  In sample mode com_z is drawn like the others. Inertia is
                  the chosen mass x the estimate's inertia / mass ratio x one
-                 random factor shared by the three axes, whose spread is the
+                 random factor shared by all its terms, whose spread is the
                  part of the inertia's std that the mass's std does not
                  explain (the uniform-density doubt).
         clipped  one record per value that fell outside its valid range & was
@@ -201,14 +289,16 @@ def choose_params(scene, mode="mean", rng=None, overrides=None):
     `object_estimates`); `build_scene` lists those in info["defaulted"]. A
     missing mass or friction raises unless an override supplies it.
     """
-    params, clipped, _ = _choose(scene, mode, rng, overrides)
+    params, clipped, _ = _choose(scene, mode, rng, overrides, draw)
     return params, clipped
 
 
-def _choose(scene, mode, rng, overrides):
+def _choose(scene, mode, rng, overrides, draw="lognormal"):
     """`choose_params` plus the list of defaulted values, for the info dict."""
     if mode not in MODES:
         raise SceneError(f"unknown mode {mode!r}; allowed: {', '.join(MODES)}")
+    if draw not in DRAWS:
+        raise SceneError(f"unknown draw {draw!r}; allowed: {', '.join(DRAWS)}")
     if mode == "sample":
         rng = _as_rng(rng)
     overrides = overrides or {}
@@ -247,7 +337,7 @@ def _choose(scene, mode, rng, overrides):
                 if name in defaulted_names:
                     defaulted.append({"object": obj.id, "param": name,
                                       "mean": p.mean, "std": p.std})
-                requested = p.mean if noise is None else p.mean + p.std * float(noise[i])
+                requested = _pick(name, p, mode, None if noise is None else float(noise[i]), draw)
                 value = float(np.clip(requested, low, high))
                 if value != requested:
                     clipped.append({"object": obj.id, "param": name,
@@ -290,10 +380,11 @@ def _choose_shape(obj, values, given, mode, rng, clipped):
         p = est["com_z"]
         values["com_z"] = clip("com_z", p.mean if noise is None
                                else p.mean + p.std * float(noise[0]))
-    if any(n in given for n in INERTIA_NAMES):
-        # Hand-given inertia is used as it is: it does not follow the mass.
-        # (_check_shape_values below insists on all three together.)
-        for name in INERTIA_NAMES:
+    if any(n in given for n in INERTIA_NAMES + INERTIA_OFF_NAMES):
+        # Hand-given inertia is used as it is: it does not follow the mass, &
+        # the estimate's off-diagonal terms are not mixed into it.
+        # (_check_shape_values below insists on the main three together.)
+        for name in INERTIA_NAMES + INERTIA_OFF_NAMES:
             if name in given:
                 values[name] = float(given[name])
     elif has_inertia:
@@ -312,6 +403,9 @@ def _choose_shape(obj, values, given, mode, rng, clipped):
             factor = max(1.0 + shape_only * float(noise[1]), MIN_SHAPE_FACTOR)
         for name in INERTIA_NAMES:
             values[name] = clip(name, est[name].mean * values["mass"] / mass.mean * factor)
+        for name in INERTIA_OFF_NAMES:
+            if name in est:
+                values[name] = est[name].mean * values["mass"] / mass.mean * factor
     _check_shape_values(obj.id, values, obj.size_m)
 
 
@@ -320,14 +414,25 @@ def _fmt(numbers):
     return " ".join(repr(float(v)) for v in numbers)
 
 
-def scene_xml(scene):
+def _pair_name(object_id, support):
+    return f"{object_id}:{support}"
+
+
+def scene_xml(scene, table_friction="pair"):
     """The scene's layout as a MuJoCo XML string.
 
     It holds shapes & poses only. Mass, inertia, center of mass & friction are
     placeholders here (1 kg, friction 0.5); `apply_params` writes the real
     ones after compiling. One code path for the physics numbers means a fresh
     build & an in-place update cannot disagree.
+
+    table_friction says how an object's own friction is made to win against
+    the table: "pair" (explicit contact pairs) or "priority" (the old route,
+    for payoff/ only); see "Friction" in the module docstring.
     """
+    if table_friction not in TABLE_FRICTION_ROUTES:
+        raise SceneError(f"unknown table_friction {table_friction!r}; "
+                         f"allowed: {', '.join(TABLE_FRICTION_ROUTES)}")
     root = ET.Element("mujoco", model="scene")
     ET.SubElement(root, "option", timestep=repr(TIMESTEP), integrator=INTEGRATOR, cone=CONE)
     world = ET.SubElement(root, "worldbody")
@@ -354,11 +459,20 @@ def scene_xml(scene):
         # or refused (new ones). apply_params overwrites this placeholder.
         ET.SubElement(body, "inertial", pos="0.001 0 0", mass="1",
                       diaginertia=_fmt(box_inertia(1.0, obj.size_m)))
-        # MuJoCo box sizes are half-lengths. priority=1 beats the table's 0,
-        # so this geom's friction is the one used against the table.
+        # MuJoCo box sizes are half-lengths. On the old route priority=1 beats
+        # the table's 0, so this geom's friction is the one used.
+        priority = {"priority": "1"} if table_friction == "priority" else {}
         ET.SubElement(body, "geom", name=obj.id, type="box",
-                      size=_fmt([sx / 2, sy / 2, sz / 2]), priority="1",
+                      size=_fmt([sx / 2, sy / 2, sz / 2]), **priority,
                       friction="0.5 0.005 0.0001")
+    if table_friction == "pair" and scene.objects:
+        contact = ET.SubElement(root, "contact")
+        for obj in scene.objects:
+            for support in SUPPORTS:
+                # Five numbers: sliding along two directions, spinning, & rolling
+                # about two. condim 3 (sliding only) is MuJoCo's default for geoms.
+                ET.SubElement(contact, "pair", name=_pair_name(obj.id, support), geom1=support,
+                              geom2=obj.id, condim="3", friction="0.5 0.5 0.005 0.0001 0.0001")
     return ET.tostring(root, encoding="unicode")
 
 
@@ -394,7 +508,8 @@ def apply_params(model, data, params):
     outside the valid ranges raise SceneError (nothing is clipped here).
 
     Optional per object: "com_z", & all three of "inertia_xx", "inertia_yy",
-    "inertia_zz" (about the center of mass, along the box's own axes).
+    "inertia_zz" (about the center of mass, along the box's own axes), with
+    "inertia_xy", "inertia_xz" & "inertia_yz" if those are not zero.
     Without them the center of mass is at mid-height & the inertia is that
     of a uniform box.
 
@@ -407,13 +522,26 @@ def apply_params(model, data, params):
         body, geom = model.body(object_id).id, model.geom(object_id).id
         size_m = 2 * model.geom_size[geom]  # geom_size holds half-lengths
         model.body_mass[body] = values["mass"]
+        turn = np.array([1.0, 0.0, 0.0, 0.0])  # no rotation
         if INERTIA_NAMES[0] in values:
-            model.body_inertia[body] = [values[n] for n in INERTIA_NAMES]
+            model.body_inertia[body], turn = _principal(values)
         else:
             model.body_inertia[body] = box_inertia(values["mass"], size_m)
+        if not np.array_equal(model.body_iquat[body], turn):
+            model.body_iquat[body] = turn
+            # MuJoCo skips the rotation for a body it was told has none.
+            same = np.array_equal(turn, [1.0, 0.0, 0.0, 0.0])
+            model.body_sameframe[body] = (mujoco.mjtSameFrame.mjSAMEFRAME_BODYROT if same
+                                          else mujoco.mjtSameFrame.mjSAMEFRAME_NONE)
         model.body_ipos[body] = [values["com_x"], values["com_y"], values.get("com_z", 0.0)]
         # Entry 0 is sliding friction; 1 & 2 (spinning, rolling) stay default.
         model.geom_friction[geom, 0] = values["friction"]
+        # Against the table & floor the pairs decide (absent on the old route).
+        # In a pair, entries 0 & 1 are the two sliding directions.
+        for support in SUPPORTS:
+            pair = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_PAIR, _pair_name(object_id, support))
+            if pair >= 0:
+                model.pair_friction[pair, :2] = values["friction"]
     # Recompute the constants MuJoCo derives from mass & inertia. mj_setConst
     # works them out in the model's starting pose & leaves `data` there, so
     # the positions are saved first & put back after.
