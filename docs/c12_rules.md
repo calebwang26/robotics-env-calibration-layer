@@ -53,3 +53,12 @@ Written & committed before any training & before any result. Tracker item C12, a
 - **(c)** C10's full reality: (b) plus the camera noise. The camera only sees the test pushes, & the truth row makes none (the closed-loop planner sees the pose exactly, as in C10), so (c) must equal (b); it is run anyway as a check.
 
 Box planner: reality is a box of the table's size (for (b) & (c), with C10's contact). Scan-aware planner: the posed scan. Reality starts from its own 1 s rest pose, as in C10. Mac, at most 4 processes. Results go into the PR as a short "C12 diagnostic" note, not RESULTS.md.
+
+### Diagnostic outcome: two bugs in the scan-aware planner, fixed (2026-12-21)
+
+The first run (5 draws, 14 objects) failed case (a): with no mismatch at all, the scan-aware planner landed 27.1 cm off on average (median 2.0, 24% lost) against 5.1 cm for the box planner in its own world. The worst were the two screwdrivers (81 & 80 cm), the fork (61), the pitcher (48), the dice (43), the spatula (22) & the bowl (21). Two causes, both fixed before anything else ran:
+
+1. **The planner scored scans with the box's test.** `payoff.env.box_error` calls an object lost unless its center is back at its resting height within 5 mm. A scan that rocks or settles a little differently failed that test, so many plans looked equally lost. Fix: `ScanSim.error` scores distance as reality does (`bench_v1.real_error`: lost if blown up, 1 m away or tilted past 30 degrees). `planner.cost_of` uses a world's own `error` when it has one; box worlds have none & are unchanged. On the 7 worst objects this alone brought (a) from 50.9 to 41.9 cm.
+2. **The planner started from the scan standing as scanned; reality starts from its 1 s rest pose,** which is tilted up to about 5 degrees (fork 4.6). For round or thin objects that is enough to change where a push sends them. Fix: the scan-aware planner is told reality's observed resting pose (position & full orientation, at rest) & plans from it: `ScanSim.start` & `ScanSim.seen`, used for the open-loop start, for the closed-loop re-plans & for the calibrators' test pushes (`calibrate.start_state`). This extends C10's "the planner sees the pose exactly" from x, y & angle to the full pose, for scan-aware rows only; box rows are unchanged (no `start`, `seen_as_box`). With both fixes the 7 worst objects went from 50.9 to 9.4 cm in (a).
+
+The timing run's numbers above (scan-aware truth 46 vs 38 cm) were made before these fixes & no longer describe the code.

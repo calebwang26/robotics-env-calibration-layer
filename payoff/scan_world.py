@@ -30,7 +30,8 @@ import mujoco
 import numpy as np
 
 from payoff import bench_v1 as bv
-from payoff.env import BOX_ID, PUSHER_BOX_FRICTION, Simulator, pushing_xml
+from payoff.env import (BOX_ID, BOX_QUAT, BOX_XY, LOST_DISTANCE, PUSHER_BOX_FRICTION, Simulator, initial_state,
+                        pushing_xml)
 from scenes.builder import COM_MAX_FRACTION
 
 CTX_DIM = 8  # scan_context's length
@@ -94,6 +95,9 @@ class ScanSim(bv.RealSim):
         self.unit_inertia = self.base.body_inertia[self.body] / self.base.body_mass[self.body]
         self.com_z = float(self.base.body_ipos[self.body, 2])
         self.editor_context = scan_context(obj)
+        # Where plans & test pushes start (payoff.calibrate.start_state); None = upright
+        # at the origin. The benchmark sets it to reality's resting pose, as observed.
+        self.start = None
 
     def model_with(self, params):
         """A copy of the world with these four numbers; the inertia is the scan's at that mass."""
@@ -107,3 +111,23 @@ class ScanSim(bv.RealSim):
         model.stat.meaninertia = model.dof_M0.mean()
         model.stat.meanmass = model.body_mass[1:].mean()
         return model
+
+    def error(self, states, target_xy):
+        """The planner's distance to the target, [n] m, scored as reality scores it
+        (bench_v1.real_error): LOST_DISTANCE if blown up, 1 m away or tilted past 30
+        degrees. The box world's test (payoff.env.box_error: the center back at its
+        resting height within 5 mm) would call a scan that rocks or settles a little
+        differently lost, so every plan would look equally bad."""
+        d = np.linalg.norm(states[:, BOX_XY] - target_xy, axis=1)
+        with np.errstate(invalid="ignore"):
+            ok = (np.isfinite(states).all(axis=1) & (d < LOST_DISTANCE)
+                  & (bv.tilt_of(states[:, BOX_QUAT]) <= bv.TILT_LOST))
+        return np.where(ok, d, LOST_DISTANCE)
+
+    def seen(self, real_state):
+        """What the planner is told: the object at rest in reality's observed pose
+        (position & full orientation; a scan rests a little tilted & is sensitive to it),
+        the pusher parked. C10's box planner is told x, y & angle only (bench_v1.seen_as_box)."""
+        state = initial_state(self.base)
+        state[1:8] = real_state[1:8]  # the object's x, y, z & orientation
+        return state

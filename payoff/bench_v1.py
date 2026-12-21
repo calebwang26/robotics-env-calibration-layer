@@ -44,7 +44,7 @@ from envs import noise
 from estimates import load
 from eval.answer_keys import ycb_mass
 from payoff import real_objects as ro
-from payoff.calibrate import OBSERVE_EVERY, Pushes, plan_pushes
+from payoff.calibrate import OBSERVE_EVERY, Pushes, plan_pushes, start_state
 from payoff.env import (BOX_ID, BOX_QUAT, BOX_XY, LOST_DISTANCE, PUSHER_RADIUS, Simulator,
                         initial_state, pushing_xml, yaw_of)
 from payoff.experiment import TARGET_DISTANCE, TARGET_YAW, Condition, make_belief
@@ -426,7 +426,8 @@ def run_episode(sim, real_sim, start, seed, obj, rows=ROWS, config=PlannerConfig
 def play_row(sim, real_sim, real, start, target, true, obj, row, seed, config):
     """One row on one draw: calibrate if the row pushes, plan in `sim`, push in reality.
     `true` & obj["size"] are in `sim`'s own terms (payoff/bench_c12.py passes a scan world)."""
-    box_start = initial_state(sim.base)
+    box_start = start_state(sim)
+    seen = getattr(sim, "seen", None) or (lambda state: seen_as_box(sim, state))
     estimate, worlds = ro.starting_estimate(row.start, true, obj), 0
     if row.pushes:
         pushes = recorded_pushes(sim, real_sim, real, start, estimate, seed, row.pushes)
@@ -442,7 +443,7 @@ def play_row(sim, real_sim, real, start, target, true, obj, row, seed, config):
         if k:
             if real_error(state, target)[1]:
                 break
-            commands, _ = plan(sim, belief, seen_as_box(sim, state), target, TARGET_YAW,
+            commands, _ = plan(sim, belief, seen(state), target, TARGET_YAW,
                                config, plan_rng, n_pushes=config.n_pushes - k)
         state = execute(real_sim, real, state, commands[:1])
     open_pos, open_lost = real_error(opened, target)

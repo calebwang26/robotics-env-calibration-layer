@@ -74,6 +74,7 @@ def run_object(job):
     sim, scan_sim, real_sim = Simulator(nthread=1, size=obj["size"]), ScanSim(obj), bv.RealSim(obj)
     try:
         start, _, _ = real_sim.rest()
+        scan_sim.start = scan_sim.seen(start)  # the scan-aware planner sees reality's resting pose
         return [run_episode(sim, scan_sim, real_sim, start, seed, obj, rows) for seed in seeds]
     finally:
         for s in (sim, scan_sim, real_sim):

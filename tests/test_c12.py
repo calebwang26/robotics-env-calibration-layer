@@ -182,3 +182,29 @@ def test_c12_rows_and_an_episode(box_object, tmp_path):
     finally:
         for s in (sim, scan, real):
             s.close()
+
+
+def test_scan_planner_scores_like_reality_and_starts_from_the_seen_pose(box_object):
+    """The two diagnostic fixes: the scan world scores distance as reality does (a scan
+    resting a few mm lower is not 'lost'), & plans & test pushes start from the pose it
+    was told, tilt included."""
+    from payoff.calibrate import start_state
+    sim = sw.ScanSim(box_object)
+    try:
+        state = initial_state(sim.base, (0.1, 0.0))
+        lower = state.copy()
+        lower[3] -= 0.008  # 8 mm lower than its resting height: the box test would say lost
+        np.testing.assert_allclose(sim.error(np.stack([state, lower]), np.zeros(2)), [0.1, 0.1])
+        tipped = state.copy()
+        tipped[4:8] = [np.cos(0.3), np.sin(0.3), 0, 0]  # 34 degrees about x
+        assert sim.error(tipped[None], np.zeros(2))[0] == 1.0
+        np.testing.assert_array_equal(start_state(sim), initial_state(sim.base))
+        real = state.copy()
+        real[4:8] = [np.cos(0.02), np.sin(0.02), 0, 0]
+        real[11:] = 0.3  # moving; the planner is told it is at rest
+        sim.start = sim.seen(real)
+        np.testing.assert_array_equal(sim.start[1:8], real[1:8])
+        assert not sim.start[10:].any() and sim.start[8] == 100.0
+        np.testing.assert_array_equal(start_state(sim), sim.start)
+    finally:
+        sim.close()

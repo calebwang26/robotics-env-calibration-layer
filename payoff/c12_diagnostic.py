@@ -96,6 +96,8 @@ def run_object(job):
                 for case in CASES:
                     real_sim, real = realities[case]
                     start = rest(real)
+                    if planner == "scan":
+                        scan.start = scan.seen(start)  # as payoff/bench_c12.py: the observed pose
                     ep[f"{planner} {case}"] = bv.play_row(sim, real_sim, real, start, target, true, o,
                                                           TRUTH, seed, cfg)
             out.append(ep)
