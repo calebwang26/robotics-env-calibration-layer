@@ -218,6 +218,9 @@ def _ignore_warning(message):
     pass
 
 
+_OWN = object()  # model_with's default: the simulator's own `reality`
+
+
 class Simulator:
     """Runs many pushes at once on several CPU threads.
 
@@ -226,22 +229,35 @@ class Simulator:
     own model, which is how one batch can cover several possible worlds.
     """
 
-    def __init__(self, nthread=None, size=BOX_SIZE):
+    def __init__(self, nthread=None, size=BOX_SIZE, reality=None):
         # A blown-up run makes MuJoCo print a warning per run; there can be
         # thousands & they are counted as lost anyway, so keep them quiet.
         # (This silences MuJoCo warnings for the whole process.)
         mujoco.set_mju_user_warning(_ignore_warning)
         self.base = make_model(size)
         self.size = tuple(size)
+        # The robot settings every world built here gets unless told otherwise
+        # (payoff.mismatch.Reality, A19: a simulator corrected by a robot
+        # calibration). None keeps C6's settings, exactly as before.
+        self.reality = reality
         self.nthread = nthread or 1
         self._rollout = rollout.Rollout(nthread=self.nthread)
         self._datas = [mujoco.MjData(self.base) for _ in range(self.nthread)]
         self.n_push = round(PUSH_SECONDS / self.base.opt.timestep)
         self.n_total = round(PUSH_TOTAL_SECONDS / self.base.opt.timestep)
 
-    def model_with(self, params):
-        """A separate copy of the world with the given box physics."""
+    def model_with(self, params, reality=_OWN):
+        """A separate copy of the world with the given box physics. `reality`
+        (payoff.mismatch.Reality) changes what the simulator otherwise takes as
+        known, for a "real" world that differs from the planner's; None keeps
+        C6's settings; left out, the simulator's own `reality` is used (None
+        unless one was given)."""
+        if reality is _OWN:
+            reality = self.reality
         model = copy.copy(self.base)
+        if reality is not None:
+            from payoff.mismatch import apply
+            apply(model, reality)
         set_box_params(model, params)
         return model
 

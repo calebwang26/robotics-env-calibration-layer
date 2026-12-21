@@ -245,15 +245,18 @@ def recorded_pushes(sim, real, estimate, seed, n):
     return observe(sim, real, pushes, np.random.default_rng([seed, 4]))
 
 
-def run_episode(sim, seed, obj, rows=ROWS, config=PlannerConfig()):
+def run_episode(sim, seed, obj, rows=ROWS, config=PlannerConfig(), reality=None):
     """Every condition on one draw of one object. Returns a plain dict.
 
     Separate random streams, each restarted for every condition: the draw, the
     planner, the test pushes (the small budget's pushes have the same
     directions as the first of the large one's) & the camera noise.
+
+    reality (payoff.mismatch.Reality): how the real world differs from the
+    simulator the planner & calibration use (A18). None: it doesn't.
     """
     true, target = draw_episode(np.random.default_rng([seed, 0]), obj)
-    real, config = sim.model_with(true), planner_config(obj["size"], config)
+    real, config = sim.model_with(true, reality), planner_config(obj["size"], config)
     start = initial_state(real)
     out = {"seed": seed, "object": obj["scan"], "true": true,
            "do_nothing": float(np.linalg.norm(target)), "rows": {}}

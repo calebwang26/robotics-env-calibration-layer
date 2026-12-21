@@ -36,12 +36,14 @@ It prints Markdown tables & saves the raw per-episode numbers to `data/payoff/re
 | `real_objects.py` | Part B's real estimates + calibration on 18 real objects' mass & size (C6). |
 | `prior_vs_fit.py` | C6's design rerun on new draws: MAP calibration against plain fitting (C7). |
 | `search_fix.py` | Both calibrators with & without the search fix, same budget (C8), & the cheap check on C7's episodes. |
+| `editor.py` | Part A's editor in this pushing world: training pairs & `EditorCalibrator` (A17). |
+| `mismatch.py` | A "real" world that differs from the simulator: pusher, motor, contact softness, friction cone, turning resistance (A18). Off unless asked for. |
 | `run.py` | The command-line entry point; prints the tables. |
 
 ## Choices that shape the result
 
 - **The pusher is force-driven.** The planner commands a force for 0.2 s, then the box coasts. The box's speed depends on its mass & the coasting distance on its friction, so the task is sensitive to both by construction. A hand that moves along a fixed path would drag the box with it & care far less about mass. Part A's `envs/push_box.py` makes the same choice.
-- **Pusher-box friction is fixed at 0.3** through an explicit contact pair, in the real & the planning world alike. The planner is never wrong about it. The box-table friction is the estimate's `friction`.
+- **Pusher-box friction is fixed at 0.3** through an explicit contact pair, in the real & the planning world alike. The planner is never wrong about it. (A18's `mismatch.py` can make the real world's differ.) The box-table friction is the estimate's `friction`.
 - **Open-loop** means both pushes are planned up front & executed blind, in table coordinates. **Closed-loop** means the second push is re-planned after looking at where the box really went. The planning world's physics numbers are not corrected by looking; only the box's position is.
 - **Two pushes per episode**, so closed-loop has exactly one chance to correct.
 - **The pusher is put down just touching the box** where the planner expects the box to be. If the real box is elsewhere the push may miss, or be skipped because the spot is taken.
