@@ -213,6 +213,10 @@ def main():
     ap.add_argument("--retrain", action="store_true", help="train the image2mass bundles even if saved")
     ap.add_argument("--out-image2mass", default=I2M_DIR, help="where the image2mass-only bundle is saved")
     ap.add_argument("--out-both", default=BOTH_DIR, help="where the ABO + image2mass bundle is saved")
+    ap.add_argument("--drop-abo500-copies", action="store_true",
+                    help="B32: also remove every training & validation product that is a near-copy of any "
+                         "ABO-500 object (photo similarity >= 0.9 or the same title); trains & saves only the "
+                         "ABO + image2mass bundle, then stops")
     a = ap.parse_args()
     t0 = time.time()
     densest = default_table().density_range()[1]
@@ -308,13 +312,22 @@ def main():
         t1 = time.time()
         i2m_family = build_families(i2m_pool, embeddings, block=1000)
         i2m_train, i2m_val = split_by_family(i2m_pool, i2m_family)
+        if a.drop_abo500_copies:
+            from physest.estimator import b32
+            abo_train, abo_val, i2m_train, i2m_val = b32.drop_all(abo_train, abo_val, i2m_train, i2m_val,
+                                                                 bench, embeddings)
         print(f"image2mass families (photo similarity >= 0.95): {len(set(i2m_family.values()))} for "
               f"{len(i2m_pool)} products; train {len(i2m_train)}, validation {len(i2m_val)} "
               f"[{time.time() - t1:.0f}s]")
-        train_bundle(a.out_image2mass, i2m_train, i2m_val, embeddings, densest,
-                     f"{len(i2m_train)} image2mass products (family-split, seed 0)")
+        if not a.drop_abo500_copies:
+            train_bundle(a.out_image2mass, i2m_train, i2m_val, embeddings, densest,
+                         f"{len(i2m_train)} image2mass products (family-split, seed 0)")
         train_bundle(a.out_both, abo_train + i2m_train, abo_val + i2m_val, embeddings, densest,
-                     f"{len(abo_train)} ABO + {len(i2m_train)} image2mass products (family-split, seed 0)")
+                     f"{len(abo_train)} ABO + {len(i2m_train)} image2mass products (family-split, seed 0)"
+                     + (", every ABO-500 near-copy removed" if a.drop_abo500_copies else ""))
+        if a.drop_abo500_copies:
+            print(f"saved {a.out_both} [{time.time() - t0:.0f}s in total]")
+            return
     bundles = {"ABO (B15/B17)": Predictor(ABO_DIR), "image2mass": Predictor(a.out_image2mass),
                "ABO + image2mass": Predictor(a.out_both)}
 
