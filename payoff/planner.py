@@ -81,11 +81,14 @@ def wrap_angle(a):
     return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi
 
 
-def cost_of(states, target_xy, target_yaw, yaw_weight, size=BOX_SIZE):
-    """Cost of each state [n, N_STATE]: distance to target + weighted yaw error."""
+def cost_of(states, target_xy, target_yaw, yaw_weight, size=BOX_SIZE, error=None):
+    """Cost of each state [n, N_STATE]: distance to target + weighted yaw error.
+    error(states, target_xy) replaces box_error where a world scores distance its own
+    way (C12's scan world, payoff/scan_world.py)."""
     yaw_error = np.abs(wrap_angle(yaw_of(states[:, BOX_QUAT]) - target_yaw))
     yaw_error = np.where(np.isfinite(yaw_error), yaw_error, np.pi)
-    return box_error(states, target_xy, size) + yaw_weight * yaw_error
+    distance = box_error(states, target_xy, size) if error is None else error(states, target_xy)
+    return distance + yaw_weight * yaw_error
 
 
 def commands_from(push_params, states, target_xy, belief):
@@ -127,9 +130,11 @@ def evaluate(sim, belief, state, target_xy, target_yaw, plans, config):
             worlds = sim.push(world_models, worlds, np.tile(pusher_xy, (n_worlds, 1)),
                               np.tile(force_xy, (n_worlds, 1)))
     if single:
-        cost = cost_of(expected, target_xy, target_yaw, config.yaw_weight, sim.size)
+        cost = cost_of(expected, target_xy, target_yaw, config.yaw_weight, sim.size,
+                       getattr(sim, "error", None))
         return cost, commands
-    cost = cost_of(worlds, target_xy, target_yaw, config.yaw_weight, sim.size)
+    cost = cost_of(worlds, target_xy, target_yaw, config.yaw_weight, sim.size,
+                       getattr(sim, "error", None))
     return cost.reshape(n_worlds, n).mean(axis=0), commands
 
 

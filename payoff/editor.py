@@ -180,6 +180,13 @@ def context(size):
     return np.log(np.asarray(size, dtype=np.float32) / 0.1)
 
 
+def context_of(sim):
+    """The editor's context in this world: the box's size, or a scan world's own
+    (payoff/scan_world.py, `ScanSim.editor_context`: size & shape, C12)."""
+    own = getattr(sim, "editor_context", None)
+    return context(sim.size) if own is None else np.asarray(own, dtype=np.float32)
+
+
 def pad(x, n=N_PUSH):
     """Pushes [k, ...] -> [n, ...] with zeros after the last."""
     out = np.zeros((n, *x.shape[1:]), dtype=np.float32)
@@ -248,7 +255,7 @@ class EditorCalibrator:
         size, k = self.sim.size, len(pushes.force_xy)
         cur = from_estimate(estimate, size)
         base = {"obs_real": pad(recording(pushes.seen))[None], "actions": pad(push_features(pushes))[None],
-                "context": context(size)[None], "push_mask": (np.arange(N_PUSH) < k)[None]}
+                "context": context_of(self.sim)[None], "push_mask": (np.arange(N_PUSH) < k)[None]}
         best, best_loss, best_std = None, np.inf, None
         paths = box_paths(self.sim, [self.sim.model_with(to_params(cur, size))], pushes)
         for _ in range(self.rounds):
