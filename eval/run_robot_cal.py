@@ -60,7 +60,7 @@ One seed throughout (the editor's training, each kit's search). Nothing is
 tuned after the full run; a bug fix would be reported.
 
 Usage:
-    uv run python -m eval.run_robot_cal                      # ~4 h on 23 processes
+    uv run python -m eval.run_robot_cal                      # ~3 h on 23 processes
     uv run python -m eval.run_robot_cal --repeats 2 --n 24 --n_cma 4 --draws 2 \\
         --kit_budget 20 --out data/robot_cal_smoke          # smoke test
 """
