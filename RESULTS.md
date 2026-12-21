@@ -3037,6 +3037,76 @@ Limits: 100 test objects; one run (Haiku answers vary a little between runs); th
 Reproduce: `uv run python -m physest.estimator.run_image2mass --drop-abo500-copies --out-both checkpoints/b32_clean` (4 min), then `uv run --env-file <.env> python -m physest.estimator.b32` (paid, $0.07) & `uv run python -m physest.estimator.b32 --score`.
 
 
+### B35: fixes to the photo guess (2026-12-21)
+
+**This is a regression check, not fresh evidence.** An audit found six problems by studying these same objects, & suggested the fixes from them. So the tables can show that nothing broke; they cannot confirm the gains, which are flattered by having been chosen here. Confirming them needs objects nobody has looked at. No API call, no training: saved predictions & cached vision answers only. Code: `physest/estimator/b35.py`.
+
+#### What changed
+
+1. **Unfamiliar photos keep the model's own center; only the range widens.** Before, the center was also pulled toward one fixed density (about 419 kg/m^3). A very unfamiliar photo still carries source `default` & its note now says "low-trust guess".
+2. **The combined guess's range depends on disagreement.** Its log-std is sqrt(s^2 / 2 + gap^2 / 4): s is the estimator's log-std, gap the difference of the two log masses. Before, it was a copy of s, whether the two guesses agreed or not.
+3. **No size: the two guesses are combined there too**, with B32's photo-only prompt. Before, the estimator answered alone.
+4. **Impossible sizes are ignored.** A side under 1 mm or over 5 m (the limits the training listings had to pass) gives the photo-only answer & a note "SIZE IGNORED".
+5. **Photos:** the rotation tag is applied & transparent backgrounds become white, for the estimator. WebP is re-encoded as JPEG for the vision model; JPEG & PNG files are still sent byte for byte.
+6. **No trained model on disk** now gives a warning & a note with the build commands.
+
+#### Old live path against new
+
+ALDE = mean |ln(pred / true)|; median is of the same error. "Range" = share of true weights inside +-1 (68%) or +-1.96 (95%) log-stds. "Typical log-std" is the median width. Last column: change in ALDE with a paired bootstrap 95% interval (objects, seed 0, 4000 draws; negative = new is better). HILO, Physics 101, household & YCB-14 use the default bundle; ABO-484 (the ABO-500 objects whose listing passes the limits) uses B32's clean one.
+
+Combined guess, size given:
+
+| set | n | ALDE old | ALDE new | median old | median new | 68% range old | new | 95% range old | new | typical log-std old | new | new - old, paired |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| HILO | 237 | 0.600 | 0.581 | 0.431 | 0.411 | 74% | 69% | 94% | 96% | 0.80 | 0.73 | -0.018 [-0.034, -0.004] |
+| Physics 101 | 101 | 0.794 | 0.754 | 0.576 | 0.548 | 75% | 68% | 92% | 94% | 0.82 | 0.83 | -0.040 [-0.082, -0.002] |
+| household | 56 | 0.301 | 0.296 | 0.257 | 0.257 | 95% | 86% | 100% | 98% | 0.66 | 0.52 | -0.005 [-0.014, +0.001] |
+| these three pooled | 394 | 0.607 | 0.585 | 0.430 | 0.421 | 77% | 71% | 94% | 96% | 0.78 | 0.70 | -0.022 [-0.037, -0.009] |
+| ... of them, unfamiliar photo | 142 | 0.728 | 0.667 | 0.608 | 0.541 | 82% | 77% | 98% | 97% | 1.35 | 1.05 | -0.061 [-0.101, -0.023] |
+| ABO-484 clean | 484 | 0.367 | 0.370 | 0.286 | 0.285 | 73% | 65% | 94% | 91% | 0.45 | 0.38 | +0.003 [-0.001, +0.008] |
+| YCB-14 | 14 | 0.571 | 0.547 | 0.417 | 0.406 | 93% | 86% | 100% | 100% | 1.34 | 1.00 | -0.024 [-0.097, +0.059] |
+
+Estimator alone (`vision=False`), size given:
+
+| set | n | ALDE old | ALDE new | median old | median new | 68% range old | new | 95% range old | new | typical log-std old | new | new - old, paired |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| HILO | 237 | 0.645 | 0.592 | 0.464 | 0.454 | 73% | 76% | 95% | 96% | 0.80 | 0.80 | -0.053 [-0.084, -0.024] |
+| Physics 101 | 101 | 0.988 | 0.918 | 0.584 | 0.541 | 64% | 70% | 86% | 86% | 0.82 | 0.82 | -0.070 [-0.153, +0.004] |
+| household | 56 | 0.421 | 0.387 | 0.340 | 0.340 | 84% | 86% | 98% | 98% | 0.66 | 0.66 | -0.034 [-0.105, +0.003] |
+| these three pooled | 394 | 0.701 | 0.646 | 0.463 | 0.459 | 72% | 76% | 93% | 94% | 0.78 | 0.78 | -0.055 [-0.084, -0.028] |
+| ... of them, unfamiliar photo | 142 | 0.875 | 0.723 | 0.620 | 0.567 | 74% | 85% | 96% | 97% | 1.35 | 1.35 | -0.152 [-0.234, -0.078] |
+| ABO-484 clean | 484 | 0.416 | 0.417 | 0.308 | 0.306 | 72% | 72% | 89% | 89% | 0.45 | 0.45 | +0.001 [-0.003, +0.008] |
+| YCB-14 | 14 | 0.643 | 0.464 | 0.539 | 0.331 | 86% | 86% | 100% | 100% | 1.34 | 1.34 | -0.178 [-0.312, -0.061] |
+
+No size given (old = the estimator alone, new = combined):
+
+| set | n | ALDE old | ALDE new | median old | median new | 68% range old | new | 95% range old | new | typical log-std old | new | new - old, paired |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ABO-484 clean | 484 | 0.532 | 0.464 | 0.392 | 0.327 | 65% | 65% | 92% | 91% | 0.55 | 0.46 | -0.068 [-0.101, -0.035] |
+
+The 5 ABO-500 objects whose size is now refused (old = that size used, new = photo only):
+
+| set | n | ALDE old | ALDE new | median old | median new | 68% range old | new | 95% range old | new | typical log-std old | new | new - old, paired |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| refused sizes | 5 | 12.694 | 0.798 | 15.102 | 0.965 | 0% | 60% | 0% | 100% | 0.95 | 1.13 | -11.896 [-14.137, -7.415] |
+
+#### What it says
+
+- **Nothing got clearly less accurate.** The center change lowers pooled ALDE by 0.022 on the three sets, all of it from the 142 unfamiliar photos (0.061 there). ABO-484 is flat, as expected: almost none of its photos are unfamiliar. On YCB-14 the combined guess cannot be told apart from before (14 objects).
+- **The ranges are narrower on most sets, & that has a cost on ABO.** Pooled over the three sets, 68% coverage goes from 77% to 71% & 95% coverage from 94% to 96%, both close to nominal. On ABO-484 they drop from 73% to 65% & from 94% to 91%, slightly too narrow. The formula treats the two guesses' errors as partly separate; where they share a bias, agreement is overrated.
+- **Without a size, combining helps by 0.068** on ABO-484, which is B32's finding again on the same objects, not a second confirmation.
+- **Without a size, keeping the center is mixed** (estimator alone, checked in passing): ALDE goes 0.783 -> 0.826 on HILO, 1.770 -> 1.609 on Physics 101, 0.601 -> 0.613 on household. Slightly better pooled, but not a clear win; there is no cached photo-only vision answer for these sets, so the combined guess was not scored.
+
+#### Checks
+
+- Published rows still come out of the old functions: `b30 --score`, `b31 --score`, `b32 --score` & `bench_v1_mass --score` on the saved files give the B30, B31, B32 & Benchmark v1 numbers. Recomputing the old rule from stored embeddings matches the saved estimator answers to 0.0011 in ln units (the embeddings are stored rounded).
+- All 894 benchmark photos (HILO, Physics 101, household, ABO-500) are read pixel for pixel as before, & all 1,394 saved vision answers for them are still found in the cache with today's requests.
+- The benchmark functions (`b29.estimator_answer`, `b32.estimator_answer`) ask for the old rule explicitly (`as_published=True`). `external`, `run_v2` & `run_image2mass` score the live rule, so a rerun of their "familiarity check" rows will differ from the B17 & B20 tables.
+
+Limits: photo rotation, transparency & WebP are covered by tests with made-up pictures, not scored here; the sets are small & very different, so pooled numbers lean on HILO; objects are treated as independent.
+
+Reproduce: `uv run python -m physest.estimator.b35 --cache` (about a minute; needs the data, result files & bundles its docstring lists).
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
