@@ -251,6 +251,11 @@ class Simulator:
         set_box_params(model, params)
         return model
 
+    def blocked(self, states, pusher_xy):
+        """Where the pusher's spot is taken by the box; see `pusher_blocked`. A
+        world of another shape (payoff/bench_v1.py) overrides this."""
+        return pusher_blocked(states, pusher_xy, self.size)
+
     def push(self, models, states, pusher_xy, force_xy, whole_path=False):
         """Do one push in each of n simulations. Returns the n states after it.
 
@@ -268,7 +273,7 @@ class Simulator:
         """
         states = np.array(states, dtype=float)
         n = len(states)
-        blocked = pusher_blocked(states, pusher_xy, self.size)
+        blocked = self.blocked(states, pusher_xy)
         states[:, PUSHER_XY] = pusher_xy
         states[:, PUSHER_VEL] = 0.0
         states[blocked, PUSHER_XY] = [100.0, 100.0]

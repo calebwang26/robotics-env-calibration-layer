@@ -150,7 +150,7 @@ def replay_part_b(objects, checkpoints, data_dir=os.path.join("data", "ycb"), ou
         estimate, trace = pipeline.run_pipeline(
             query, blocked_domains=ycb_mass.BLOCKED_DOMAINS, client=client,
             cache=Cache(os.path.join(data_dir, "search_cache")),
-            estimator_checkpoints=checkpoints)
+            estimator_checkpoints=checkpoints, vision=False)   # replays make no API call (C1 is off)
         if client.refused or "mass" not in estimate.params:
             raise RuntimeError(f"{obj['scan']}: not a clean replay: {trace.errors} "
                                f"{trace.fallback}")

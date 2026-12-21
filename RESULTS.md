@@ -2863,6 +2863,180 @@ uv run --env-file .env python -m physest.search.smoke_pipeline --set heldout4 --
 uv run --env-file .env python -m physest.search.smoke_pipeline --set heldout4 --cache-dir data/b28/cache --trace-dir data/b28/traces_photo --reverse-image
 ```
 
+### B29: classify then weigh vs the estimator vs direct reasoning (2026-12-20)
+
+Question: on objects nobody looked up, which way of guessing weight is best? Rules (written & committed before any paid call): `docs/b29_rules.md`. Code: `physest/estimator/b29.py`.
+
+- **Estimator:** `predict` with the default bundle (ABO + image2mass), photo & measured size.
+- **Classify then weigh:** Haiku (`claude-haiku-5-5`) sees only the photo & names a fine-grained category & materials. The text is matched, with SigLIP 2's text tower, to the 30 nearest ABO training-listing titles (31k listings, ABO-500 & validation rows removed). Weight = their median bbox density x the measured box; range = their 16th to 84th percentiles.
+- **Direct reasoning:** a separate Haiku call sees the photo & the measured size, reasons about parts & materials, & gives a weight & a 68% range.
+- Sets: HILO 237 objects (all with a view photo), Physics 101 100 (catalogue photo; box = cube of the measured volume), image2mass household 56 (photo `_1`). No subsets. 393 of 394 objects scored (Physics 101 `foam_05`: the vision answer failed to parse even after the retry).
+- e = |ln(pred / true)|: 0.69 is a factor of 2, 0.41 a factor of 1.5. "Range" = share of objects whose true weight fell inside the method's stated ~68% range.
+
+| set | method | n | median e | mean e | within 1.5x | within 2x | truth in range |
+|---|---|---|---|---|---|---|---|
+| HILO | estimator | 237 | 0.46 | 0.64 | 43% | 66% | 73% |
+| HILO | classify then weigh | 237 | 0.76 | 0.89 | 29% | 48% | 66% |
+| HILO | direct reasoning | 237 | 0.48 | 0.70 | 45% | 66% | 47% |
+| Physics 101 | estimator | 100 | 0.57 | 0.96 | 41% | 57% | 65% |
+| Physics 101 | classify then weigh | 100 | 2.29 | 2.20 | 6% | 13% | 31% |
+| Physics 101 | direct reasoning | 100 | 0.66 | 0.75 | 31% | 53% | 36% |
+| household | estimator | 56 | 0.34 | 0.42 | 57% | 86% | 84% |
+| household | classify then weigh | 56 | 0.88 | 1.02 | 30% | 43% | 66% |
+| household | direct reasoning | 56 | 0.35 | 0.38 | 59% | 88% | 48% |
+| pooled | estimator | 393 | 0.46 | 0.69 | 45% | 67% | 72% |
+| pooled | classify then weigh | 393 | 0.99 | 1.24 | 23% | 38% | 57% |
+| pooled | direct reasoning | 393 | 0.48 | 0.67 | 43% | 66% | 44% |
+
+Examples of what the vision model called things (method 2's input, with the nearest training title it matched): "white plastic hand scoop with a short scoop bowl & a long cylindrical handle" -> "AmazonBasics Light-Weight Plastic Cutlery Set"; "desktop stapler (light grey full-size staple press), molded plastic body" -> "AmazonBasics Plastic Desk Organizer Bundle"; "expanded polystyrene foam block" -> a protein shaker bottle (wrong); "capacitive stylus pen" -> "AmazonBasics Stylus Pen for Touchscreen Tablet Devices". The categories are good; the table lookup is where it goes wrong.
+
+#### What it says
+
+- **Classify then weigh is clearly the worst:** about twice the error of the other two (pooled median 0.99 vs 0.46 & 0.48), & on Physics 101 it is off by a factor of 10 in the middle (median predicted / true 0.11). It under-predicts everywhere (median predicted / true 0.65 on HILO, 0.67 on household).
+- **The estimator & direct reasoning are a tie on accuracy.** The estimator is ahead on Physics 101 (0.57 vs 0.66) & pooled by a hair (0.46 vs 0.48); direct is ahead by a hair on household & is the only one with a lower mean error pooled (0.67 vs 0.69). None of these gaps is bigger than the noise at these sizes.
+- **They differ on the stated range.** The estimator's ~68% range holds the truth 72% of the time pooled (65% to 84% per set); direct reasoning's holds it only 44% (36% to 48%), so its ranges are too narrow by about half. For a planner that needs a trustworthy spread, the estimator is better; for a bare number, Haiku looking at the photo & the size is about as good as a trained head.
+- **Why classify then weigh fails (a diagnosis, not tested further):** ABO is furniture & household goods, & its titles are marketing text (brands, pack sizes, languages), so the 30 nearest titles to "ceramic ramekin" or "foam block" are often unrelated products (a protein shaker, a luggage set). The median density of an unrelated product is not the density of the object. Listing boxes also carry packaging air, so densities from them under-predict objects that fill their box (Physics 101's cube stand-in fills it completely).
+
+#### Limits
+
+- Small sets, one run each, no confidence intervals; differences under about 0.05 in median e are not a ranking.
+- HILO's objects are coated matte white, so the vision model had no material cue (it said so, & guessed from shape).
+- Haiku may have seen these products or datasets in training (household items, Physics 101 photos), which would flatter methods 2 & 3 & not the estimator's training; it is also not the strongest model, so a larger model could do better on method 3.
+- Method 2's table only has ABO (image2mass has no titles), so it is weakest for small everyday items. A better match (product-type labels, or a reranker) was not tried: the rules were fixed before the run.
+- Physics 101's box is the cube of the measured volume, not a real bounding box; this hurts method 2 most.
+- Crash fix, stated: 106 vision answers (mostly the direct call) were cut off at `max_tokens=600` in the first run; failed parses are now retried once with `max_tokens=3000`. Prompts & the rules were not changed, & answers that parsed the first time were kept as they were. A text-tower API change (`get_text_features` returns an output object) was also fixed before any prediction was looked at.
+- Spend (ledger): 894 requests in total (106 of them the retries), $0.21 for everything including the 3-object cost check.
+
+Reproduce: `uv run --env-file .env python -m physest.estimator.b29` (needs the ABO + image2mass bundle & the test-set photos under `data/`), then `... b29 --score`.
+
+### B30: does combining two weight guesses beat each alone? (2026-12-20)
+
+Rules: `docs/b30_rules.md` (committed before any paid call). Code: `physest/estimator/b30.py`. Same two guesses as B29, rerun
+as merged (estimator; Haiku reasoning from photo & size), then combined in log space. C1 = mean of the two log masses with
+the estimator's log-std (primary). C2 = precision-weighted (secondary). 394 objects (B29's 393 plus one that only failed
+B29's classify step); all four methods scored on the same objects. Spend $0.14.
+
+| set | method | n | median e | mean e | within 1.5x | within 2x | truth in range |
+|---|---|---|---|---|---|---|---|
+| hilo | estimator | 237 | 0.46 | 0.64 | 43% | 66% | 73% |
+| hilo | direct | 237 | 0.50 | 0.71 | 43% | 65% | 45% |
+| hilo | C1 | 237 | 0.43 | 0.60 | 48% | 65% | 74% |
+| hilo | C2 | 237 | 0.43 | 0.63 | 47% | 67% | 42% |
+| phys101 | estimator | 101 | 0.58 | 0.99 | 41% | 56% | 64% |
+| phys101 | direct | 101 | 0.62 | 0.70 | 39% | 58% | 40% |
+| phys101 | C1 | 101 | 0.58 | 0.79 | 36% | 57% | 75% |
+| phys101 | C2 | 101 | 0.58 | 0.75 | 33% | 63% | 31% |
+| household | estimator | 56 | 0.34 | 0.42 | 57% | 86% | 84% |
+| household | direct | 56 | 0.26 | 0.32 | 71% | 93% | 57% |
+| household | C1 | 56 | 0.26 | 0.30 | 70% | 93% | 95% |
+| household | C2 | 56 | 0.25 | 0.30 | 79% | 91% | 48% |
+| **pooled** | estimator | 394 | 0.46 | 0.70 | 45% | 66% | 72% |
+| **pooled** | direct | 394 | 0.46 | 0.65 | 46% | 67% | 45% |
+| **pooled** | **C1** | 394 | **0.43** | 0.61 | 48% | 67% | **77%** |
+| **pooled** | C2 | 394 | 0.42 | 0.62 | 48% | 69% | 40% |
+
+Paired, mean e(C1) - e(other) with a 95% bootstrap interval over objects (seed 0, 4000; negative = C1 better):
+
+| comparison | pooled | HILO | Physics 101 | household |
+|---|---|---|---|---|
+| C1 vs estimator | -0.094 [-0.144, -0.044] | -0.045 [-0.107, +0.017] | -0.194 [-0.312, -0.079] | -0.120 [-0.201, -0.056] |
+| C1 vs direct | -0.045 [-0.095, +0.007] | -0.111 [-0.174, -0.050] | +0.095 [-0.024, +0.223] | -0.015 [-0.079, +0.046] |
+
+#### What it says
+
+- **C1 beats the estimator alone, clearly:** 0.094 lower mean error pooled, interval excludes 0 (better on all three sets, interval excludes 0 on two).
+- **C1 vs direct is a lean, not a win:** 0.045 lower pooled, interval just touches 0 [-0.095, +0.007]. Better on HILO, worse (not significantly) on Physics 101, a wash on household. The median error moves 0.46 -> 0.43, a small step.
+- **C1's range is the best of the four:** truth inside 77% (nominal about 68%), as the estimator's own log-std is kept & the centre is better.
+- **C2 (precision weighting) is not better than C1** on accuracy (median 0.42 vs 0.43, mean 0.62 vs 0.61) & its range is too tight (truth inside only 40%), because direct's stated ranges are narrow & overconfident (45% coverage) so C2 trusts them too much. C1 is the one to use.
+- **Verdict:** averaging helps, mostly by pulling the estimator toward the direct answer; against direct alone the gain is small & not clear-cut. Worth keeping C1 only if confirmed on fresh objects.
+
+#### Limits
+
+- These are the SAME objects B29 reported on; the combination was chosen after seeing B29's tie. A gain here needs confirming on fresh objects before it is believed.
+- Haiku answers vary a little between runs: the direct answers here are a fresh run (not B29's, whose cache was deleted), so numbers differ slightly from B29's (e.g. 0.46 vs 0.48 median for direct).
+- Physics 101 uses a cube from the measured volume as its size (not the true box); HILO objects are matte white. Objects in the three sets differ a lot in count (237, 101, 56), so pooled numbers lean on HILO.
+- Crash fixes: the first run lost 5 estimator answers (then 2) to threads racing on a lazy `transformers` import; the imports now happen once before the thread pool & the run was repeated (vision answers came from the cache, no extra spend). No prompt or rule was changed.
+- Only 394 objects & one weight-guessing model; the bootstrap treats objects as independent.
+
+Reproduce: `uv run python -m physest.estimator.b30 --score` (after the paid run, `uv run --env-file <.env> python -m physest.estimator.b30`).
+
+### B31: our weight guessing on ABO-500, next to published numbers (2026-12-20)
+
+Rules fixed before any paid call: `docs/b31_rules.md`. Code: `physest/estimator/b31.py` (B29/B30 code unchanged). Spend $0.21 (677 requests, `claude-haiku-5-5`); one run, no crash fixes, no failed answers (500 of 500 objects, all three methods).
+
+Setup: ABO-500's 100 test objects (headline) & all 500. One input photo per object: the listing's main catalogue photo. Size: the listing's own length/width/height. Metrics as NeRF2Physics defines them (natural log, mean over objects). The published rows are copied from their papers' tables, so they use THEIR inputs, & differ among themselves in object set (see the rules file).
+
+| Method | objects | ALDE | ADE (kg) | APE | MnRE | source |
+|---|---|---|---|---|---|---|
+| NeRF2Physics | test, 100 | 0.771 | 8.730 | 1.061 | 0.552 | published, their inputs: 30 posed views + NeRF (their Table 1) |
+| NeRF2Physics (re-run) | 500 per PUGS | 0.736 | 12.725 | 1.040 | 0.564 | published, their inputs (PUGS Table I) |
+| PUGS | 500 per PUGS | 0.661 | 9.461 | 0.767 | 0.576 | published, their inputs: calibrated multi-view + 3D Gaussians |
+| VoMP | not stated | 0.631 | 8.433 | 0.887 | 0.576 | published, their inputs (via Gen2Physics Table 1) |
+| Gen2Physics | not stated | 0.651 | 8.447 | 1.170 | 0.600 | published, their inputs: generated meshes (its own Table 1) |
+| **Ours: estimator** | test, 100 | 0.374 | 5.212 | 0.461 | 0.714 | 1 photo + listed size |
+| **Ours: vision model direct** | test, 100 | 0.445 | 4.743 | 0.486 | 0.673 | 1 photo + listed size |
+| **Ours: C1** | test, 100 | 0.361 | 3.938 | 0.404 | 0.720 | 1 photo + listed size |
+| Ours: estimator / direct / C1 | all 500 | 0.462 / 0.553 / 0.470 | 4.917 / 4.962 / 4.189 | 0.498 / 0.585 / 0.474 | 0.724 / 0.697 / 0.729 | 1 photo + listed size |
+
+Truth inside our stated ~68% range (test, 100): estimator 72%, direct 46%, C1 67%. Median |ln(p/t)| on test: 0.36 / 0.37 / 0.33.
+
+**Training check:** 0 of the 500 ABO-500 ids are in the ABO train or validation pools the estimator used (printed by the run). image2mass has no Amazon ids, so that side was checked only by photo similarity.
+
+**Near-copy problem (important).** ABO lists variants of one product under different ids, often with the same photo & weight. 82 of the 100 test objects (409 of 500) have a training photo at embedding similarity >= 0.9; the default bundle was trained with these in (B15's "standard" protocol), & the checkpoint was not retrained. Where the near-copy is the same product with the same weight, that is partly memorising the answer. On the 18 test objects with no near-copy: estimator ALDE 0.525 (APE 0.834, MnRE 0.649), direct 0.488, C1 0.439 (MnRE 0.679), range hit 78% / 50% / 72%. On the 87 of 500 without: 0.418 / 0.423 / 0.377. The no-near-copy numbers are the more honest ones for the estimator, but n = 18 is small (no interval computed).
+
+**Verdict on comparability.** Not like-for-like, so no claim of "beating" the published methods. (1) They get no weight labels from ABO & use multi-view reconstructions (some may recover scale from dimensions or a VLM); we give a single photo plus the true box, which carries most of the information about mass. (2) Our estimator is trained on ~28k other ABO listings (& image2mass) with near-copies of the test products; they are zero-shot (NeRF2Physics' own regressor aside). (3) The direct vision-model guess, which has no ABO training, reaches ALDE 0.445 on test, also below the published numbers, which says that single photo + exact size is simply an easier input than what they use. What the table does show: with a size given, a photo-based guess lands near 0.4 to 0.5 ALDE on this benchmark; on objects with no near-copy the estimator is no better than the vision model alone (0.525 vs 0.488), so C1's gain over the estimator comes mostly from the no-copy cases.
+
+Limits: published numbers read via a page summariser (their text & tables, not re-derived; VoMP's own paper was not read; the test/all-500 split behind VoMP & Gen2Physics numbers is unstated); one run, no bootstrap intervals; 100 test objects; Haiku answers vary a little between runs; photos are 256 px catalogue images (ABO's own).
+
+Reproduce: `uv run python -m physest.estimator.b31 --score` (paid run: `uv run --env-file <.env> python -m physest.estimator.b31`).
+
+### B32: a clean ABO-500 comparison, with & without the size (2026-12-21)
+
+Rules fixed before any paid call or score (commit 1335fa2): `docs/b32_rules.md`. Code: `physest/estimator/b32.py`, the `--drop-abo500-copies` flag of `run_image2mass.py`. Spend $0.07 (one run of 472 requests plus a 3-object check, `claude-haiku-5-5`; version "size given" re-used B31's cached answers); one run, no crash fixes, no failed answers (500 of 500, all methods, both versions).
+
+**The clean bundle.** Same recipe & seeds as the default (ABO + image2mass, family split, seed 0), then every product that is a near-copy of ANY of the 500 ABO-500 objects removed (photo similarity >= 0.9, B31's rule, or the same listing title): ABO train 28,872 -> 25,741 (3,131 removed: 3,114 by photo, 5 by title, 12 both), ABO validation 2,608 -> 2,396 (212), image2mass train 128,958 -> 128,893 (65), image2mass validation 14,191 -> 14,186 (5). **3,413 products removed in all** (11% of ABO's, 0.05% of image2mass's). Validation ALDE 0.418 with size / 0.552 photo only (default: 0.430 / 0.549; different validation sets, so about equal). Training took 231 s on the M1 Pro (heads 70 s & 60 s; the rest is loading embeddings & building families). Saved to `checkpoints/b32_clean` (git-ignored; image2mass-trained, non-commercial only).
+
+**Two versions.** *Size given* = B31's setup (one catalogue photo + the listing's own box; vision model B29's direct prompt, unchanged). *Size not given* = the estimator's photo-only head; the vision model sees the photo alone with a new prompt (written in the rules before any call); C1 combines those two. Metrics as the papers define them (natural log, means over objects).
+
+| Method | objects | ALDE | ADE (kg) | APE | MnRE | source |
+|---|---|---|---|---|---|---|
+| NeRF2Physics | test, 100 | 0.771 | 8.730 | 1.061 | 0.552 | published, their inputs: 30 posed views + NeRF (their Table 1) |
+| NeRF2Physics (re-run) | 500 per PUGS | 0.736 | 12.725 | 1.040 | 0.564 | published (PUGS Table I) |
+| PUGS | 500 per PUGS | 0.661 | 9.461 | 0.767 | 0.576 | published: calibrated multi-view + 3D Gaussians |
+| VoMP | not stated | 0.631 | 8.433 | 0.887 | 0.576 | published (via Gen2Physics Table 1) |
+| Gen2Physics | not stated | 0.651 | 8.447 | 1.170 | 0.600 | published: generated meshes |
+| **Ours, size given: estimator** | test, 100 | 0.410 | 4.020 | 0.409 | 0.699 | 1 photo + listed size, clean bundle |
+| **Ours, size given: vision model** | test, 100 | 0.445 | 4.743 | 0.486 | 0.673 | same |
+| **Ours, size given: C1** | test, 100 | 0.370 | 3.569 | 0.376 | 0.715 | same |
+| Ours, size given: estimator / vision / C1 | all 500 | 0.519 / 0.553 / 0.490 | 5.033 / 4.962 / 4.401 | 0.475 / 0.585 / 0.451 | 0.692 / 0.697 / 0.716 | same |
+| **Ours, size not given: estimator** | test, 100 | 0.567 | 5.452 | 0.547 | 0.641 | 1 photo only, clean bundle |
+| **Ours, size not given: vision model** | test, 100 | 0.535 | 5.352 | 0.650 | 0.648 | same |
+| **Ours, size not given: C1** | test, 100 | 0.500 | 4.488 | 0.497 | 0.660 | same |
+| Ours, size not given: estimator / vision / C1 | all 500 | 0.556 / 0.516 / 0.486 | 6.403 / 6.055 / 5.533 | 0.525 / 0.645 / 0.504 | 0.637 / 0.670 / 0.673 | same |
+
+Truth inside our stated ~68% range, test (100): size given 73% / 46% / 73% (estimator / vision / C1); size not given 63% / 46% / 63%. All 500: 72% / 53% / 72% & 64% / 49% / 71%. Median |ln(p/t)|, test: 0.31 / 0.37 / 0.30 & 0.39 / 0.37 / 0.38.
+
+**Paired bootstrap, mean e(C1) - e(other) in ln units, 95% interval (over objects, seed 0, 4000 draws; negative = C1 better):**
+
+| | C1 vs estimator | C1 vs vision model |
+|---|---|---|
+| size given, test (100) | -0.040 [-0.090, +0.008] | -0.075 [-0.125, -0.027] |
+| size given, all 500 | -0.029 [-0.054, -0.002] | -0.063 [-0.090, -0.036] |
+| size not given, test (100) | -0.066 [-0.132, +0.002] | -0.035 [-0.096, +0.023] |
+| size not given, all 500 | -0.071 [-0.101, -0.042] | -0.030 [-0.057, -0.001] |
+
+**What it says.**
+- **Removing the near-copies costs the estimator about 0.04 ALDE on the test split** (size given: 0.374 with them, B31, to 0.410 without; C1 0.361 to 0.370; all 500: 0.462 to 0.519). The estimator still scores far better than the published methods, so most of its edge is not memorisation. (B31's 0.525 for the 18 test objects that had no near-copy is on a different, harder set of objects & is not comparable with 0.410 on all 100.)
+- **C1 is the best of the three in all four settings, but the margins are small.** Against the vision model it is clearly better with the size given (test & 500) & marginally on 500 without; against the estimator the 100-object intervals include 0 (just) & the 500-object ones exclude it. On 100 objects the data cannot separate C1 from its better half.
+- **Without the size the estimator is the weakest member** (0.567 test) & the vision model, which must also guess the scale, is about level with it; C1 gains most from the pairing here (-0.07 on 500 against the estimator). The range is better calibrated too (71% of truths inside on 500).
+
+**Verdict on comparability.** Closer than B31 but still not like-for-like, so no claim of "beating" the published methods. (1) Leakage is reduced, not shown to be gone: by B31's rule no product with a similar photo or the same title remains in training, but ABO-500 & our training data are the same kind of Amazon catalogue listings (same sellers, photo style, & weight conventions), the 0.9 rule can miss a differently photographed variant, & the vision model (Haiku) may have seen these products. The published methods are zero-shot on ABO-500 with no such catalogue training. (2) Inputs differ: they use 30 posed views reconstructed in 3D; we use ONE 256 px catalogue photo. "Size not given" is the closer setting (they are not listed as receiving a box), though a multi-view model can recover scale in ways we cannot; "size given" adds the exact box, which carries most of the information about mass. (3) Their object sets for the 500-object rows are as stated in PUGS & Gen2Physics, whose splits are not fully stated; their numbers are read from the papers' tables, not re-run. The fair reading: a catalogue-trained one-photo estimator with a vision-model second opinion is about 0.5 ALDE with no size & about 0.4 to 0.5 with it, below the published 0.63 to 0.77, but the comparison mixes training regimes & inputs.
+
+Limits: 100 test objects; one run (Haiku answers vary a little between runs); the vision model's photo-only prompt was written once (no variants tried); published numbers copied from papers; one training seed for the clean bundle (differences of about 0.02 ALDE are noise, per B20).
+
+Reproduce: `uv run python -m physest.estimator.run_image2mass --drop-abo500-copies --out-both checkpoints/b32_clean` (4 min), then `uv run --env-file <.env> python -m physest.estimator.b32` (paid, $0.07) & `uv run python -m physest.estimator.b32 --score`.
+
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
@@ -3156,6 +3330,35 @@ Open-loop mean error in cm, 30 draws each:
 
 Reproduce (needs B27's caches & photos in `data/ycb/`, & the estimator's heads): the commands are in `payoff/README.md`.
 
+### C6 with Part A's editor: Part B -> editor -> pushing task (2026-12-20)
+
+**Run.** `uv run python -m payoff.real_objects --editor checkpoints/c6_editor_300k.pt --processes 7`, C6's exact design (18 weighed YCB objects x 30 draws, same seeds), with Titanicspike's editor trained in C6's world (A17, #58; checkpoint sent by Titanicspike, not in git, loaded as plain weights). One run, 28 minutes on the M1 Pro, no API calls. The CMA-ES rows reproduce C6's published numbers exactly.
+
+**Open-loop mean distance from the target, cm** (closed-loop in brackets), all 18 objects:
+
+| start | no calibration | CMA-ES, 2 pushes (104 worlds) | editor, 2 pushes (6 worlds) | CMA-ES, 5 pushes (304) | editor, 5 pushes (6) |
+|---|---|---|---|---|---|
+| defaults | 43.7 (44.5) | 10.8 (4.7) | 7.7 (2.4) | 6.3 (1.9) | 6.4 (2.1) |
+| Part B | 18.8 (13.1) | 9.0 (3.1) | 7.1 (2.0) | 5.4 (1.3) | 5.6 (1.4) |
+
+Truth: 1.1 (0.5). Not pushing: 25.3.
+
+**Paired differences, open-loop, intervals over objects** (positive: the second lands closer):
+
+| first | second | all 18 | without the 2 markers |
+|---|---|---|---|
+| Part B + CMA-ES, 2 pushes | Part B + editor, 2 pushes | 1.9 [0.9, 2.9] | |
+| defaults + editor, 2 pushes | Part B + editor, 2 pushes | 0.6 [-0.4, 1.6] (closed-loop 0.4 [0.1, 0.8]) | 0.2 [-0.7, 1.2] |
+| defaults + editor, 5 pushes | Part B + editor, 5 pushes | 0.8 [-0.3, 2.2] | 0.5 [-0.6, 1.9] |
+
+(The defaults-vs-Part B editor rows were computed by the master agent from the raw results after the run, with the same bootstrap over objects; the rest are the script's own tables.)
+
+**Mass error after calibration (median):** editor 4% (2 pushes) & 2 to 3% (5 pushes) from either start, against 22 to 29% & 8% for CMA-ES.
+
+**Verdict.** The whole pipeline works with the editor, & the editor is the better calibrator at 2 pushes: closer landings & far better numbers with 6 simulations instead of 104; at 5 pushes it ties CMA-ES. Once the editor calibrates, Part B's starting guess adds little: 0.2 to 0.8 cm open-loop, not shown with confidence; a small closed-loop gain at 2 pushes. Part B's clear value remains the case where nothing can be pushed first (18.8 vs 43.7 cm).
+
+**Limits.** Same as C6: the simulator plays reality (no model mismatch, the easy case for a learned editor), only mass & size are measured, Part B's search was tuned on these objects, & C3's default ignores size. The editor was trained on a broad range around defaults, so starting from defaults is in-distribution for it.
+
 ### C7: calibration with Part B's estimate as a prior (MAP) against plain fitting (2026-12-20)
 
 **No. With 2 test pushes, calibrating by maximum a posteriori does not beat C6's plain fit, from Part B or from defaults, & it does not keep good Part B masses from getting worse (median error 7% before, 19% after plain fit, 20% after MAP).** Part B + MAP against Part B + plain fit: 0.2 cm [-0.9, 1.3] open-loop. Part B + MAP against defaults + MAP: 0.8 cm [-1.1, 2.5]. Neither interval excludes 0. The one clear gain is small & goes to defaults: 1.1 cm [0.3, 1.9] with 2 pushes. A check after the run shows why: in 32 of 32 episodes looked at, the 2-push answer scores worse on its own objective than the true numbers do, so the bottleneck is the search (104 simulated worlds), not what it scores.
@@ -3364,3 +3567,108 @@ Median over episodes (before = the starting estimate):
 - The returned std is still CMA-ES's final spread, not a tested uncertainty; only the means go to the planner.
 
 Reproduce: `uv run python -m payoff.search_fix --check` & `uv run python -m payoff.search_fix` (needs C6's Part B estimates in `data/payoff/part_b_ycb/`; see `payoff/README.md`).
+
+## Benchmark v1: the whole pipeline on 14 YCB objects it never saw (C10, 2026-12-20)
+
+**Mass guessing holds up on new objects: B30's combination C1 is best (median error 0.42, i.e. a factor of 1.5; truth inside its range for 13 of 14), & Part B's full pipeline is far better than the default (paired 0.95 lower mean error). The pushing task does not: once "reality" is the scanned shape with other contact settings, even planning with the true numbers lands 26.8 cm from the target on average, worse than not pushing at all (24.8 cm). Calibration recovers most of what a bad mass costs, the editor beats CMA-ES from defaults, & Part B adds nothing once you can push.**
+
+Rules: `docs/bench_v1_rules.md`, committed (`e977146`) before any paid call or result. Code: `payoff/bench_v1.py` (objects, reality world, pushing task), `eval/bench_v1_mass.py` (mass guesses). Everything else frozen as on `origin/main` `03c72a8`. One run, no crash fixes needed.
+
+### Objects
+
+YCB Table 2 rows not among C6's 18, after rules by category (no single mass, no scan, no closed Google 16k mesh, sets of pieces, deformables, free rollers, under 3 g) & two geometric rules (table size within 1.5x of the scan on every side; rests untouched for 1 s). **14 objects:** pitcher base, bowl, mug, plate, fork, spatula, wood block, scissors, Phillips & flat screwdriver, large & extra-large clamp, foam brick, dice (5 g to 729 g). Excluded by the geometric rules: banana, skillet lid, spoon, adjustable wrench, hammer (table size does not fit the scan), knife & medium clamp (tilt at rest). Search found a mass ("branded") for only 3: pitcher base, scissors, flat screwdriver; these are mostly generic objects, unlike C6's branded groceries.
+
+### Part 1: guessing the mass
+
+e = |ln(pred / true)|; ranges are each method's ~68% range. All 14 objects have all five answers.
+
+| objects | method | n | median e | mean e | within 1.5x | within 2x | truth in range |
+|---|---|---|---|---|---|---|---|
+| pooled | C3 default | 14 | 1.42 | 1.65 | 0% | 14% | 21% |
+| pooled | Part B (full pipeline) | 14 | 0.63 | 0.70 | 29% | 57% | 71% |
+| pooled | estimator alone | 14 | 0.54 | 0.64 | 36% | 64% | 86% |
+| pooled | direct (Haiku) | 14 | 0.50 | 0.70 | 43% | 71% | 29% |
+| pooled | **C1** | 14 | **0.42** | **0.57** | **50%** | **79%** | **93%** |
+| branded | Part B | 3 | 0.82 | 0.69 | 33% | 33% | 33% |
+| branded | C1 | 3 | 0.16 | 0.30 | 67% | 100% | 100% |
+| not branded | Part B | 11 | 0.60 | 0.70 | 27% | 64% | 82% |
+| not branded | C1 | 11 | 0.50 | 0.65 | 45% | 73% | 91% |
+
+Paired mean e differences, 95% bootstrap over objects (negative = first better): C1 vs estimator -0.07 [-0.26, +0.13]; C1 vs direct -0.13 [-0.38, +0.10]; Part B vs C1 +0.13 [-0.10, +0.36]; **Part B vs default -0.95 [-1.55, -0.45]**.
+
+- **C1 repeats B30's ranking on fresh objects:** best on every summary, with an honest range (93% inside a ~68% range: if anything too wide). With 14 objects none of its leads over the estimator or direct is shown by the intervals.
+- **Search barely helps these objects.** On the 11 without a search hit Part B *is* the estimator (same answers). On the 3 hits search was worse than the photo methods: the scissors page gave 243 g for 82 g, the pitcher base 406 g for 178 g. Direct reasoning got all three within 1.5x.
+- **Direct's ranges are again too narrow** (29% inside), as in B29 & B30.
+- Worst cases: spatula (52 g; estimator 365 g), foam brick (28 g; direct 450 g), the two clamps (direct 40 g for 125 g & 202 g).
+
+### Part 2: the pushing task, reality differing from the planner
+
+Reality is a separate MuJoCo world: the object's scan (convex hull, standing as scanned), its measured mass, center of mass & inertia from the mesh, contact changed from the planner's (pusher friction 0.5 not 0.3, spinning friction on the table, pyramidal cone), & `envs/noise.py` camera noise on the test pushes (2 mm & 1 degree per frame plus 2 mm per push). The planner, CMA-ES & the editor still use a box of the table's size. 30 draws per object (friction 0.2 to 0.8 & target), 420 episodes, 15 rows, 25.9 minutes on 7 processes.
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | lost |
+|---|---|---|---|---|---|---|
+| truth (the mismatch floor) | 26.8 [16.5, 38.9] | 12.8 | 4% | 16% | 28.5 [15.1, 44.3] | 22% |
+| truth + 5 pushes, CMA-ES | 28.2 [19.0, 39.2] | 15.2 | 3% | 16% | 31.1 [18.1, 46.6] | 25% |
+| truth + 5 pushes, editor | 27.7 [19.1, 38.5] | 15.4 | 2% | 15% | 27.7 [16.1, 42.6] | 20% |
+| defaults | 70.5 [57.9, 82.5] | 100.0 | 0% | 51% | 74.3 [62.1, 86.1] | 65% |
+| defaults + 2 pushes, CMA-ES | 34.2 [25.9, 44.8] | 19.0 | 0% | 19% | 34.4 [23.0, 48.6] | 24% |
+| defaults + 2 pushes, editor | 32.0 [23.1, 43.2] | 17.2 | 2% | 18% | 31.8 [20.7, 45.4] | 23% |
+| defaults + 5 pushes, CMA-ES | 34.0 [25.2, 45.0] | 18.1 | 1% | 20% | 34.7 [23.1, 47.6] | 26% |
+| defaults + 5 pushes, editor | 30.0 [21.4, 40.6] | 16.6 | 1% | 16% | 30.2 [19.5, 43.3] | 22% |
+| Part B | 59.2 [44.3, 73.2] | 57.2 | 1% | 42% | 62.5 [48.0, 76.4] | 51% |
+| Part B + 2 pushes, CMA-ES | 34.2 [25.3, 45.0] | 18.2 | 1% | 20% | 33.7 [22.6, 47.1] | 25% |
+| Part B + 2 pushes, editor | 31.8 [24.0, 41.0] | 16.8 | 1% | 18% | 32.9 [22.1, 46.1] | 24% |
+| Part B + 5 pushes, CMA-ES | 33.9 [25.8, 42.8] | 18.6 | 1% | 19% | 33.4 [23.7, 45.1] | 24% |
+| Part B + 5 pushes, editor | 31.1 [22.9, 40.7] | 17.2 | 1% | 17% | 32.6 [21.5, 45.6] | 24% |
+| (not pushing at all) | 24.8 | 24.9 | 0% | 0% | 24.8 | 0% |
+
+The truth + 2 pushes rows (27.4 & 29.7 cm) are in the run's output (`data/bench_v1/robot_run.txt`, not committed).
+
+Paired differences, open-loop (first minus second, cm), 95% bootstrap over the 14 objects:
+
+| comparison | open-loop | closed-loop |
+|---|---|---|
+| A. defaults vs Part B | 11.3 [-4.3, 28.4] | 11.8 [-2.7, 27.1] |
+| B. defaults vs Part B, + 2 pushes, CMA-ES | 0.0 [-3.3, 3.4] | 0.7 [-2.2, 3.7] |
+| B. defaults vs Part B, + 5 pushes, CMA-ES | 0.1 [-4.2, 4.8] | 1.2 [-2.9, 6.1] |
+| B. defaults vs Part B, + 2 pushes, editor | 0.2 [-3.6, 4.6] | -1.2 [-4.9, 2.6] |
+| B. defaults vs Part B, + 5 pushes, editor | -1.1 [-4.0, 1.6] | -2.4 [-5.6, 0.6] |
+| C. CMA-ES vs editor, Part B + 2 pushes | 2.4 [-0.7, 5.4] | 0.7 [-2.2, 4.0] |
+| C. CMA-ES vs editor, Part B + 5 pushes | 2.8 [-1.3, 6.8] | 0.8 [-3.2, 4.7] |
+| C. CMA-ES vs editor, defaults + 2 pushes | **2.2 [0.3, 4.2]** | 2.6 [-1.1, 6.1] |
+| C. CMA-ES vs editor, defaults + 5 pushes | **4.0 [1.3, 7.1]** | 4.4 [-0.2, 9.2] |
+| Part B vs Part B + 2 pushes, editor | **27.3 [9.7, 44.8]** | **29.6 [11.5, 47.7]** |
+| D. truth vs truth + 5 pushes, CMA-ES | -1.3 [-6.3, 3.4] | -2.6 [-6.7, 1.5] |
+| D. truth vs truth + 5 pushes, editor | -0.8 [-4.0, 2.9] | 0.9 [-3.5, 6.0] |
+| D. Part B + 5 pushes, editor vs truth | 4.3 [-0.4, 9.0] | 4.1 [-2.0, 10.3] |
+
+Per object, open-loop truth / Part B + 5 pushes, editor (cm): foam brick 6.7 / 8.2, large clamp 9.1 / 13.3, extra-large clamp 9.4 / 13.2, bowl 9.8 / 23.2, scissors 10.5 / 16.7, spatula 12.7 / 17.1, plate 14.5 / 20.6, mug 18.2 / 42.6, fork 24.6 / 28.9, pitcher base 32.7 / 36.2, wood block 39.6 / 49.7, dice 42.4 / 39.9, flat screwdriver 61.5 / 59.6, Phillips screwdriver 83.8 / 66.3.
+
+#### What it says
+
+- **The mismatch is the story.** In C6 (box reality) planning with the truth landed 1.1 cm away; here 26.8 cm, with 16% of episodes lost. Calibrating from the truth does not help (D: -1.3 & -0.8 cm, no difference shown): fitting four box numbers to a scanned shape does not buy back the shape. No row beats leaving the object where it is (24.8 cm). With this planner & this reality, the chain does not yet do the task.
+- **The damage is uneven.** Flat, low objects (foam brick, clamps, bowl, scissors, spatula, plate) land 7 to 15 cm off from the truth & 8 to 23 cm after Part B + 5 pushes. Objects that roll or tip are where it fails: the two screwdrivers (round handles; a roll past 30 degrees counts as lost by the rules), the tall wood block & pitcher, & the 16 mm dice. The mug's handle sticks out of the table's 8 cm footprint, so some of the planner's pushes land on it & are skipped.
+- **A. Part B without pushing:** 11.3 cm better than defaults, interval includes 0 (C6: shown). Part B's mean masses are far too high here (median 206% off as handed to the planner, because a wide lognormal's mean sits well above its median: the bowl's 385 g median becomes 967 g), so it loses less than defaults but still loses 42% of objects.
+- **B. Once you push, Part B adds nothing:** every defaults vs Part B difference after calibration is within 2.4 cm of 0, intervals include 0.
+- **C. The editor beats CMA-ES from defaults** (2.2 & 4.0 cm, intervals exclude 0) with 6 simulated worlds instead of 104 or 304, & leans the same way from Part B. Its parameters are also closer to the truth (mass median 33 to 41% off vs 46 to 68% for CMA-ES), even though neither can fit this reality well.
+- **Calibration still does most of the work:** Part B to Part B + 2 pushes with the editor is 27.3 cm better [9.7, 44.8].
+- **Branded split:** 3 objects only; the same pattern, no difference shown anywhere it was not shown pooled, except closed-loop defaults vs Part B (13.7 [0.1, 22.5]) & defaults + 5 vs Part B + 5 with the editor (-5.2 [-9.8, -2.7], Part B worse). Too few objects to read.
+
+### Limits
+
+- **Small:** 14 objects, 30 draws each; intervals over objects are wide. Branded vs not is 3 vs 11.
+- **YCB masses** come from a 2015 paper's table; how they were weighed is not stated, & lab copies differ. The table's sizes are wrong for several objects, which is why the size rule dropped five.
+- **Same simulator family:** reality is MuJoCo too. The mismatch is shape, center of mass (from the mesh at one density; hollow objects counted as their walls), contact settings & camera, chosen by us, not measured. A real robot could be closer to the box world or further from it.
+- **The tilt rule is harsh on cylinders:** a screwdriver that rolls more than 30 degrees about its long axis counts as lost though it is still on the table. Seen in the 2-object timing run, kept as written. The rest check (rule 9) did not foresee objects that rest still but roll when pushed.
+- **Branded products may be in the vision model's training data;** here that is at most the 3 search hits & every photo method.
+- **Fixed before the run, then seen:** the timing run (2 objects x 5 draws) & a 4-push check that the scan's mass & center of mass are set as computed; nothing was changed after either.
+- **Spend:** 163 API requests, 30 web searches, 60 page fetches, about $0.59 (ledger, all runs in the cache), within the $10 budget; the 3-object check cost $0.12.
+
+Reproduce (data under `data/`, not committed):
+
+```
+uv run python -m payoff.bench_v1 --check                       # object list & geometric checks (downloads the meshes)
+uv run --env-file <repo .env> python -m eval.bench_v1_mass     # paid, cached: Part B & the photo guesses
+uv run python -m eval.bench_v1_mass --score
+uv run python -m payoff.bench_v1                               # 420 episodes x 15 rows, ~26 min on 7 processes
+```

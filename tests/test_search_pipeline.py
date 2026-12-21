@@ -1259,7 +1259,8 @@ def fake_predict(source="learned_estimator", std=0.9, calls=None):
 
 
 def no_weight_run(tmp_path, photo, **kwargs):
-    """A run where the only page matches but lists no weight."""
+    """A run where the only page matches but lists no weight. The vision call (C1) is off unless a test asks."""
+    kwargs.setdefault("vision", False)
     return run(tmp_path, photo, results=[(NO_WEIGHT_URL, "Acme Kettle KT-200")],
                fetched=[(NO_WEIGHT_URL, "Acme Kettle KT-200. A kettle.")],
                answers={NO_WEIGHT_URL: EMPTY_ANSWER}, **kwargs)
@@ -1336,3 +1337,16 @@ def test_learned_mass_without_a_photo_file():
     query = ObjectQuery(id="x", image_paths=("/no/such/photo.jpg",), dimensions_m=None)
     assert fallback.learned_mass(query, predict_fn=fake_predict()) == (
         None, "learned estimator not used: photo /no/such/photo.jpg does not exist")
+
+
+def test_the_pipeline_fallback_is_c1_unless_vision_is_off(tmp_path, photo, monkeypatch):
+    # B32: the estimator's answer combined with one vision-model call; the trace says so.
+    from physest.estimator import b29
+    monkeypatch.setattr(b29, "ask", lambda kind, item, cache, client=None: {
+        "mass_kg": 6.0, "low_kg": 3.0, "high_kg": 12.0})
+    est, trace, _ = no_weight_run(tmp_path, photo, estimator=fake_predict(), vision=True)
+    mass = est.params["mass"]
+    assert mass.note.startswith("C1:") and mass.mean > 1.5 and mass.source == "learned_estimator"
+    assert "C1" in trace.fallback
+    est, trace, _ = no_weight_run(tmp_path / "off", photo, estimator=fake_predict(), vision=False)
+    assert est.params["mass"].mean == 1.5 and "unchanged" in trace.fallback
