@@ -2,7 +2,7 @@
 
 Written & committed before any scored run. Code: `payoff/bench_v2.py`. One run; afterwards only crash fixes, each stated. New calibrators from C16 may be added as extra rows before the run, in a commit that says so; the rows, comparisons, ranges & classes below stay.
 
-**Seen before this file was committed:** Benchmark v1's & C12's results & an audit of them (which objects tipped or rolled in v1; that the friction cone alone took the scan-aware truth row on the 9 others from 1.4 to 10.2 cm; that the closed loop looked while objects still moved). For v2: the class table, the no-mismatch check on 2 objects (plate, sugar box), timings on 2 objects, & three robot fits in the no-mismatch reality to choose the fit's budget. No row was scored in any reality with a mismatch.
+**Seen before this file was committed:** Benchmark v1's & C12's results & an audit of them (which objects tipped or rolled in v1; that the friction cone alone took the scan-aware truth row on the 9 others from 1.4 to 10.2 cm; that the closed loop looked while objects still moved). For v2: the class table, the no-mismatch check on 2 objects (plate, sugar box), timings on 2 objects, & three robot fits in the no-mismatch reality to choose the fit's budget. The timings (plate, pitcher base) ran every row once in random reality 0 with an uncorrected robot & printed seconds only; no score from a reality with a mismatch has been seen.
 
 The question: when reality differs from the planner's simulator only in things that physically differ, do calibration by pushing, Part B's guess, a robot calibration & the object's scan each make a planned push land closer?
 
