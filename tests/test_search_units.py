@@ -159,3 +159,57 @@ def test_mixed_quantities_report_their_leading_part():
     assert units.mixed_quantities_in("Weight: 7 lb 14 oz", "weight") == [
         (pytest.approx(7 * LB + 14 * OZ), pytest.approx(7 * LB))]
     assert units.mixed_quantities_in("Weight: 7 lb", "weight") == []
+
+
+# ---- B33 ----------------------------------------------------------------------------
+@pytest.mark.parametrize("text, values", [
+    ("1 lb, 16 oz", [LB, 16 * OZ]),      # the same weight twice, not 2 lb
+    ("0.5 lb, 8 oz", [LB / 2, 8 * OZ]),  # nobody writes half a pound & 8 oz
+    ("1 kg 1000 g", [1.0, 1.0]),
+    ("1 lb 15.9 oz", [LB + 15.9 * OZ]),
+])
+def test_small_part_must_be_under_one_big_unit(text, values):
+    assert units.quantities_in(text, "weight") == pytest.approx(values)
+
+
+@pytest.mark.parametrize("text, kind, values", [
+    # US "1,250 kg" is 1250, European is 1.25: refused, a missing value is safe.
+    ("1,250 kg", "weight", []),
+    ("1.100 g", "weight", []),
+    ("1.985 mm", "length", []),
+    ("1,250 kg (2,756 lb)", "weight", [2756 * LB]),   # the other unit settles it
+    # Only one reading is possible or sensible: kept.
+    ("1.100 kg", "weight", [1.1]),
+    ("1,250 g", "weight", [1.25]),
+    ("1,250 lb", "weight", [1250 * LB]),
+    ("0,250 kg", "weight", [0.25]),
+    ("0.125 g", "weight", [0.000125]),
+    ("1.250,5 g", "weight", [1.2505]),
+    ("1,250.5 kg", "weight", [1250.5]),
+    ("1,200 mm", "length", [1.2]),
+    ("3.175 cm", "length", [0.03175]),
+])
+def test_ambiguous_separators(text, kind, values):
+    assert units.quantities_in(text, kind) == pytest.approx(values)
+
+
+def test_ambiguous_separator_in_a_triple_is_refused():
+    assert units.parse_dimensions("1.985 x 900 x 800 mm") is None
+    assert units.parse_dimensions("1,200 x 900 x 800 mm") == pytest.approx((1.2, 0.9, 0.8))
+
+
+@pytest.mark.parametrize("text, kind, values", [
+    ("L\u00e4ngd (mm) 270", "length", [0.27]),
+    ("Weight (g): 136", "weight", [0.136]),
+    ("| **Weight (kg)** | 1.2 |", "weight", [1.2]),
+    ("Weight [lbs] 1.5 Height (in) 4", "weight", [1.5 * LB]),
+    ("Weight (kg) 2,5", "weight", [2.5]),
+    ("Weight (kg) 1,250", "weight", []),            # still ambiguous
+    ("Weight (kg) 1.2 lb", "weight", [1.2 * LB]),   # the number's own unit wins
+    ("Weight 12 (g) 8", "weight", []),              # the unit belongs to the 12
+    ("Width (mm) 270-300", "length", []),           # a range, not a value
+    ("(L) 30 cm", "volume", []),                    # L is an axis here
+    ("Size (cm): 30 x 20 x 10", "length", [0.3, 0.2, 0.1]),
+])
+def test_unit_written_in_the_label(text, kind, values):
+    assert units.quantities_in(text, kind) == pytest.approx(values)
