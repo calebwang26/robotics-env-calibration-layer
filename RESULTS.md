@@ -579,6 +579,89 @@ Paired differences, 95% intervals over the 18 objects: 2 pushes, CMA-ES minus ed
 2. Make reality differ from the simulator (pusher, contact model), where a learned editor & a fit can behave differently.
 3. Use the editor's speed: with 6 worlds per calibration it can re-calibrate after every push.
 
+## Reality that differs from the simulator (A18, 2026-12-21)
+
+**Training the editor on random differences between reality & its simulator does not pay: it hedges everywhere instead of seeing through them.** It gets mass less wrong under a weak motor (253% to 41%) or Part A's heavier pusher (643% to 231%), but triples its error when reality is the simulator (5.3% to 17.1%), & in C6's pushing task it is never shown to land closer than A17's editor (paired differences up to 3.2 cm worse, none shown better). The differences that matter are those in how hard the box is really pushed, which a recording cannot tell apart from the box's mass.
+
+### Setup
+
+`payoff/mismatch.py` gives the "real" world settings the simulator otherwise takes as known: pusher mass, damping & friction against the box, the force delivered per newton commanded, box-table contact softness, friction cone, & resistance to turning. The planning & calibrating worlds keep C6's settings throughout.
+
+- **Clean editor:** A17's (`checkpoints/c6_editor_300k.pt`), never shown a difference.
+- **Gap editor:** the same recipe (300k pairs, a third close, 30 epochs, training noise, one seed), but each pair's "real" recording comes from a reality drawn from `mismatch.TRAIN_RANGES` (about a factor of 2 to 3 around C6's values; a fifth exactly the simulator; half pyramidal cone; half with turning resistance). 537 s to generate & about 25 min to train on the RTX 5060 Ti.
+- **Target:** still the object's true four numbers, not those that best fit the recording in C6's simulator, so that the numbers describe the object.
+- **Tests, fixed before the run:** the simulator itself; random training-range realities; & five outside the training ranges: Part A's pusher (0.5 kg, damping 5), a weak motor (70% of the force), soft contact (time constant 0.06 s), sticky turning (torsional friction 0.03 m) & all four together (plus the pyramidal cone).
+- **Calibrating:** both editors 5 rounds, keep best (6 worlds); CMA-ES with C6's budgets (104 worlds for 2 pushes, 304 for 5) on the first 100 of 1,000 test objects. C6: 18 YCB objects x 30 draws from defaults, C6's seeds.
+
+```
+uv run python -m eval.run_sim_gap   # ~1 h on the RTX 5060 Ti: generating & training 34 min, scoring 28 min
+```
+
+### Simulated objects
+
+1,000 held-out objects per reality; the same objects & pushes in every reality. Mass median / mass, worst tenth above / friction median, in %. CMA-ES on the first 100 (the editors on those 100 differ from their 1,000-object rows by a few points; all rows are in `data/sim_gap.txt`, not committed).
+
+| reality | pushes | clean editor | gap editor | CMA-ES (100) |
+|---|---|---|---|---|
+| same as the simulator | 2 | **7.4 / 38 / 5.7** | 18.9 / 69 / 9.8 | 38.2 / 157 / 17.9 |
+| | 5 | **5.3 / 31 / 4.0** | 17.1 / 66 / 7.8 | 15.1 / 72 / 8.2 |
+| random, training ranges | 2 | 38.6 / 743 / 16.4 | **24.7 / 86 / 12.4** | 58.0 / 417 / 23.8 |
+| | 5 | 40.0 / 861 / 15.8 | **24.2 / 83 / 10.9** | 45.2 / 317 / 19.9 |
+| Part A's pusher | 2 | 529 / 2790 / 38.7 | **200 / 1422 / 27.2** | 784 / 4018 / 42.9 |
+| | 5 | 643 / 3230 / 36.1 | **231 / 1480 / 25.9** | 796 / 6926 / 65.4 |
+| weak motor | 2 | 236 / 1422 / 13.9 | **39.2 / 136 / 13.8** | 146 / 750 / 27.6 |
+| | 5 | 253 / 1584 / 10.8 | **41.0 / 130 / 11.0** | 212 / 847 / 19.6 |
+| soft contact | 2 | **8.2 / 41 / 7.1** | 18.3 / 67 / 9.7 | 31.6 / 92 / 24.3 |
+| | 5 | **6.8 / 33 / 5.3** | 16.8 / 66 / 7.9 | 22.7 / 79 / 9.5 |
+| sticky turning | 2 | **15.1 / 69** / 13.8 | 23.1 / 71 / **13.0** | 35.9 / 161 / 29.8 |
+| | 5 | **15.1** / 102 / **11.8** | 23.5 / **72** / 13.5 | 36.6 / 114 / 32.6 |
+| all four | 2 | 568 / 2770 / 47.6 | **302 / 1746 / 37.5** | 900 / 4843 / 54.7 |
+| | 5 | 635 / 3002 / 45.5 | **355 / 1796 / 40.2** | 925 / 6773 / 56.8 |
+
+The first guess is 40.3 / 902 / 27.7 throughout. Center of mass (% of the side) moves little: 2.7 to 12.4 for every editor & reality.
+
+### C6
+
+Open-loop mean landing error, cm, with 95% intervals; closed-loop in brackets after it. All rows: `data/sim_gap.txt`.
+
+| reality | truth | defaults | 2 pushes: CMA-ES / clean / gap | 5 pushes: CMA-ES / clean / gap |
+|---|---|---|---|---|
+| same | 1.1 (0.5) | 43.8 (44.4) | 10.8 / **7.8** / 10.4 (4.2 / **2.5** / 4.3) | 6.7 / **6.3** / 9.5 (2.1 / **2.1** / 2.9) |
+| Part A's pusher | 19.5 (14.0) | 15.0 (11.4) | 14.7 / **12.0** / 13.3 (10.1 / **7.9** / 8.2) | 14.3 / **11.9** / 12.7 (9.5 / 7.5 / **7.3**) |
+| all four | 21.7 (18.1) | 16.7 (12.4) | 16.2 / **14.9** / 15.0 (11.6 / 10.9 / **10.4**) | 18.4 / **14.2** / **14.2** (14.0 / 10.2 / **9.5**) |
+
+Gap editor minus the other, paired over the 18 objects, open-loop & closed-loop, cm (positive: the gap editor is worse):
+
+| reality | pushes | minus clean editor | minus CMA-ES |
+|---|---|---|---|
+| same | 2 | +2.6 [1.7, 3.6] & +1.8 [0.8, 3.2] | -0.4 [-1.9, 1.3] & +0.1 [-1.7, 2.3] |
+| | 5 | +3.2 [1.7, 4.8] & +0.9 [0.3, 1.4] | +2.9 [1.5, 4.5] & +0.8 [0.4, 1.3] |
+| Part A's pusher | 2 | +1.4 [0.2, 2.7] & +0.3 [-0.9, 1.8] | -1.4 [-2.8, 0.1] & -1.9 [-3.2, -0.6] |
+| | 5 | +0.7 [-0.5, 1.9] & -0.2 [-1.3, 1.4] | -1.7 [-3.3, 0.1] & -2.2 [-3.7, -0.5] |
+| all four | 2 | 0.0 [-1.0, 1.2] & -0.5 [-2.0, 1.0] | -1.3 [-2.4, 0.0] & -1.3 [-2.5, 0.1] |
+| | 5 | 0.0 [-1.3, 1.2] & -0.7 [-2.3, 1.0] | -4.3 [-6.7, -2.2] & -4.5 [-6.5, -2.3] |
+
+The "same" CMA-ES & clean-editor rows repeat A17 exactly.
+
+### What this shows
+
+- **The gap editor pays everywhere for what it gains in some places.** Where reality is the simulator, its mass error triples & it falls behind CMA-ES with 5 pushes (+2.9 cm open-loop).
+- **Some differences hardly matter, some ruin everything.** Soft contact & sticky turning barely move the clean editor (mass 5.3% to 6.8% & 15.1%). The pusher & the motor change how hard the box is really hit, which looks just like a different mass, so they take every method's mass hundreds of percent off. The gap editor cannot tell a weak motor from a heavy box either: it is less wrong on average because it has learned to doubt, not because it sees the difference.
+- **Under a large difference, the four numbers are not what limits the task.** With Part A's pusher, planning with the exact true numbers lands 19.5 cm off, worse than defaults (15.0 cm), & every calibrated row sits at 12 to 15 cm. Calibration then helps only by finding numbers that make the wrong simulator behave like reality, & no method gets close.
+- **Under a difference the editors still match or beat CMA-ES** with 6 worlds instead of 104 or 304: the gap editor lands closer closed-loop with Part A's pusher (1.9 & 2.2 cm) & with all four at 5 pushes (4.5 cm), & the clean editor's means are below CMA-ES's in every such row (not paired here).
+
+### Limits
+
+- Still simulated: the "reality" is MuJoCo with other settings, & the held-out differences are large (a pusher 5 times heavier & damped 5 times more, 70% of the force) to make any effect visible. How large real differences are is C13's question.
+- One seed per editor. One way of randomizing (log-uniform, factor 2 to 3, a fifth unchanged); a narrower range or a smaller share might give up less where reality is the simulator.
+- The time step & integrator were not varied.
+
+### What this suggests next
+
+1. **Calibrate the robot once, then each object.** The differences that ruin calibration belong to the robot (pusher, motor) & are the same for every object. Fit them once from a few objects of known weight, then use the clean editor in the corrected simulator. Testable in simulation: give reality hidden pusher & motor settings & see whether a robot calibration on known objects brings the clean editor back to its A17 accuracy.
+2. **Leave contact softness & turning resistance to closed-loop execution** unless C13 finds real contact differences much larger than these.
+3. Keep A17's clean editor as the default; do not use the gap editor.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
