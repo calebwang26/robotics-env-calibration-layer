@@ -70,7 +70,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B29 | Which way of guessing weight works on objects nobody looked up (393 weighed objects: HILO, Physics 101, image2mass household; scored once, rules before any paid call). Median error (|ln|): current estimator 0.46, vision model reasoning directly from photo & size 0.48 (a tie), classify-then-weigh with an ABO density table 0.99 (worst: matching categories to marketing titles fails). Only the estimator's ranges are honest (72% contain the truth vs 44% for direct reasoning). $0.21 | done | coding agent 15 | [#60](https://github.com/calebwang26/robotics-env-calibration-layer/pull/60) |
 | B30 | Combine the estimator with the vision model's direct reasoning (rules fixed before the rerun; 394 objects). C1, the geometric mean of the two guesses with the estimator's range: median error 0.43 vs 0.46 for each alone; paired vs the estimator -0.094 [-0.144, -0.044], vs direct -0.045 [-0.095, +0.007]; range honest (77% contain the truth). C2 (precision-weighted) is as accurate but overconfident (40%). Same objects as B29, so C1 should be confirmed on fresh objects before it becomes the default. $0.14 | done | coding agent 16 | [#61](https://github.com/calebwang26/robotics-env-calibration-layer/pull/61) |
 | B31 | Frontier comparison on ABO-500 (100 test objects, one photo + the listing's size). ALDE: estimator 0.374, vision model 0.445, C1 0.361, vs published 0.63 to 0.77 (NeRF2Physics, PUGS, VoMP, Gen2Physics). NOT a fair win: 82 of 100 test objects have a near-copy of the same product in our training data, & we're given the true size while they reconstruct from multi-view images. On the 18 without a near-copy: estimator 0.525, vision 0.488, C1 0.439. Follow-up: retrain without the near-copies before any frontier claim. $0.21 | done | coding agent 18 | [#62](https://github.com/calebwang26/robotics-env-calibration-layer/pull/62) |
-| B32 | (1) Clean frontier comparison: retrain the default estimator without ABO-500's near-copies; score ABO-500 with & without the size given; C1 vs each, with intervals. (2) Make C1 (estimator + one vision call) the pipeline's default for objects search can't pin down, estimator-only when offline. Up to $1 API | in progress | coding agent 19 | |
+| B32 | (1) Clean ABO-500 comparison: estimator retrained without 3,413 near-copies of ABO-500 products. ALDE on the 100 test objects, size given: C1 0.370, estimator 0.410, vision 0.445; size not given: C1 0.500, vision 0.535, estimator 0.567 (published multi-view methods 0.63 to 0.77, not like-for-like). C1 best in every setting, small margins. (2) C1 is now the pipeline's default when search gives no mass (estimator-only offline, with `vision=False`, or in replays). $0.07 | done | coding agent 19 | [#64](https://github.com/calebwang26/robotics-env-calibration-layer/pull/64), [#63](https://github.com/calebwang26/robotics-env-calibration-layer/pull/63) |
 | B16 | Friction table fix pass. Uncertainty now honest (truth inside 1 std 68%, 2 std 97% over 37 measured values, up from 23% & 65% on IDPP). Best guess beats the default only when the counter-surface is known (0.107 vs 0.159); with it unknown the table is no better than the default | done | coding agent 2 | [#25](https://github.com/calebwang26/robotics-env-calibration-layer/pull/25) |
 
 ## Part C: joining the two & showing the payoff
@@ -193,6 +193,8 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - Online datasets with real objects & mass, to verify (availability, licence, per-object values): YCB (in use), Omnipush (250 objects x 250 real pushes, controlled mass distribution; MIT), MIT Push (steel shapes on 4 surfaces, forces & poses; friction maps), ToolArtec (50 tools), ViTacPhys (60 objects: mass, stiffness, friction), ASOS (supermarket products, weighed, watertight meshes), HILO (253, in use), VisPhysQuant (221, weighed, RGB-D video). KIT & HOPE: mass not confirmed.
 
+- Follow-up (B32): when the estimator declines (wide prior), C1 still averages with its median; consider the vision guess alone there.
+
 ## Waiting on the owner
 
 
@@ -228,7 +230,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $6.83 on the API (B29 $0.21, B30 $0.14, B31 $0.21). Allowed for work in progress: up to $10 for C10, up to $1 for B32, under $0.05 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $6.90 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07). Allowed for work in progress: up to $10 for C10, under $0.05 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
