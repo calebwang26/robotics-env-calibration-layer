@@ -49,6 +49,10 @@ ROWS = make_rows()
 COMPARISONS = (tuple((r.name, r.name + SCAN) for r in bv.ROWS)          # box vs scan-aware, each row
                + tuple((a + SCAN, b + SCAN) for a, b in bv.COMPARISONS))  # C10's, among scan-aware rows
 
+# The first run (master agent, 2026-12-21): CMA-ES only, no editor rows, so no training is needed.
+CMA_ROWS = tuple(r for r in ROWS if not r.editor)
+CMA_COMPARISONS = tuple((a, b) for a, b in COMPARISONS if "editor" not in a + b)
+
 
 def run_episode(sim, scan_sim, real_sim, start, seed, obj, rows=ROWS, config=PlannerConfig()):
     """Every row on one draw of one object; C10's random streams (bench_v1.run_episode)."""
@@ -100,15 +104,17 @@ def main(argv=None):
     ap.add_argument("--draws", type=int, default=30)
     ap.add_argument("--processes", type=int, default=7)
     ap.add_argument("--out", default=os.path.join(DATA, "robot_results.json"))
+    ap.add_argument("--cma-only", action="store_true", help="no editor rows (CMA_ROWS)")
     a = ap.parse_args(argv)
+    rows, comparisons = (CMA_ROWS, CMA_COMPARISONS) if a.cma_only else (ROWS, COMPARISONS)
     objects, started = bv.load_objects(a.only), time.perf_counter()
-    results = run_experiment(objects, a.draws, a.processes)
+    results = run_experiment(objects, a.draws, a.processes, rows)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(results, f)
     print(f"{len(objects)} objects x {a.draws} draws, {(time.perf_counter() - started) / 60:.1f} "
           f"minutes; raw results in {a.out}")
-    bv.report(results, objects, ROWS, COMPARISONS)
+    bv.report(results, objects, rows, comparisons)
 
 
 if __name__ == "__main__":

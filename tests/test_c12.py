@@ -163,6 +163,9 @@ def test_c12_rows_and_an_episode(box_object, tmp_path):
     assert len(bc.ROWS) == 30 and sum(bc.is_scan(r) for r in bc.ROWS) == 15
     names = {r.name for r in bc.ROWS}
     assert all(a in names and b in names for a, b in bc.COMPARISONS)
+    assert len(bc.CMA_ROWS) == 18 and not any(r.editor for r in bc.CMA_ROWS)
+    cma = {r.name for r in bc.CMA_ROWS}
+    assert all(a in cma and b in cma for a, b in bc.CMA_COMPARISONS) and len(bc.CMA_COMPARISONS) == 9 + 4
     torch.manual_seed(0)
     save_editor(Editor(ed.SPACE, **se.DIMS), tmp_path / "scan.pt")
     save_editor(Editor(ed.SPACE, **ed.DIMS), tmp_path / "box.pt")
