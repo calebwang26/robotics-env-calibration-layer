@@ -4429,7 +4429,7 @@ Center of mass found, mm from the true center (median [min, max]; folds within 1
 
 ## A21: does calibrating the center of mass pay when it is off-center? (simulated block, real pusher paths) (2026-12-21)
 
-> **Correction from review (2026-12-21).** The "gap" here is not C10's: C10 plans with the elliptic friction cone against a pyramidal reality, & this experiment does the reverse. In C10's direction the no-fit row misses by a mean of 0.89 mm instead of 1.10 & the true center of mass by 0.74 instead of 1.01. Read "gap" as "a contact gap of similar kind", not as C10's. The calibrated rows were not rerun in C10's direction.
+> **Correction from review (2026-12-21).** The "gap" here is not C10's: C10 plans with the elliptic friction cone against a pyramidal reality, & this experiment does the reverse. In C10's direction the no-fit row misses by a mean of 0.89 mm instead of 1.10 & the true center of mass by 0.74 instead of 1.01. Read "gap" as "a contact gap of similar kind", not as C10's. **The calibrated rows have since been rerun in C10's direction: see "Rerun with C10's gap" at the end of this section.** It overturns "the gap eats the editor's gain": there the headline row gains 0.16 mm [0.08, 0.24]. The text & tables from here to that part are the original run's.
 
 **Yes when the simulator matches reality, & by a lot; with a contact gap the gain shrinks & the most accurate center of mass no longer predicts best.** A simulated rect1 with its center of mass 13 to 35 mm off-center (median 24) was pushed along MIT Push's real pusher paths. With no gap, every calibrator beats the friction guess with a centered center of mass by 0.4 to 0.7 mm on held-out pushes (out of a 0.88 mm mean miss), & the headline row (measured friction, editor, chosen pushes) gains 0.61 mm [0.48, 0.74]. With C10's contact change in "reality", that row's gain is gone (+0.06 mm [-0.14, +0.23]), while CMA-ES & the particle mean on chosen pushes still gain 0.22 & 0.31 mm. Under the gap even the *true* center of mass barely helps (-0.08 mm [-0.28, +0.09]): the calibrators that predict best do it with a center of mass about 15 mm off that partly makes up for the gap, & the editor, whose center of mass is closest to the truth (7 to 8 mm), predicts worst.
 
@@ -4495,6 +4495,54 @@ With the middle-friction guess the same pattern holds (same: all six rows -0.39 
 
 ### What this suggests next
 
-1. **Keep both goals in view when choosing a calibrator**: CMA-ES or the particle mean on chosen pushes for predicting the next push in this simulator, the editor for the numbers closest to the truth (whether they transfer to another task was not tested).
+1. (Weakened by the rerun: in C10's gap the calibrators differ by only 0.06 to 0.07 mm.) **Keep both goals in view when choosing a calibrator**: CMA-ES or the particle mean on chosen pushes for predicting the next push in this simulator, the editor for the numbers closest to the truth (whether they transfer to another task was not tested).
 2. **The robot recipe stands:** sensible friction guess, 5 chosen pushes, center of mass calibrated. It gains a lot when the object's weight is off-center & the simulator matches reality, less with a contact gap, & costs almost nothing when it is not (A20).
 3. A real off-center test still needs real data (an object with a known off-center weight; Omnipush had exactly this but is lost).
+
+### Rerun with C10's gap (2026-12-21)
+
+**With C10's own gap every calibrator on chosen pushes still beats the centered guess, the editor included, but only by 0.16 to 0.23 mm, against 0.76 to 0.90 with no gap.** Rules: addendum to `docs/a21_rules.md` (commit 13df7b3, before any calibrated row was scored; the no-fit & truth rows with the measured guess had been seen, from the review). Only the contact settings changed: the calibrators' simulator has the elliptic cone, & reality is either that simulator (**same_c10**) or C10's reality (**gap_c10**: pyramidal cone, pusher friction 0.5, `condim` 4, torsional friction 0.005). Same blocks, pushes, noise draws, seeds & editor checkpoint. One run, no crash fixes.
+
+```
+uv run python -m payoff.bench_a21 rerun   # 7.2 min on 20 processes
+```
+
+600 held-out pushes, measured-friction guess (the middle guess is within 0.02 mm on every position mean but the truth row in same_c10, 0.05):
+
+| row | same_c10: position, mm (median / mean) | same_c10: CoM error, mm (median; folds within 10 mm) | gap_c10: position, mm (median / mean) | gap_c10: CoM error, mm (median; within 10 mm) |
+|---|---|---|---|---|
+| no fit | 0.78 / 0.96 | 24.1; 0 | 0.63 / 0.89 | 24.1; 0 |
+| truth | 0.00 / 0.00 | 0; 20 | 0.52 / 0.74 | 0; 20 |
+| CMA-ES, random | 0.07 / 0.12 | 2.3; 20 | 0.65 / 0.92 | 13.7; 6 |
+| CMA-ES, chosen | 0.04 / 0.06 | 1.2; 20 | 0.41 / 0.67 | 8.2; 15 |
+| editor, random | 0.14 / 0.29 | 5.5; 16 | 0.56 / 0.79 | 7.4; 14 |
+| editor, chosen (headline) | 0.09 / 0.20 | 3.3; 20 | 0.54 / 0.73 | 6.4; 16 |
+| particle mean, random | 0.20 / 0.36 | 7.8; 12 | 0.59 / 0.70 | 12.0; 6 |
+| particle mean, chosen | 0.12 / 0.18 | 4.3; 20 | 0.48 / 0.66 | 9.5; 11 |
+
+Paired differences (per-fold means, mm), 95% bootstrap over the 20 folds; the original gap alongside:
+
+| first minus second | same_c10 | gap_c10 | original (reversed) gap |
+|---|---|---|---|
+| CMA-ES random minus no fit | **-0.83 [-1.04, -0.65]** | +0.03 [-0.13, +0.22] | -0.11 [-0.27, +0.02] |
+| CMA-ES chosen minus no fit | **-0.90 [-1.09, -0.73]** | **-0.22 [-0.31, -0.12]** | **-0.22 [-0.36, -0.10]** |
+| editor random minus no fit | **-0.67 [-0.88, -0.49]** | -0.10 [-0.22, +0.04] | -0.09 [-0.26, +0.04] |
+| editor chosen minus no fit (headline) | **-0.76 [-0.89, -0.63]** | **-0.16 [-0.24, -0.08]** | +0.06 [-0.14, +0.23] |
+| particle random minus no fit | **-0.60 [-0.77, -0.45]** | **-0.19 [-0.25, -0.13]** | **-0.13 [-0.27, -0.02]** |
+| particle chosen minus no fit | **-0.78 [-0.96, -0.63]** | **-0.23 [-0.30, -0.16]** | **-0.31 [-0.44, -0.21]** |
+| truth minus no fit | **-0.96 [-1.15, -0.79]** | **-0.15 [-0.28, -0.02]** | -0.08 [-0.28, +0.09] |
+| CMA-ES: chosen minus random | **-0.06 [-0.12, -0.03]** | **-0.25 [-0.39, -0.13]** | **-0.11 [-0.22, -0.02]** |
+| editor: chosen minus random | -0.09 [-0.22, +0.03] | -0.06 [-0.17, +0.03] | **+0.16 [+0.07, +0.25]** |
+| particle: chosen minus random | **-0.18 [-0.26, -0.11]** | -0.04 [-0.08, +0.01] | **-0.18 [-0.25, -0.13]** |
+| CMA-ES chosen minus editor chosen | **-0.14 [-0.22, -0.06]** | **-0.06 [-0.11, -0.01]** | **-0.28 [-0.39, -0.18]** |
+| particle chosen minus editor chosen | -0.02 [-0.09, +0.05] | **-0.07 [-0.12, -0.02]** | **-0.38 [-0.49, -0.26]** |
+
+**Verdict on A21's three claims about the gap** (the same with the middle guess):
+
+1. **"The gap eats the headline row's gain": does not hold.** The editor on chosen pushes gains 0.16 mm [0.08, 0.24]. The gap still takes most of the gain: about 80% of the editor's, 75% of CMA-ES's & 70% of the particle mean's (chosen pushes).
+2. **"CMA-ES & the particle mean on chosen pushes still gain": holds** (0.22 & 0.23 mm).
+3. **"The editor's center of mass is closest, but the other two predict better": holds, weakly.** Center of mass 6.4 mm off (median) against 8.2 & 9.5 (medians only, no paired test); prediction 0.06 & 0.07 mm worse, against 0.28 & 0.38 in the original gap.
+
+**What changes.** The direction of the friction-cone mismatch decided the original headline. In C10's direction the true center of mass is worth having (-0.15 mm, not shown before), chosen pushes no longer hurt the editor, & which calibrator to use matters little (0.06 to 0.07 mm). On random pushes neither CMA-ES nor the editor is shown to gain, so under this gap those two need the chosen pushes to pay. **What stands:** a contact gap, not the center of mass, limits prediction: even the true numbers miss by 0.74 mm.
+
+**Limits.** Those of the original run. The editor was trained with the pyramidal cone & not retrained; it still gains 0.76 mm in same_c10, so the cost is not large, but a retrained one could do better in both realities. C10's gap is invented too: two gaps of similar kind gave different answers for the editor, so expect the real one to differ again.

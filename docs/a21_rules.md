@@ -30,3 +30,16 @@ Per reality & guess: the no-fit row (friction at the guess, center of mass at th
 ## Compute & limits
 
 This machine, 20 processes, **one run**, crash fixes only, each stated. Limits: the reality is simulated (only the pusher paths are real), so this measures the method, not rect1; one center of mass per fold (20 in all); the "gap" is C10's invented change, not the real one; held-out outcomes are noise-free, so the real repeat scatter (0.64 mm) is not in the errors.
+
+# Addendum: the gap rerun in C10's direction (2026-12-21)
+
+Written & committed before any calibrated row of the rerun was scored. Review of A21 found that its "gap" has the friction cone reversed: C10 plans with the elliptic cone against a pyramidal reality; A21's calibrators were pyramidal & its gap reality elliptic. **Seen before writing this:** all of A21's results, & two rows of the rerun, which the review published & we reproduced: with the measured guess, no fit misses by a mean of 0.89 mm & the true numbers by 0.74.
+
+**Changed, nothing else:** the calibrators' simulator uses the elliptic cone (every replay by CMA-ES, the editor's rounds, the particle mean & the predictions). Two realities:
+
+- **same_c10:** reality is that elliptic simulator (control: what calibrating gains with no gap).
+- **gap_c10:** C10's reality: pyramidal cone, pusher friction 0.5, `condim` 4, torsional friction 0.005.
+
+Blocks, folds, pushes (A20's chosen ones, not rechosen), noise draws, guesses, calibrators, budgets, seeds, metric & comparisons are A21's. The editor is A12's checkpoint, trained in the pyramidal simulator & not retrained, so it reads elliptic simulations it never practised on; same_c10 shows what that costs.
+
+**Verdict:** A21's rules (i) to (iii) applied to these two realities, same headline row (measured guess, editor, chosen pushes). For A21's three claims about the gap, say for each whether it holds in C10's direction: (1) the headline row's gain is shown without a gap & not with it; (2) CMA-ES & the particle mean on chosen pushes still gain (interval excluding 0); (3) the editor's center of mass is closer to the truth than CMA-ES's & the particle mean's (median over folds, chosen pushes), & those two still predict better than the editor (paired intervals excluding 0, chosen pushes; new comparison, also reported for A21's original run). One run; crash fixes only, each stated.
