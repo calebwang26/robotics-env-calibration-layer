@@ -662,6 +662,148 @@ The "same" CMA-ES & clean-editor rows repeat A17 exactly.
 2. **Leave contact softness & turning resistance to closed-loop execution** unless C13 finds real contact differences much larger than these.
 3. Keep A17's clean editor as the default; do not use the gap editor.
 
+## Calibrate the robot once, then each object (A19, 2026-12-21)
+
+**Fitting the robot's pusher & motor once, from a few objects of known weight, takes away most of the damage A18 found, but gets A17's editor back to its accuracy only for Part A's pusher.** With 3 known objects, the clean editor's mass error under Part A's pusher drops from 529% to 26% (2 pushes), & in C6 it lands as close as A17 did (6.1 cm against A17's 7.8, paired -1.7 cm [-2.9, -0.6]). Under the weak motor its mass error drops from 236% to 18%, yet it does not land closer than without the robot calibration: the uncorrected editor's wrong mass had been making up for the weak motor. When reality is the simulator, the robot calibration costs a little (mass 7.4% to 15.8%, landing +1.8 cm), because the fit never quite finds the true settings.
+
+### Setup
+
+- **Simulator with the robot's settings:** `Simulator(reality=...)` gives every world it builds those settings, so planning & calibrating both happen in the corrected simulator. Left out, nothing changes (a test checks the output is byte-identical).
+- **Robot calibration (`payoff/robot_cal.py`):** a kit of K = 1, 3 or 5 known boxes (sides 4 to 25 cm, 0.2 to 2 kg, mass & size known, friction 0.2 to 0.8 & center of mass as in C6, both hidden), each pushed 5 times in the hidden reality & recorded with C6's camera. CMA-ES with 4 restarts (IPOP) fits pusher mass, pusher damping & force gain, & each object's friction & center of mass alongside, to the recordings (`path_loss` over the kit). About 6,000, 12,000 & 18,000 simulated worlds; 1.3, 12 & 35 minutes per fit on one core. 10 kits per reality; the K-object kit is the first K objects of the 5.
+- **Realities:** the simulator itself, Part A's pusher (0.5 kg, damping 5), the weak motor (70% of the force) & all four (those plus soft contact, sticky turning & the pyramidal cone, which the robot calibration does not fit).
+- **Simulators compared:** uncorrected (A18's), robot-calibrated (K = 1, 3, 5; test object or draw n uses kit n mod 10), & an oracle with the true pusher mass, damping & force gain.
+- **Scoring:** as A18. Simulated objects: 1,000 test objects, the clean editor (A17's `checkpoints/c6_editor_300k.pt`, 6 worlds) in every simulator & CMA-ES (104 / 304 worlds) on the first 100 in uncorrected, K = 3 & oracle. C6: 18 YCB objects x 30 draws, from defaults. Rules were written into `eval/run_robot_cal.py` before the full run; the main comparison is K = 3.
+
+```
+uv run python -m eval.run_robot_cal   # ~3 h on 23 processes: robot fits 84 min, simulated objects 12 min, C6 83 min
+```
+
+### How well the robot is recovered
+
+Median over 10 kits of each fitted setting's error, % of the true value:
+
+| reality | known objects | pusher mass | pusher damping | force gain |
+|---|---|---|---|---|
+| same as the simulator | 1 | 16 | 28 | 6 |
+| | 3 | 11 | 25 | 4 |
+| | 5 | 4 | 4 | 4 |
+| Part A's pusher | 1 | 11 | 10 | 8 |
+| | 3 | 6 | 13 | 6 |
+| | 5 | 8 | 5 | 3 |
+| weak motor | 1 | 33 | 35 | 5 |
+| | 3 | 8 | 16 | 3 |
+| | 5 | 6 | 24 | 5 |
+| all four | 1 | 56 | 60 | 41 |
+| | 3 | 35 | 42 | 23 |
+| | 5 | 19 | 23 | 17 |
+
+The force gain is found within 5 to 8% from one object (except under all four); the pusher's mass & damping need more objects & stay 5 to 25% off. No fit in the first three realities scores as well as the true settings do: the score is very rough near its minimum (a 0.2% change of the gain can move it several times over), & neither more budget nor a Levenberg-Marquardt polish, both tried on kit 0 before the run, got closer. Under "all four" every fit scores better than the true robot, because the fitted settings also soak up the contact & turning differences they cannot name (the gain comes out about 0.5 instead of 0.7). 10th & 90th percentiles are in `data/robot_cal.txt` (not committed).
+
+### Simulated objects
+
+Clean editor, mass median / mass, worst tenth above / friction median, % of the true value, 1,000 objects; CMA-ES on the first 100 in brackets (mass median only).
+
+| reality | pushes | uncorrected | robot, K=1 | robot, K=3 | robot, K=5 | oracle |
+|---|---|---|---|---|---|---|
+| same | 2 | **7.4 / 38 / 5.7** (38.2) | 14.7 / 71 / 11.2 | 15.8 / 97 / 11.4 (47.7) | 12.2 / 70 / 7.3 | **7.4 / 38 / 5.7** (38.2) |
+| | 5 | **5.3 / 31 / 4.0** (15.1) | 13.7 / 71 / 10.4 | 14.2 / 114 / 9.6 (28.6) | 10.4 / 76 / 5.4 | **5.3 / 31 / 4.0** (15.1) |
+| Part A's pusher | 2 | 529 / 2790 / 38.7 (784) | 28.4 / 201 / 16.3 | 26.4 / 166 / 16.0 (61.1) | 24.9 / 167 / 15.2 | **23.6 / 175 / 14.1** (40.0) |
+| | 5 | 643 / 3230 / 36.1 (796) | 29.8 / 215 / 15.3 | 26.5 / 219 / 16.0 (39.6) | 25.1 / 193 / 14.8 | **22.3 / 189 / 12.5** (20.4) |
+| weak motor | 2 | 236 / 1422 / 13.9 (146) | 20.6 / 96 / 16.4 | 17.9 / 149 / 11.7 (53.1) | 16.0 / 92 / 11.7 | **9.2 / 47 / 7.3** (33.2) |
+| | 5 | 253 / 1584 / 10.8 (212) | 19.5 / 110 / 14.0 | 16.5 / 155 / 9.4 (41.6) | 16.2 / 98 / 9.3 | **6.9 / 41 / 4.9** (19.5) |
+| all four | 2 | 568 / 2770 / 47.6 (900) | 61.4 / 634 / 33.2 | 38.1 / 142 / 26.1 (64.9) | 34.1 / 148 / 24.6 | **33.4** / 228 / **22.8** (44.3) |
+| | 5 | 635 / 3002 / 45.5 (925) | 65.0 / 676 / 34.5 | 39.0 / 198 / 27.9 (52.1) | 37.0 / 181 / 26.2 | 37.8 / 282 / **24.0** (42.2) |
+
+The uncorrected rows repeat A18 exactly. Center of mass (% of the side) moves little: 2.7 to 12.4 throughout.
+
+The clean editor's mean absolute mass error against A17's own (uncorrected, reality = simulator, same pushes), paired over the 1,000 objects, as exp(mean |log error|) - 1, % (positive: worse than A17):
+
+| reality | pushes | uncorrected | robot, K=1 | robot, K=3 | robot, K=5 | oracle |
+|---|---|---|---|---|---|---|
+| same | 2 | 0 | +16.2 [13.8, 18.8] | +19.3 [16.3, 22.2] | +9.0 [7.4, 10.8] | 0 |
+| | 5 | 0 | +20.0 [17.5, 22.9] | +24.1 [20.8, 27.5] | +12.3 [10.4, 14.3] | 0 |
+| Part A's pusher | 2 | +452 [416, 492] | +40.2 [35.5, 45.2] | +44.7 [39.1, 50.2] | +37.7 [33.1, 42.8] | +34.4 [30.0, 39.2] |
+| | 5 | +524 [483, 572] | +47.0 [41.9, 52.1] | +51.6 [45.4, 57.8] | +43.5 [38.6, 48.8] | +40.0 [35.3, 45.2] |
+| weak motor | 2 | +235 [217, 255] | +24.2 [20.7, 27.7] | +22.2 [18.9, 25.5] | +18.9 [16.2, 21.7] | +2.7 [1.7, 3.8] |
+| | 5 | +271 [251, 294] | +28.5 [24.9, 32.3] | +25.6 [22.3, 29.3] | +22.5 [19.7, 25.7] | +3.0 [2.1, 3.8] |
+| all four | 2 | +470 [433, 511] | +109 [99, 120] | +62.5 [56.0, 69.3] | +47.6 [42.9, 52.9] | +50.3 [44.9, 56.1] |
+| | 5 | +534 [494, 580] | +128 [117, 141] | +75.4 [68.0, 83.3] | +56.9 [51.5, 62.8] | +59.8 [53.7, 66.3] |
+
+### C6
+
+Open-loop mean landing error, cm, 18 YCB objects x 30 draws from defaults; closed-loop in brackets. "truth" plans with the true four numbers in that simulator. All rows (also K = 1 & 5, medians, success rates): `data/robot_cal.txt`.
+
+| reality | simulator | truth | 2 pushes: CMA-ES / editor | 5 pushes: CMA-ES / editor |
+|---|---|---|---|---|
+| same | uncorrected = oracle | 1.1 (0.5) | 10.8 / **7.8** (4.2 / **2.5**) | 6.7 / **6.3** (2.1 / **2.1**) |
+| | robot, K=3 | 6.9 (1.9) | 11.4 / 9.6 (4.6 / 3.1) | 7.1 / 7.5 (2.0 / 2.5) |
+| Part A's pusher | uncorrected | 19.5 (14.0) | 14.7 / 12.0 (10.1 / 7.9) | 14.3 / 11.9 (9.5 / 7.5) |
+| | robot, K=3 | 6.7 (4.3) | 8.3 / 6.1 (4.5 / 3.3) | 7.1 / 5.1 (4.2 / 2.8) |
+| | oracle | 3.5 (3.5) | 7.9 / **5.3** (4.0 / **2.6**) | 5.8 / **4.9** (3.5 / **2.4**) |
+| weak motor | uncorrected | 17.9 (10.0) | 12.1 / 10.0 (6.0 / 3.8) | 9.8 / 9.2 (3.9 / 3.7) |
+| | robot, K=3 | 7.4 (2.0) | 10.3 / 9.8 (4.2 / 3.5) | 6.6 / 8.3 (2.0 / 3.0) |
+| | oracle | 1.1 (0.5) | 10.2 / **8.5** (3.9 / **3.0**) | **5.6** / 7.2 (**1.8** / 2.4) |
+| all four | uncorrected | 21.7 (18.1) | 16.2 / 14.9 (11.6 / 10.9) | 18.4 / 14.2 (14.0 / 10.2) |
+| | robot, K=3 | 11.8 (8.3) | 14.5 / 12.8 (10.9 / 8.9) | 14.1 / 12.6 (10.5 / 9.1) |
+| | oracle | 9.7 (7.2) | 12.5 / **10.1** (7.9 / **5.4**) | 11.8 / **9.4** (7.7 / **5.0**) |
+
+Robot-calibrated (K = 3) minus uncorrected, same method & pushes, paired over the 18 objects, open-loop & closed-loop, cm (negative: the robot calibration helps):
+
+| reality | pushes | CMA-ES | editor |
+|---|---|---|---|
+| same | 2 | +0.6 [-0.3, 1.5] & +0.4 [-0.3, 1.1] | +1.8 [1.1, 2.7] & +0.6 [0.3, 1.0] |
+| | 5 | +0.5 [-0.4, 1.3] & -0.1 [-0.6, 0.3] | +1.2 [0.4, 2.1] & +0.5 [0.3, 0.7] |
+| Part A's pusher | 2 | -6.4 [-8.0, -5.0] & -5.6 [-7.3, -3.8] | -5.9 [-6.8, -4.9] & -4.6 [-5.8, -3.2] |
+| | 5 | -7.3 [-9.2, -5.4] & -5.3 [-7.1, -3.4] | -6.8 [-8.2, -5.6] & -4.6 [-6.2, -2.8] |
+| weak motor | 2 | -1.8 [-3.0, -0.4] & -1.8 [-3.9, -0.3] | -0.2 [-1.0, 0.7] & -0.3 [-0.8, 0.2] |
+| | 5 | -3.2 [-4.0, -2.4] & -1.9 [-2.6, -1.3] | -0.8 [-1.9, 0.3] & -0.7 [-1.5, -0.0] |
+| all four | 2 | -1.7 [-3.0, -0.5] & -0.8 [-2.7, 1.4] | -2.1 [-3.9, -0.2] & -2.0 [-4.6, 0.8] |
+| | 5 | -4.3 [-7.3, -1.6] & -3.5 [-6.6, -0.3] | -1.6 [-3.1, -0.1] & -1.2 [-3.7, 1.4] |
+
+Robot-calibrated (K = 3) minus oracle, same comparison: +0.2 to +1.3 cm open-loop under the pusher & the motor (half the intervals include 0), +2.0 to +3.2 under all four.
+
+The clean editor against A17's accuracy (uncorrected, reality = simulator, same pushes), paired, open-loop & closed-loop, cm (positive: worse than A17):
+
+| reality | pushes | uncorrected | robot, K=1 | robot, K=3 | robot, K=5 | oracle |
+|---|---|---|---|---|---|---|
+| same | 2 | 0 | +0.5 [-0.2, 1.3] & +0.6 [0.3, 0.9] | +1.8 [1.1, 2.7] & +0.6 [0.3, 1.0] | +0.7 [0.1, 1.4] & +0.3 [-0.0, 0.7] | 0 |
+| | 5 | 0 | +1.0 [0.2, 1.8] & +0.3 [-0.2, 0.6] | +1.2 [0.4, 2.1] & +0.5 [0.3, 0.7] | +1.0 [0.3, 1.6] & +0.2 [0.1, 0.4] | 0 |
+| Part A's pusher | 2 | +4.2 [3.0, 5.3] & +5.4 [4.4, 6.2] | -1.8 [-3.1, -0.6] & +0.4 [-1.1, 1.9] | -1.7 [-2.9, -0.6] & +0.8 [-0.6, 2.3] | -2.5 [-4.2, -1.1] & +0.4 [-1.0, 1.9] | -2.5 [-4.0, -1.2] & +0.2 [-1.3, 1.7] |
+| | 5 | +5.6 [3.9, 7.0] & +5.4 [4.1, 6.5] | -1.4 [-3.2, -0.1] & +0.5 [-1.4, 2.1] | -1.2 [-3.3, 0.4] & +0.8 [-1.3, 2.6] | -1.6 [-3.5, -0.1] & +0.4 [-1.5, 2.2] | -1.4 [-3.4, -0.1] & +0.3 [-1.5, 2.0] |
+| weak motor | 2 | +2.3 [1.1, 3.7] & +1.3 [0.8, 2.0] | +1.8 [0.6, 3.3] & +1.1 [0.5, 1.9] | +2.1 [1.0, 3.4] & +1.0 [0.4, 1.7] | +0.7 [-0.4, 1.9] & +0.8 [0.1, 1.6] | +0.7 [-0.6, 2.3] & +0.5 [-0.0, 1.2] |
+| | 5 | +2.9 [1.8, 4.2] & +1.6 [1.2, 2.1] | +2.1 [1.1, 3.2] & +1.0 [0.5, 1.6] | +2.1 [0.8, 3.2] & +0.9 [0.4, 1.5] | +1.3 [0.2, 2.6] & +1.0 [0.4, 1.7] | +0.9 [-0.4, 2.6] & +0.3 [-0.0, 0.8] |
+| all four | 2 | +7.1 [5.3, 8.8] & +8.4 [7.0, 9.8] | +5.4 [3.3, 6.8] & +5.5 [3.5, 7.2] | +5.1 [2.7, 6.9] & +6.5 [3.8, 9.1] | +4.3 [2.4, 5.9] & +5.6 [3.1, 8.0] | +2.3 [0.4, 3.7] & +2.9 [1.0, 4.7] |
+| | 5 | +7.9 [5.7, 9.6] & +8.2 [6.2, 9.9] | +6.4 [3.9, 8.2] & +5.8 [3.6, 7.6] | +6.3 [3.8, 8.3] & +7.0 [4.1, 9.7] | +5.2 [2.6, 7.1] & +5.8 [3.1, 8.4] | +3.1 [0.9, 4.4] & +3.0 [0.8, 4.9] |
+
+### Verdict by the rules (K = 3, C6 open-loop)
+
+- **Part A's pusher: back.** The editor lands as close as A17 did or closer (-1.7 [-2.9, -0.6] cm with 2 pushes, -1.2 [-3.3, 0.4] with 5), 5.9 & 6.8 cm closer than without the robot calibration. Landing closer than A17 is not the calibration being better: this reality is a different task, & the oracle lands closer too (-2.5 & -1.4 cm).
+- **Weak motor: no.** Still worse than A17 (+2.1 [1.0, 3.4] & +2.1 [0.8, 3.2] cm) & not shown closer than without the robot calibration (-0.2 [-1.0, 0.7] & -0.8 [-1.9, 0.3]). CMA-ES, by contrast, gains 1.8 & 3.2 cm.
+- **All four: partly.** Closer than uncorrected (-2.1 [-3.9, -0.2] & -1.6 [-3.1, -0.1]), still 5 to 6 cm worse than A17. Even the oracle stays 2.3 & 3.1 cm worse: what the robot calibration does not fit (contact, turning, cone) matters once the pusher & motor are right.
+- **Mass (simulated objects): no, in every reality.** With K = 3 the editor's mass stays 19 to 75% worse than A17's, also where reality is the simulator.
+
+### What this shows
+
+- **The robot calibration removes the disaster.** The editor's mass errors of 236 to 643% become 16 to 39% with 3 or 5 objects of known weight (CMA-ES's: 40 to 65% with 3). The force gain comes out within 5 to 8% from a single object, except under all four.
+- **Right numbers are not always better landings.** Under the weak motor the uncorrected editor believes the box is heavier (mass 65% off in C6), so the planner pushes harder & makes up for the weak motor: planning with the true numbers in that simulator lands 17.9 cm off, but the editor's wrong ones only 10.0. The robot calibration fixes the numbers (mass 8% off) but the landing barely moves, probably because what it leaves wrong about the robot (the pusher's damping 16% off & its mass 8%, kit medians) costs about as much as the compensation saved. The oracle gets there (8.5 cm, no difference from A17 shown).
+- **The fit's leftover error costs about 1 to 2 cm.** Where reality is the simulator, the robot calibration finds settings a few % off, & "truth" planned in that simulator lands 6.9 cm off instead of 1.1; the editor loses 1.8 & 1.2 cm. The robot-calibrated rows trail the oracle by 0.2 to 1.3 cm under the pusher & the motor. More known objects help in the simulated-object test (K = 5 beats K = 3 & 1 almost everywhere) but little in C6.
+- **A17's editor is not fully at home in a simulator with another pusher.** Even with the exact pusher (oracle), its mass error under Part A's pusher is 34 to 40% worse than A17's; under the weak motor, with the exact gain, only 3% worse. The editor learnt C6's 0.1 kg pusher; a heavier, damped one changes how a recording maps to mass. In C6 that does not cost landing (it lands within A17's accuracy there), but for mass it does.
+- **CMA-ES benefits more steadily from the robot calibration than the editor does,** & under the weak motor with 5 pushes it lands closer than the editor in the corrected simulator (6.6 against 8.3 cm, not paired here).
+
+### Limits
+
+- Still simulated, with large held-out differences, as in A18. The kit's objects are boxes whose mass & size are known exactly; a real kit has scale & ruler errors.
+- One seed per kit search & one editor. 10 kits per reality; the robot fit's spread across kits is large (10th to 90th percentile in `data/robot_cal.txt`), & each test object uses one kit, so these numbers average over kits rather than show a typical one.
+- The robot search does not reach the true settings' score in any kit; a better search (a smoother score, or more pushes per object) may matter more than more objects.
+- Only pusher mass, damping & force gain are fitted. Pusher friction, contact softness, turning resistance & the cone stay at C6's values.
+- The test pushes for every object are still sized as if the pusher weighed 0.1 kg (`plan_pushes`); a robot that knew its own pusher would size them differently.
+
+### What this suggests next
+
+1. **Calibrate the robot first, always.** It is cheap (5 pushes per known object, done once) & turns 200 to 600% mass errors into 20 to 40%. Pair it with CMA-ES or the editor alike.
+2. **Retrain the editor in the robot-calibrated simulator** (or on a range of pushers around the fitted one) so that its mass error under a different pusher drops toward A17's: the oracle rows show that is what is left once the robot is right.
+3. **A smoother robot score** (more, gentler pushes per known object, or a loss on the push phase only) to get the fitted settings closer than 5 to 25%.
+
 ## Part B
 
 ### B7: learned mass estimator on ABO (2026-12-19)
