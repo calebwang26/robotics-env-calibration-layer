@@ -16,7 +16,6 @@ Run:  uv run python -m physest.estimator.run_image2mass --drop-abo500-copies --o
       uv run python -m physest.estimator.b32 --score
 """
 import argparse
-import base64
 import json
 import math
 import os
@@ -84,22 +83,21 @@ def drop_all(abo_train, abo_val, i2m_train, i2m_val, bench, embeddings):
 
 # ---- 2. the answers ------------------------------------------------------------------------
 def estimator_answer(item, with_size, checkpoint_dir=CLEAN_DIR):
-    """(median, low, high) from the clean bundle; with_size=False uses the photo-only head."""
+    """(median, low, high) from the clean bundle; with_size=False uses the photo-only head.
+    as_published: the rule the published tables used, not B35's live one."""
     from physest.estimator.predict import predict
     dims = tuple(item["dims"]) if with_size else None
-    p = predict(item["photo"], dims, checkpoint_dir=checkpoint_dir, item_id=item["id"]).params["mass"]
+    p = predict(item["photo"], dims, checkpoint_dir=checkpoint_dir, item_id=item["id"],
+                as_published=True).params["mass"]
     s2 = math.log1p((p.std / p.mean) ** 2)
     mu, sigma = math.log(p.mean) - s2 / 2, math.sqrt(s2)
     return math.exp(mu), math.exp(mu - sigma), math.exp(mu + sigma)
 
 
 def photo_request(photo, max_tokens=600):
-    ext = os.path.splitext(photo)[1].lower()
-    with open(photo, "rb") as f:
-        data = base64.standard_b64encode(f.read()).decode("ascii")
     return {"model": b29.MODEL, "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": b29.MEDIA[ext], "data": data}},
+                b29.photo_block(photo),
                 {"type": "text", "text": PHOTO_PROMPT}]}],
             "output_config": {"format": {"type": "json_schema", "schema": b29.DIRECT_SCHEMA}}}
 
