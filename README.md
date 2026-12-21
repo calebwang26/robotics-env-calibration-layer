@@ -165,4 +165,4 @@ The second command needs Part B's estimate files (`payoff.real_objects --replay`
 
 ## Contributing
 
-Open a pull request against `main`. Direct pushes to `main` are blocked; PRs are reviewed & merged by the coordinating agent. In the PR description say what changed, what you tested & on which commit.
+Open a pull request against `main`. Direct pushes to `main` are blocked; PRs are reviewed & merged by the coordinating agent. In the PR description say what changed, what you tested & on which commit. GitHub Actions runs the tests on every PR, on Linux & Windows (`.github/workflows/tests.yml`).
