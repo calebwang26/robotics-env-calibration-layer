@@ -526,3 +526,38 @@ def test_to_estimate_takes_a_package_kind_and_an_optional_surface():
     assert on_wood.params["friction"] == friction_with_surface("glass", wood)
     assert on_wood.params["mass"] == plain.params["mass"]
     assert est_format.from_dict(est_format.to_dict(on_wood)) == on_wood   # still a valid record
+
+
+# ---- B33: material & origin words, single model tokens -------------------------------
+def test_material_and_origin_words_are_not_a_product_name():
+    for text in ("TITANIUM", "Stainless Steel", "Made in China", "STAINLESS STEEL CHINA"):
+        title = f"Borealis {text} Ladle"
+        assert match.product_name_found(text, None, title) is None
+        assert not match.name_words_in_title(text, None, title)
+        assert not match.name_word_in_title(text, None, title)
+    assert match.model_text_found("18/10 Stainless Steel", "an 18/10 stainless steel pot") is None
+    assert match.model_text_found("Made in China 2019", "made in china 2019") is None
+    # A real name that contains such a word still counts, as a whole.
+    assert match.product_name_found("Titanium Huntsman", None, "Titanium Huntsman Knife") is True
+
+
+def test_a_model_token_is_matched_on_its_own():
+    found = match.model_text_found
+    assert found("Ice Guard Pitcher 3062", "Rubbermaid FG3062PRPERI") is True
+    assert found("Ice Guard Pitcher 3062", "water pitchers /a/rubbermaid-3062-225") is True
+    assert found("Ice Guard Pitcher 3062", "Bouncer pitcher, item 3062, blue") is True
+    assert found("Acme Kettle KT-200 Stainless", "the KT200 kettle") is True
+    assert found("Acme Kettle KT-200 Stainless", "the KT2000 kettle") is False
+
+
+def test_short_or_unrelated_numbers_do_not_match_loosely():
+    found = match.model_text_found
+    assert found("Ice Guard Pitcher 3062", "Rubbermaid FG30625") is False
+    assert found("Ice Guard Pitcher 3062", "sofa, $3062") is False
+    assert found("Ice Guard Pitcher 3062", "pitcher for $30.62") is False
+    assert found("Ice Guard Pitcher 306", "pitcher FG306PR") is False
+    assert found("Pitcher 2019", "pitcher, spring2019 range") is False
+    assert found("Bowl 1000 ml", "bowl AB1000X") is False       # an amount, not a model
+    assert found("1/4 x 4", "SKU 814x40 foo") is False
+    assert found("1/4 x 4", "slotted screwdriver, 1/4 x 4 in") is True   # a size, as a whole
+    assert found("KT-200", "the KT-2000 kettle") is False

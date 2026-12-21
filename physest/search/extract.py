@@ -92,6 +92,10 @@ _PACKAGE_WORDS = ("shipping", "package", "packaged", "packaging", "gross", "boxe
 # Words that mark it as the product itself.
 _ITEM_WORDS = ("item", "product", "net", "unit", "assembled", "without packaging",
                "unpackaged")
+# "without packaging" says the opposite of "packaging": read as "unpackaged".
+_NOT_PACKAGED_RE = re.compile(
+    r"\b(?:without|excluding|excl\.?|not including|w/o|no)\s+(?:the\s+|any\s+)?"
+    r"(?:packaging|package|packing|box|carton)\b")
 
 # Notes written into SpecValue.note. Kept as constants because the estimate
 # builder (to_estimate.py) checks for UNLABELLED_NOTE to widen its uncertainty.
@@ -120,14 +124,32 @@ _STOPWORDS = {"a", "an", "and", "the", "of", "for", "with", "without", "in", "to
 # the count where it is stated outright. Deliberately NOT matched: "12 count"
 # or "100 ct" (tea bags & cotton buds are counted inside one pack) & a bare
 # "case" or "box" (a phone case, a box of crackers).
+# A number followed by a unit is a size, not a count ("box of 12 L", "8 L x 20 cm").
+# "in" is absent on purpose: "set of 4 in a gift box" is a count.
+_NOT_A_SIZE = (r"(?![.,]\d)(?!\s*(?:fl\.?\s*oz|oz|ml|cl|l|litres?|liters?|g|kg|lbs?|qt|gal|"
+               r"mm|cm|m|inch(?:es)?|ft)\b)")
 _PACK_EXPLICIT = [re.compile(p, re.IGNORECASE) for p in (
-    r"\b(?:pack|packs|case|cases|box|set|lot|bundle|carton)\s+of\s+(\d{1,3})\b",
+    r"\b(?:pack|packs|pkg\.?|pkgs\.?|package|case|cases|box|set|lot|bundle|carton)\s+of\s+"
+    r"(\d{1,3})\b" + _NOT_A_SIZE,
+    r"\b(?:set|pack|pk|pkg|case|cs|box|carton)\s*/\s*(\d{1,3})\b" + _NOT_A_SIZE,
     r"\b(\d{1,3})\s*[- ]?\s*(?:pack|packs|pk|pc\s+set|piece\s+set)\b",
     r"\b(\d{1,3})\s*(?:/|per)\s*(?:case|pack|box|carton|pk|cs)\b",
-    r"\b(\d{1,3})\s*[x\u00d7]\s*\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|oz|ml|g|kg|lb|l)\b",
-    r"\b\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|oz|ml|g|kg|lb|l)\s*[x\u00d7]\s*(\d{1,3})\b",
+    # "6 x 330 ml" & "330 ml x 6", but not two sides of "30 x 20 x 8 L" or
+    # "8 L x 20 W" (there L is a length).
+    r"(?<![x\u00d7.,])(?<![x\u00d7]\s)\b(\d{1,3})\s*[x\u00d7]\s*\d+(?:\.\d+)?\s*"
+    r"(?:fl\.?\s*oz|oz|ml|g|kg|lb|l)\b(?!\s*[x\u00d7])",
+    r"\b\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|oz|ml|g|kg|lb|l)\s*[x\u00d7]\s*(\d{1,3})\b"
+    + _NOT_A_SIZE + r"(?!\s*(?:[x\u00d7\"]|(?:in|[wdh])\b))",
     r"\(\s*(\d{1,3})\s*(?:count|ct)\s*\)\s*$",
 )]
+# "24X Spring Clamps": a count only at the very start & before a plural noun.
+_PACK_LEADING_X = re.compile(r"^\s*(\d{1,3})\s*[x\u00d7]\s+((?:[a-z][\w\-]*[ ,]*){1,4})", re.IGNORECASE)
+_MAGNIFIES = re.compile(r"\b(?:zoom|optical|magnif\w*|loupes?|lens(?:es)?|binoculars?|"
+                        r"(?:micro|tele)?scopes?|concentrat\w*|strength|faster|stronger)\b",
+                        re.IGNORECASE)
+# "10pcs": a count of things sold together, except for the parts of a puzzle or kit.
+_PACK_PCS = re.compile(r"\b(\d{1,3})\s*-?\s*pcs\b", re.IGNORECASE)
+_MADE_OF_PIECES = re.compile(r"\b(?:puzzles?|jigsaws?|lego|building|bricks?|blocks)\b", re.IGNORECASE)
 _PACK_DOZEN = re.compile(r"\b(?:a|one|1|per|by the)?\s*dozen\b", re.IGNORECASE)
 # Words that say "several units" without saying how many.
 _PACK_VAGUE = re.compile(r"\b(?:multi-?pack|case\s+pack|by\s+the\s+case|per\s+case|full\s+case|"
@@ -136,6 +158,14 @@ _PACK_VAGUE = re.compile(r"\b(?:multi-?pack|case\s+pack|by\s+the\s+case|per\s+ca
 # On OUR side (the describer's words) a count of any kind means the object
 # itself is that pack, so the looser "24 count" is accepted too.
 _COUNT_LOOSE = re.compile(r"\b(\d{1,3})\s*[- ]?\s*(?:count|ct|pack|pk|pieces|pcs)\b", re.IGNORECASE)
+
+
+def _loose_pack(text):
+    """The match for "24X Spring Clamps" or "10pcs", or None."""
+    m = _PACK_LEADING_X.search(text)
+    if m and not _MAGNIFIES.search(m.group(2)) and re.search(r"[a-z]{2}(?<!s)s\b", m.group(2), re.I):
+        return m
+    return None if _MADE_OF_PIECES.search(text) else _PACK_PCS.search(text)
 
 
 def pack_count(*texts):
@@ -151,6 +181,9 @@ def pack_count(*texts):
             m = pattern.search(text or "")
             if m and int(m.group(1)) > 1:
                 return int(m.group(1)), " ".join(m.group(0).split())
+        m = _loose_pack(text or "")
+        if m and int(m.group(1)) > 1:
+            return int(m.group(1)), " ".join(m.group(0).split())
         m = _PACK_DOZEN.search(text or "")
         if m:
             return 12, " ".join(m.group(0).split())
@@ -167,6 +200,9 @@ def object_counts(*texts):
     for text in texts:
         for pattern in (*_PACK_EXPLICIT, _COUNT_LOOSE):
             found.update(int(m.group(1)) for m in pattern.finditer(text or ""))
+        m = _loose_pack(text or "")
+        if m:
+            found.add(int(m.group(1)))
         if _PACK_DOZEN.search(text or ""):
             found.add(12)
     return found
@@ -228,9 +264,83 @@ def _has_word(text, words):
     return any(re.search(rf"\b{re.escape(w)}\b", text) for w in words)
 
 
-def _weight_note(quote):
-    """Note for an item weight whose quote never says item / net / product."""
-    return "" if _has_word(quote, _ITEM_WORDS) else UNLABELLED_NOTE
+# "0.2 lbs shipping weight": a label right after the number, with nothing
+# following it. "0.2 lbs package width 3.88 in" is not one: that is the next field.
+_BARE_LABEL_AFTER_RE = re.compile(
+    r"\s*,?\s*(?:(?:including|incl\.?|with|in)\s+)?(?:"
+    + "|".join(sorted(_PACKAGE_WORDS + _ITEM_WORDS, key=len, reverse=True))
+    + r")(?:\s+weight)?\s*(?=$|[.,;)|])")
+
+
+def _attached_label(text, end, kg):
+    """The words attached directly after a weight that ends at `end`, e.g.
+    "(package weight)" in "0.2 lbs (package weight)", else "". A bracket holding
+    another weight ("1.9 lb (3 lb packaged)") describes that one, not ours."""
+    label = ""
+    while m := re.match(r"\s*\(([^()]*)\)", text[end:]):
+        others = [q[2] for q in units.scan(m.group(1), "weight")]
+        if all(abs(o - kg) <= VALUE_MATCH_TOL * max(o, kg) for o in others):
+            label += " " + m.group(1)
+        end += m.end()
+    m = _BARE_LABEL_AFTER_RE.match(text[end:])
+    return label + (m.group(0) if m else "")
+
+
+def _own_label(quote, kg):
+    """The part of a quote that labels the weight `kg`: (before, after).
+
+    A quote often runs over several fields of a spec table, as in "Weight 0.2
+    lbs Package Width 3.88 in", & only this weight's own words may decide what
+    it is. `before` reaches back to the previous quantity, & past it when
+    there are no words in between ("Package Weight 5 lb (2.27 kg)", "Package
+    Dimensions: 10 x 5 x 3 in; 1.2 lb") or when the same clause goes on
+    ("Package size 10 x 5 x 3 in, weight 2 lb"). `after` is what
+    _attached_label finds.
+    """
+    # Line breaks separate fields, so keep them visible as "|"; if that splits
+    # the weight itself ("1 lb\n3 oz"), read the quote as one line.
+    for raw in (re.sub(r"\s*\n\s*", " | ", quote.strip()), quote):
+        text = _NOT_PACKAGED_RE.sub("unpackaged", units.normalize(raw))
+        spans = [(s, e, kind, si) for kind in ("weight", "length", "volume")
+                 for s, e, si, _ in units.scan(text, kind)]
+        spans += [(s, e, "length", None) for s, e, _ in units.scan_triples(text)]
+        ours = [(s, e) for s, e, kind, si in sorted(spans, key=lambda q: q[:2])
+                if kind == "weight" and abs(si - kg) <= VALUE_MATCH_TOL * max(si, kg)]
+        if not ours:
+            continue
+        pos, end = ours[0]
+        after, before = _attached_label(text, end, kg), ""
+        while earlier := [q for q in spans if q[1] <= pos]:
+            start, stop, kind, _ = max(earlier, key=lambda q: (q[1], -q[0]))
+            gap = text[stop:pos]
+            before = gap + before
+            same_clause = kind != "weight" and re.match(r"\s*(?:[,;&]|and\b)", gap)
+            if re.search(r"[a-z]", gap) and not same_clause:
+                return before, after
+            pos = start
+        return text[:pos] + before, after
+    return _NOT_PACKAGED_RE.sub("unpackaged", units.normalize(quote)), ""
+
+
+def _is_package_label(before, after=""):
+    """True if a weight's own label says it is the parcel's weight.
+
+    The words next to "weight" decide first, & there shipping / package / gross
+    beat item / product: "Item Package Weight" is a package weight. ("Net" is
+    kept: a net package weight is without the package.) Only when they are
+    silent do the words further away count, as in a "Packaging" heading, &
+    there an item word wins.
+    """
+    near = list(_WEIGHT_LABEL_RE.finditer(before))
+    own = (near[-1].group(1) + before[near[-1].end():] if near else before) + " " + after
+    if _has_word(own, _PACKAGE_WORDS):
+        return not _has_word(own, ("net",)) or _has_word(own, ("gross", "shipping"))
+    return _has_word(before, _PACKAGE_WORDS) and not _has_word(before + " " + after, _ITEM_WORDS)
+
+
+def _weight_note(quote, kg):
+    """Note for an item weight whose own label never says item / net / product."""
+    return "" if _has_word(" ".join(_own_label(quote, kg)), _ITEM_WORDS) else UNLABELLED_NOTE
 
 
 # ---- the model call ---------------------------------------------------------------
@@ -550,10 +660,10 @@ def specs_from_answer(answer, candidate, hints=()):
             dropped.append(f"item_weights[{i}]: {reason}")
             continue
         quote = claim["quote"]
-        # A last guard on the classic trap, in code: if the quote the model
-        # filed under item weight itself says "shipping" or "package" (& never
-        # "item" or "net"), it is a shipping weight whatever the model called it.
-        if _has_word(quote, _PACKAGE_WORDS) and not _has_word(quote, _ITEM_WORDS):
+        # A last guard on the classic trap, in code: if this weight's own label
+        # in the quote says "shipping" or "package", it is a shipping weight
+        # whatever the model called it. Words of other fields don't count.
+        if _is_package_label(*_own_label(quote, kg)):
             dropped.append(f"item_weights[{i}]: quote is labelled as a shipping/package "
                            "weight; moved")
             shipping = shipping or SpecValue(kg, "kg", quote, SHIPPING_NOTE)
@@ -573,7 +683,7 @@ def specs_from_answer(answer, candidate, hints=()):
         if item is None:
             dropped.append(f"item_weights: {rule}")
     if item is not None:
-        notes = [n for n in (_weight_note(item.quote), rule) if n]
+        notes = [n for n in (_weight_note(item.quote, item.value), rule) if n]
         item = SpecValue(item.value, "kg", item.quote, "; ".join(notes))
 
     # Dimensions: all three sides must pass, or there is no usable size.
@@ -671,7 +781,8 @@ def extract_specs_regex(candidate: Candidate) -> ProductSpecs:
         if _has_word(before, _NOT_A_WEIGHT_OF_THE_ITEM) or _has_word(after, ("capacity", "limit")):
             other.setdefault("max_load", SpecValue(kg, "kg", quote,
                                                    "rated load, not the item's weight"))
-        elif _has_word(before, _PACKAGE_WORDS):
+        elif _is_package_label(_NOT_PACKAGED_RE.sub("unpackaged", quote),
+                               _attached_label(text, end, kg)):
             shipping = shipping or SpecValue(kg, "kg", quote, SHIPPING_NOTE)
         elif _has_word(before, _ITEM_WORDS):
             item = item or SpecValue(kg, "kg", quote, "")
