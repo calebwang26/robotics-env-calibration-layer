@@ -22,8 +22,8 @@ scene = SceneDescription(
     ],
 )
 
-model, info = build_scene(scene)                           # every estimate's best guess
-model, info = build_scene(scene, mode="sample", rng=0)     # one random draw from mean ± std
+model, info = build_scene(scene, mode="median")            # every estimate's best guess (recommended)
+model, info = build_scene(scene, mode="sample", rng=0)     # one random draw, as wide as the stds
 model, info = build_scene(scene, overrides={               # hand-given (e.g. true) values
     "mug": {"mass": 0.31, "friction": 0.52, "com_x": 0.0, "com_y": 0.004}})
 
@@ -34,9 +34,10 @@ info["defaulted"]                  # center-of-mass values the estimate lacked, 
 info["objects"]["mug"]["qpos_adr"] # where the mug's position starts in data.qpos
 ```
 
-- `mode="mean"` uses each estimate's mean.
-- `mode="sample"` draws every parameter from a Gaussian with the estimate's mean & std. This is domain randomisation whose width comes from the estimates themselves: a mass read off a product page barely moves, a guessed friction moves a lot. `rng` is a seed or a numpy `Generator`; the same seed gives the same scene.
-- `overrides` replaces any subset of objects & parameters, in either mode. The rest follow `mode`.
+- `mode="median"` is the one to use for a single best guess: the value as likely to be too high as too low. Mass & friction are read as lognormals (a bell curve on a log scale), because they cannot be negative & are often known only to a factor. For a small std it equals the mean; for a mass known only to a factor of about 4 it does not (median 385 g, mean 967 g).
+- `mode="mean"` uses each estimate's mean. It is still the default, so nothing built before `"median"` existed changes, but it builds a widely uncertain mass far too heavy.
+- `mode="sample"` draws every parameter at random with the estimate's mean & std: mass & friction from a lognormal, the rest from a Gaussian. (Until C14 all were Gaussian: 34% of the draws for the mass above were clipped to exactly 1 g. `choose_params(..., draw="gaussian")` still does that, to reproduce published payoff rows.) This is domain randomisation whose width comes from the estimates themselves: a mass read off a product page barely moves, a guessed friction moves a lot. `rng` is a seed or a numpy `Generator`; the same seed gives the same scene.
+- `overrides` replaces any subset of objects & parameters, in any mode. The rest follow `mode`.
 
 `choose_params(scene, mode, rng, overrides)` returns just the numbers, without building anything.
 
@@ -82,16 +83,16 @@ props.method, props.note     # how the mesh was integrated (exact, or a voxel fi
 scene = SceneDescription(objects=[mug])
 ```
 
-It returns an ordinary `SceneObject`. The difference is in its estimate, which now also holds `com_z` & `inertia_xx`, `inertia_yy`, `inertia_zz`, with stds measured on real objects (see `physest/geometry/README.md`), & `com_x`, `com_y` from the shape unless the estimate already had better ones (anything but a default). Saved & loaded scene files keep these values, so the mesh is only needed once. An estimate that already carries the values (precomputed elsewhere) works the same way without any mesh.
+It returns an ordinary `SceneObject`. The difference is in its estimate, which now also holds `com_z` & `inertia_xx`, `inertia_yy`, `inertia_zz` (plus `inertia_xy`, `inertia_xz`, `inertia_yz` when they are not zero), with stds measured on real objects (see `physest/geometry/README.md`), & `com_x`, `com_y` from the shape unless the estimate already had better ones (anything but a default). Saved & loaded scene files keep these values, so the mesh is only needed once. An estimate that already carries the values (precomputed elsewhere) works the same way without any mesh.
 
 What the builder does with them:
 
 - **Center of mass** sits at (`com_x`, `com_y`, `com_z`) from the box's center.
-- **Inertia** is taken from the estimate instead of the uniform-box formula. Inertia is mass times a shape factor, so the builder keeps the estimate's inertia / mass ratio & applies it to whatever mass it chose: a sampled or overridden mass carries its inertia along. In `mode="sample"` the ratio also gets one random factor, shared by the three axes, as wide as the uniform-density doubt.
-- **Overrides** may give `com_z` & the three inertia values (all three or none) directly; they are used as given.
+- **Inertia** is taken from the estimate instead of the uniform-box formula. Inertia is mass times a shape factor, so the builder keeps the estimate's inertia / mass ratio & applies it to whatever mass it chose: a sampled or overridden mass carries its inertia along. In `mode="sample"` the ratio also gets one random factor, shared by the whole tensor, as wide as the uniform-density doubt.
+- **Overrides** may give `com_z` & the three inertia values (all three or none) directly; they are used as given. Off-diagonal terms may be added to those three; left out, they are zero.
 - **Collision is still the bounding box.** The object collides, rests & slides as a box the size of the mesh's bounding box. Only the mass distribution follows the real shape. A convex-hull or mesh collision shape is not built yet.
-- **Not used:** the off-diagonal inertia terms. They are zero when the mesh's x, y, z are the object's natural spin axes & are dropped otherwise (`props.inertia` has the full tensor).
-- The mesh's z axis must point up: the object stands on the table the way the mesh stands on z.
+- **Off-diagonal inertia.** A rod lying diagonally in its mesh has natural spin axes that are not x & y. The estimate then carries `inertia_xy`, `inertia_xz` & `inertia_yz`, & the builder gives MuJoCo the natural axes & the inertia about each. An estimate without them is built as before.
+- **Which way is up.** The object stands on the table the way the mesh stands on its upward axis: y for `.glb` files (the glTF standard), z for the other formats. Pass `up="z"` (or `"x"`, `"y"`) for a file that breaks the convention.
 
 Plain box objects are built exactly as before.
 
@@ -117,8 +118,10 @@ Each object has `id`, `pos_m` (x, y of its center on the table), `yaw_rad`, opti
 - **The table** is a flat slab whose top is at height 0, centered on the origin. A floor lies 0.75 m below it, so a box pushed past the edge falls off, lands & stops. The object's own friction value is used on the floor too.
 - **No overlap.** Objects may touch but not overlap where they are placed; a description with two overlapping objects is refused with both ids. Only the starting layout is checked.
 - **Inertia.** Mass, friction & a center-of-mass offset don't say how the mass is spread inside an object. The builder assumes the object turns about its center of mass like a uniform box of the same size & mass, then shifts that center sideways by (`com_x`, `com_y`) in the box's own frame. This is the same rule as `envs/push_box.py`, so numbers calibrated in Part A mean the same thing here. The center of mass stays at mid-height unless the estimate has a `com_z`, & the uniform-box inertia is used unless the estimate has all three inertia values.
-- **Friction against the table** is exactly the estimate's `friction`. Each object's geom has priority 1 & the table priority 0; MuJoCo uses the higher-priority geom's friction.
-- **Friction between two objects** is the larger of their two values (MuJoCo's rule for equal priority). The estimates say nothing about object-on-object friction, so this is a stand-in.
+- **Friction against the table** is exactly the estimate's `friction`, held by an explicit contact `<pair>` per object (`"<id>:table"`, & `"<id>:floor"` for the floor). A pair ignores the geoms' own contact settings, so change softness or contact dimension against the table on the pair.
+- **Friction against anything added later** (a gripper, a robot, a shelf) follows MuJoCo's normal rule: the larger of the two geoms' values. A finger with friction 1.5 holds an object whose table friction is 0.14. Mind that MuJoCo's default geom friction is 1, so give an added shelf or tray a value of its own, or a pair.
+- **The payoff worlds** (`payoff/env.py`) ask for the older route, `scene_xml(scene, table_friction="priority")`: no pairs, & priority 1 on the object's geom, which beats every other geom. They edit the geom directly & their published numbers depend on it. Do not use it for scenes with a gripper.
+- **Friction between two objects** is the larger of their two values (the same rule). The estimates say nothing about object-on-object friction, so this is a stand-in.
 - **Valid ranges.** Mass ≥ 1 g, friction ≥ 0.01, & the center of mass within 90% of the box's half-width on each axis. A mean or a random draw outside these is clipped to the edge & listed in `info["clipped"]`. An override outside them raises an error instead: an impossible hand-given number is a mistake, not noise.
 - **Mass & friction are required**, from the estimate or from `overrides`; a missing one raises an error. A missing `com_x` or `com_y` instead gets the project's shared default (`physest.estimator.estimate.center_of_mass_default`): centered, with a wide std that is a fixed fraction of the box's side, so `mode="sample"` randomises over it. Every value filled in this way is listed in `info["defaulted"]`.
 - **Solver settings** are those of `envs/push_box.py` (Euler, 5 ms step) with one difference: the "elliptic" friction cone. With MuJoCo's default cone a resting box sank into the table as friction grew (16 mm at friction 5); with the elliptic cone it does not.
@@ -173,7 +176,7 @@ Where it breaks:
 - **Low drops with a long contact.** Without the speed correction, a 0.2 target at a 5 ms step does not bounce at all from 30 cm (the dent is deeper than the rebound). The correction fixes one speed only; an object that arrives slower than planned still bounces less. Drops lower than the dent are noise.
 - **Low targets.** Below about 0.1 the answer is a few hundredths low even when converged, for the same gravity reason; targets under 0.02 are refused. For "does not bounce" MuJoCo's default contact already does that: its dampratio 1 corresponds to e = 0.135 without gravity (measured 0.134), but its 20 ms time constant makes a dent that swallows the rebound.
 - **Shape.** A box landing flat matches the ball (0.48 for a 0.5 target). A box tilted 20° & landing on an edge rebounds to 0.26: the hit turns falling speed into spin, as it would in life. A restitution value describes a square-on impact only.
-- **Mixing.** Use an explicit `<pair>`, or put the settings on the object's geom with `priority="1"` (both measured identical). With equal priorities against a default-contact floor, MuJoCo 4.2.0 kept the direct `solref` but averaged the `solimp` (0.925 to 0.95 instead of a constant); the bounce barely moved (0.492 for a 0.5 target) but that is one measured case, not a guarantee. Two objects that both carry bounce settings & the same priority get the larger stiffness & the larger damping of the two (per the MuJoCo documentation), which is neither object's own bounce; object-on-object bounce was not verified.
+- **Mixing.** Use an explicit `<pair>`, or put the settings on the object's geom with `priority="1"` (in a built scene use the pair `"<id>:table"`: it overrides the geom; both measured identical). With equal priorities against a default-contact floor, MuJoCo 4.2.0 kept the direct `solref` but averaged the `solimp` (0.925 to 0.95 instead of a constant); the bounce barely moved (0.492 for a 0.5 target) but that is one measured case, not a guarantee. Two objects that both carry bounce settings & the same priority get the larger stiffness & the larger damping of the two (per the MuJoCo documentation), which is neither object's own bounce; object-on-object bounce was not verified.
 - **Not checked:** stacks & resting contacts under these settings (a softer, less damped contact may jitter), friction during the impact, spinning objects, object-on-object impacts, & the `implicit` / `RK4` integrators (Euler & `implicitfast` gave the same result).
 
 ## Tests

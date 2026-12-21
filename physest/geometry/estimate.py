@@ -6,6 +6,9 @@ Turns the output of `mass_properties` into `ParamEstimate`s for
                                           bounding-box center, in meters
     inertia_xx, inertia_yy, inertia_zz    inertia about the center of mass
                                           along the mesh's x, y, z, in kg*m^2
+    inertia_xy, inertia_xz, inertia_yz    the off-diagonal terms, only for a
+                                          shape whose natural spin axes are
+                                          not the mesh's x, y, z
 
 with a std that owns up to the two things that can be wrong:
 
@@ -35,10 +38,15 @@ FALLBACK_COM_STD_FRACTION = 0.144
 
 AXES = "xyz"
 
+# Off-diagonal inertia below this fraction of the largest diagonal term is
+# rounding, & is left out: the shape already lies along its natural axes.
+OFF_DIAGONAL_MIN = 1e-6
+
 
 def shape_estimates(props, mass_mean, mass_std=0.0, reference=None):
     """`MassProperties` + a mass estimate -> {name: ParamEstimate} for the
-    six shape-based parameters.
+    six shape-based parameters, plus three off-diagonal inertia terms if any
+    of them matters.
 
     props      from `mass_properties`, in meters (any mass; it is rescaled)
     mass_mean  best guess of the mass in kg
@@ -75,14 +83,26 @@ def shape_estimates(props, mass_mean, mass_std=0.0, reference=None):
                 + ("" if no_solid else f", {spread.PROVENANCE}"))
         out[f"inertia_{axis}{axis}"] = ParamEstimate(mean, rel * mean, "kg*m^2", SOURCE,
                                                      reference=reference, note=note)
+    off = {"xy": props.inertia[0, 1], "xz": props.inertia[0, 2], "yz": props.inertia[1, 2]}
+    if max(map(abs, off.values())) > OFF_DIAGONAL_MIN * props.inertia.diagonal().max():
+        for axes, value in off.items():
+            mean = float(value) * mass_mean / props.mass
+            # The doubt is one factor shared by the whole tensor (that is how the
+            # scene builder draws it), hence the same relative std.
+            note = (f"{how}; off-diagonal term of the inertia about the center of mass; "
+                    f"std covers the tensor's overall size only, not the direction of the "
+                    f"natural spin axes, whose error was not measured")
+            out[f"inertia_{axes}"] = ParamEstimate(mean, rel * abs(mean), "kg*m^2", SOURCE,
+                                                   reference=reference, note=note)
     return out
 
 
-def estimates_from_mesh(path, mass_mean, mass_std=0.0, scale=1.0, reference=None):
+def estimates_from_mesh(path, mass_mean, mass_std=0.0, scale=1.0, reference=None, up=None):
     """Mesh file + mass estimate -> (estimates dict, MassProperties).
 
-    scale converts the file's units to meters (0.001 for millimeters).
+    scale converts the file's units to meters (0.001 for millimeters); up is
+    the file's upward axis if it is not its format's usual one (`read_mesh`).
     """
-    vertices, faces = read_mesh(path)
+    vertices, faces = read_mesh(path, up=up)
     props = mass_properties(vertices, faces, mass=mass_mean, scale=scale)
     return shape_estimates(props, mass_mean, mass_std, reference=reference), props
