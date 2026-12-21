@@ -279,8 +279,8 @@ def drop_scene_xml(contact, drop_height, timestep, mass=0.1, shape="sphere", hal
 
     use_pair=True writes the settings on an explicit <contact><pair>, which
     overrides both geoms. use_pair=False writes them on the object's geom with
-    priority 1, so they win over the floor's defaults (the same trick the
-    scene builder uses for friction). The object starts with its lowest point
+    priority 1, so they win over the floor's defaults. (A scene from
+    `scenes/builder.py` has pairs, which ignore the geom's settings.) The object starts with its lowest point
     `drop_height` above the floor.
     """
     att = contact.attributes()

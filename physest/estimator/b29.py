@@ -19,6 +19,7 @@ Run:  uv run --env-file <repo .env> python -m physest.estimator.b29 --limit 3   
 
 import argparse
 import base64
+import io
 import json
 import math
 import os
@@ -157,10 +158,23 @@ def classify_mass(table, text, dims, embed=embed_texts):
 
 
 # ---- the vision calls -------------------------------------------------------------------
-def build_request(kind, photo, dims_m=None, max_tokens=600):
-    ext = os.path.splitext(photo)[1].lower()
+def photo_block(photo):
+    """The image part of a request. JPEG & PNG files are sent byte for byte: the cache key is
+    a hash of those bytes, so touching them would lose every answer already paid for. Any other
+    format (WebP, also when it is misnamed .jpg) is re-encoded as an upright JPEG on white."""
     with open(photo, "rb") as f:
-        data = base64.standard_b64encode(f.read()).decode("ascii")
+        data = f.read()
+    media = MEDIA.get(os.path.splitext(photo)[1].lower())
+    if media is None or (data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        from physest.estimator.embed import open_rgb
+        out = io.BytesIO()
+        open_rgb(photo).save(out, "JPEG", quality=95)
+        media, data = "image/jpeg", out.getvalue()
+    return {"type": "image", "source": {"type": "base64", "media_type": media,
+                                        "data": base64.standard_b64encode(data).decode("ascii")}}
+
+
+def build_request(kind, photo, dims_m=None, max_tokens=600):
     if kind == "classify":              # photo only: no size, no weight
         prompt, schema = CLASSIFY_PROMPT, CLASSIFY_SCHEMA
     else:                               # photo & measured size
@@ -168,7 +182,7 @@ def build_request(kind, photo, dims_m=None, max_tokens=600):
         prompt, schema = DIRECT_PROMPT.format(a=a, b=b, c=c), DIRECT_SCHEMA
     return {"model": MODEL, "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64", "media_type": MEDIA[ext], "data": data}},
+                photo_block(photo),
                 {"type": "text", "text": prompt}]}],
             "output_config": {"format": {"type": "json_schema", "schema": schema}}}
 
@@ -196,9 +210,11 @@ def ask(kind, item, cache, client=None):
 
 
 def estimator_answer(item):
-    """Method 1: (median, low, high) from predict's lognormal (mean & std -> mu & sigma)."""
+    """Method 1: (median, low, high) from predict's lognormal (mean & std -> mu & sigma).
+    as_published: the rule the published tables used, not B35's live one."""
     from physest.estimator.predict import predict
-    p = predict(item["photo"], tuple(item["dims"]), checkpoint_dir=CHECKPOINTS, item_id=item["id"]).params["mass"]
+    p = predict(item["photo"], tuple(item["dims"]), checkpoint_dir=CHECKPOINTS, item_id=item["id"],
+                as_published=True).params["mass"]
     s2 = math.log1p((p.std / p.mean) ** 2)
     mu, sigma = math.log(p.mean) - s2 / 2, math.sqrt(s2)
     return math.exp(mu), math.exp(mu - sigma), math.exp(mu + sigma)

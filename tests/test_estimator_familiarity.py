@@ -108,7 +108,8 @@ def test_mass_source_and_note_say_how_much_is_the_model():
     assert plain.source == familiar.source == widened.source == "learned_estimator"
     assert plain.note == familiar.note and "unlike" not in plain.note
     assert "widened" in widened.note and "similarity 0.74" in widened.note and "weight 0.40" in widened.note
-    assert declined.source == "default" and declined.note.startswith("no learned estimate")
+    assert declined.source == "default" and declined.note.startswith("low-trust guess")
+    assert "only the range is widened" in widened.note
     assert declined.std > widened.std > plain.std
     no_size = object_estimate_without_size("o", 0.0, 2.0, familiarity={"similarity": 0.5, "weight": 0.0})
     assert no_size.params["mass"].source == "default" and "give a size" in no_size.params["mass"].note
@@ -145,10 +146,13 @@ def test_predict_trusts_a_familiar_photo_and_declines_a_strange_one(strict_predi
     # The opposite direction of a training photo is as unlike it as a vector can be.
     strange = predictor.predict("b.jpg", dims, embedding=-emb[train[0]["item_id"]])
     mass = strange.params["mass"]
-    assert mass.source == "default" and "no learned estimate" in mass.note
-    prior_median = math.exp(fam.density_prior[0]) * 0.2 * 0.3 * 0.4
-    assert f"median mass {prior_median:.4g} kg" in mass.note
-    assert mass.std > 3 * known.params["mass"].std
+    assert mass.source == "default" and "low-trust guess" in mass.note
+    # B35: the center is the head's own (the opposite photo's prediction), not the prior's.
+    row = dict(item_id="b", product_type="", length_m=0.2, width_m=0.3, height_m=0.4)
+    head_mu, _ = predictor.heads[HEAD_WITH_SIZE].predict_log_mass([row], {"b": -emb[train[0]["item_id"]]})
+    assert f"median mass {math.exp(head_mu[0]):.4g} kg" in mass.note
+    # The range is the prior's or wider: compare log-stds, since a plain std also scales with the mass.
+    assert math.log1p((mass.std / mass.mean) ** 2) == pytest.approx(fam.density_prior[1] ** 2)
     assert set(strange.params) == {"mass", "friction", "com_x", "com_y"}
     assert from_dict(to_dict(strange)) == strange
     without_size = predictor.predict("b.jpg", None, embedding=-emb[train[0]["item_id"]])

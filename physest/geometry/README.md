@@ -52,9 +52,10 @@ These are `ParamEstimate`s in the shared format (`estimates/format.py`).
   scan meshes of 140 real objects against X-RAY-DERIVED (not measured)
   center of mass & inertia. The errors are heavy-tailed: about 85% fall
   within 1 std & 94% within 2.
-- Inertia is given along the mesh's own x, y, z. The off-diagonal terms
-  (which matter when the mesh's axes are not its natural spin axes) are in
-  `props.inertia` but have no name in the estimate format yet.
+- Inertia is given along the mesh's own x, y, z. When those are not the
+  shape's natural spin axes, three off-diagonal terms are added:
+  `inertia_xy`, `inertia_xz`, `inertia_yz`. Their std covers the tensor's
+  overall size only; how far off the axes' direction is was not measured.
 - **Source label.** Every one of these estimates has source `geometry`
   ("computed from the scanned shape, assuming uniform density").
 
@@ -64,7 +65,7 @@ These are `ParamEstimate`s in the shared format (`estimates/format.py`).
 |---|---|
 | `mass_properties.py` | `mass_properties` (the front door), the exact integrals, the voxel fill, mesh cleaning & checks |
 | `mesh_io.py` | `read_mesh` & one small reader per format |
-| `estimate.py` | `shape_estimates` & `estimates_from_mesh`: the six `ParamEstimate`s |
+| `estimate.py` | `shape_estimates` & `estimates_from_mesh`: the six `ParamEstimate`s, plus three off-diagonal ones when needed |
 | `spread.py` | the measured spread numbers, & where they came from |
 | `density_grid.py` | the same mass properties for an object given as a grid of cells with densities (XDen-1K) |
 | `xden_check.py` | the check against XDen-1K's X-ray-derived center of mass & inertia |
@@ -134,5 +135,8 @@ voxel fill gives the same answer.
   logic; PLY: text or little-endian binary; faces with more than three
   corners are split as a fan, which is exact only for convex faces.
 - Units are whatever the file uses. Pass `scale` to get meters.
+- Meshes come back with z up. `.glb` files are y-up by the glTF standard, so
+  `read_mesh` turns them; the other formats do not say, & are left alone. Pass
+  `up="x"`, `"y"` or `"z"` for a file that differs (`"z"` = as stored).
 
 Tests: `uv run python -m pytest tests/test_geometry.py tests/test_geometry_checks.py`

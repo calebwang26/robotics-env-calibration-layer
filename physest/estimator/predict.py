@@ -46,14 +46,17 @@ The function to call:
   image_path     a photo of the object (any format Pillow opens)
   dimensions_m   (length, width, height) of its bounding box in meters, or None.
                  Give it whenever it is known: without a size the photo cannot
-                 tell a small object from a large one.
+                 tell a small object from a large one. A size no real object
+                 has (a side under 1 mm or over 5 m) is ignored: the answer is
+                 then the photo-only one & its note says "SIZE IGNORED".
   product_type   accepted for later use & currently ignored: in B7 the product
                  type added nothing once the photo was available, & a caller
                  outside ABO has no ABO product type to give
 
-When the photo is unlike the training photos, the mass is widened toward a
-wide prior, or replaced by it (source "default") when it is very unlike; the
-mass note says which & why. Check `est.params["mass"].source`.
+When the photo is unlike the training photos, the mass keeps the head's center
+but gets a wider range, up to a wide prior's (then with source "default": a
+low-trust guess) when it is very unlike; the mass note says which & why.
+Check `est.params["mass"].source`.
 
 The first call loads the image encoder (about 10 s & 0.4 GB of memory); later
 calls in the same process reuse it.
@@ -72,7 +75,7 @@ import os
 import numpy as np
 
 from estimates import to_dict
-from physest.estimator.estimate import object_estimate, object_estimate_without_size
+from physest.estimator.estimate import object_estimate, object_estimate_without_size, size_problem
 from physest.estimator.familiarity import Familiarity
 from physest.estimator.head import TrainedHead
 
@@ -80,6 +83,8 @@ ABO_DIR = "checkpoints/physest_estimator"                        # ABO only; no 
 COMBINED_DIR = "checkpoints/physest_estimator_abo_image2mass"    # ABO + image2mass; non-commercial only
 DEFAULT_DIR = COMBINED_DIR                                       # what predict() loads when it is on disk
 BUILD_ABO = "uv run python -m physest.estimator.run_v2 --save " + ABO_DIR
+BUILD_DATA = ("uv run python -m physest.datasets.abo_download && uv run python -m physest.datasets.abo "
+              "--dir data/abo --out data/abo/abo_clean.csv")     # what BUILD_ABO trains on
 BUILD_COMBINED = ("uv run python -m physest.estimator.run_image2mass (after embed_image2mass; needs "
                   "the image2mass archive, see docs/image2mass.md)")
 BUNDLE_NAMES = {ABO_DIR: "ABO only", COMBINED_DIR: "ABO + image2mass"}
@@ -120,18 +125,20 @@ class Predictor:
                             + (f" [{self.restriction}]" if self.restriction else "")
                             + (f". {fallback_note}" if fallback_note else ""))
 
-    def _label(self, estimate):
-        """The estimate with the bundle's name (& restriction, & any fallback
-        notice) added to the end of the mass note, so whoever reads the
-        number can see which model it came from."""
+    def _label(self, estimate, remark=""):
+        """The estimate with any remark (e.g. that the size was ignored) & the
+        bundle's name (& restriction, & any fallback notice) added to the end
+        of the mass note, so whoever reads the number can see which model it
+        came from."""
         mass = estimate.params["mass"]
         params = dict(estimate.params)
-        params["mass"] = dataclasses.replace(mass, note=f"{mass.note}. {self.bundle_note}")
+        params["mass"] = dataclasses.replace(mass, note=". ".join(
+            part for part in (mass.note, remark, self.bundle_note) if part))
         return dataclasses.replace(estimate, params=params)
 
     def embed(self, image_path, box=None):
         """The frozen encoder's embedding of one photo, optionally of just the
-        part inside box = (left, top, right, bottom) in pixels."""
+        part inside box = (left, top, right, bottom) in pixels of the upright photo."""
         if self._encoder is None:
             from physest.estimator.embed import Encoder
             self._encoder = Encoder()
@@ -140,16 +147,18 @@ class Predictor:
         # The encoder reads files, so the cropped part is written to a
         # temporary file first.
         import tempfile
-        from PIL import Image
-        with tempfile.TemporaryDirectory() as tmp, Image.open(image_path) as im:
+        from physest.estimator.embed import open_rgb
+        with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "crop.png")
-            im.convert("RGB").crop(tuple(int(v) for v in box)).save(path)
+            open_rgb(image_path).crop(tuple(int(v) for v in box)).save(path)
             return self._encoder.encode([path])[0]
 
-    def predict_rows(self, rows, embeddings, with_size):
+    def predict_rows(self, rows, embeddings, with_size, as_published=False):
         """ln(mass) for many objects at once, after the familiarity check.
         Returns (mu, sigma, similarity, weight). Used by the evaluation
-        scripts, so they score exactly what predict() would return."""
+        scripts, so they score exactly what predict() would return.
+        as_published=True: the rule used until B35 (the center is pulled toward
+        the prior too), which reproduces the tables published before it."""
         vectors = np.stack([embeddings[r["item_id"]] for r in rows])
         similarity = self.familiarity.similarity(vectors)
         if with_size:
@@ -158,38 +167,48 @@ class Predictor:
         else:
             mu, sigma = self.heads[HEAD_WITHOUT_SIZE].predict(rows, embeddings)
             volume = None
-        mu, sigma, weight = self.familiarity.adjust(mu, sigma, similarity, volume)
+        check = self.familiarity.adjust if as_published else self.familiarity.widen
+        mu, sigma, weight = check(mu, sigma, similarity, volume)
         return mu, sigma, similarity, weight
 
     def predict(self, image_path, dimensions_m=None, product_type=None, *, item_id=None,
-                label="", material=None, embedding=None, box=None):
+                label="", material=None, embedding=None, box=None, as_published=False):
         """One object -> ObjectEstimate. See the module docstring.
 
         Keyword extras: item_id & label are copied into the estimate (item_id
         defaults to the photo's file name); material, if known, is used for the
         friction lookup; embedding skips the encoder when the caller already
         has the photo's embedding; box = (left, top, right, bottom) in pixels
-        crops the photo to the object first, which helps in cluttered scenes.
+        crops the photo to the object first, which helps in cluttered scenes;
+        as_published=True answers as before B35 (the center pulled toward the
+        prior, any positive size accepted), for the frozen benchmarks only.
         """
+        if as_published:
+            if dimensions_m is not None and min(dimensions_m) <= 0:
+                raise ValueError(f"dimensions_m must be three positive numbers, got {dimensions_m!r}")
+            remark = "Rule used before B35: the center is pulled toward the prior when the photo is unfamiliar"
+        else:
+            problem = "" if dimensions_m is None else size_problem(dimensions_m)
+            remark = f"SIZE IGNORED: {problem}, so this is the photo-only answer" if problem else ""
+            if problem:
+                dimensions_m = None
         item_id = item_id or os.path.splitext(os.path.basename(str(image_path)))[0] or "object"
         emb = {item_id: self.embed(image_path, box) if embedding is None else embedding}
         row = {"item_id": item_id, "product_type": product_type or ""}
         if dimensions_m is None:
             # Placeholder sizes: this head doesn't look at them (use_dims is off).
             row.update(length_m=1.0, width_m=1.0, height_m=1.0)
-            mu, sigma, sim, w = self.predict_rows([row], emb, with_size=False)
+            mu, sigma, sim, w = self.predict_rows([row], emb, False, as_published)
             return self._label(object_estimate_without_size(
                 item_id, float(mu[0]), float(sigma[0]), label=label, material=material,
-                familiarity={"similarity": float(sim[0]), "weight": float(w[0])}))
+                familiarity={"similarity": float(sim[0]), "weight": float(w[0])}), remark)
         length, width, height = (float(d) for d in dimensions_m)
-        if min(length, width, height) <= 0:
-            raise ValueError(f"dimensions_m must be three positive numbers, got {dimensions_m!r}")
         row.update(length_m=length, width_m=width, height_m=height)
-        mu, sigma, sim, w = self.predict_rows([row], emb, with_size=True)
+        mu, sigma, sim, w = self.predict_rows([row], emb, True, as_published)
         log_density = float(mu[0]) - math.log(length * width * height)
         return self._label(object_estimate(
             item_id, (length, width, height), log_density, float(sigma[0]), label=label,
-            material=material, familiarity={"similarity": float(sim[0]), "weight": float(w[0])}))
+            material=material, familiarity={"similarity": float(sim[0]), "weight": float(w[0])}), remark)
 
 
 def bundle_on_disk(folder):
@@ -211,8 +230,9 @@ def default_bundle():
                          f"{DEFAULT_DIR}, so the less accurate ABO-only bundle was used; build the "
                          f"default with `{BUILD_COMBINED}`")
     raise FileNotFoundError(
-        f"no trained heads: neither {DEFAULT_DIR} nor {ABO_DIR} holds a bundle. Create the "
-        f"ABO-only one with `{BUILD_ABO}`, or the default with `{BUILD_COMBINED}`")
+        f"no trained heads: neither {DEFAULT_DIR} nor {ABO_DIR} holds a bundle (looked in {os.getcwd()}; "
+        f"bundles are git-ignored, so a fresh clone has none). Build the ABO-only one with "
+        f"`{BUILD_DATA}`, then `{BUILD_ABO}`; or the more accurate default with `{BUILD_COMBINED}`")
 
 
 _predictors = {}

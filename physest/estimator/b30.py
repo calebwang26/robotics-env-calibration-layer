@@ -3,6 +3,8 @@
 Rules (fixed before any paid call): docs/b30_rules.md. Reuses B29's code for both
 guesses (same prompt, same estimator); classify-then-weigh is not run.
 
+  combine_live()  what physest/search/fallback.py uses since B35: C1's center, a wider or
+               narrower range depending on how far apart the two guesses are
   combine()    the math: two (median, low, high) answers -> C1 & C2 as (median, low, high)
   run()        gets both answers per object (vision calls cached & ledgered), saves
                data/b30/results.jsonl
@@ -65,6 +67,22 @@ def combine(est, direct):
     pe, pd = 1 / se ** 2, 1 / sd ** 2
     w = pe / (pe + pd)
     return c1, to_answer(w * me + (1 - w) * md, 1 / math.sqrt(pe + pd)), ""
+
+
+def combine_live(est, direct):
+    """C1 for the live path (B35) -> (answer, note). combine() above stays as published.
+
+    Same center & same rules for a missing answer. The log-std is sqrt(s^2 / 2 + gap^2 / 4), with
+    s the estimator's log-std & gap the difference of the two log masses: gap / 2 is how far each
+    guess sits from their mean, so the range is wide when they disagree; when they agree it is
+    s / sqrt(2), as for the mean of two guesses with separate errors of about size s. (Copying s,
+    as combine() does, gives the same range either way.)
+    """
+    c1, _, note = combine(est, direct)
+    if note not in ("", "direct_degenerate"):
+        return c1, note
+    (me, s), md = parts(est), math.log(direct[0])
+    return to_answer((me + md) / 2, math.sqrt(s ** 2 / 2 + (me - md) ** 2 / 4)), note
 
 
 def run(limit=None, workers=8, client=None, cache_dir=b29.CACHE_DIR, objs=None, est_fn=None):
