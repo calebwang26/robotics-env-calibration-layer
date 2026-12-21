@@ -4129,3 +4129,73 @@ Center of mass found, mm from the true center (median [min, max]; folds within 1
 
 1. **Test on an object whose center of mass is off-center.** That is where calibrating it should pay. Real data would need MIT Push's other shapes (dead links) or a new dataset; a sim-to-sim test with an off-center weight & C13's real pusher paths would show the size of the gain meanwhile.
 2. **Recipe for the robot:** a sensible friction guess, 5 pushes chosen by A8's rule, & the center of mass calibrated by CMA-ES or the editor. On this data it costs almost nothing when the center of mass is already known & should help when it is not.
+
+## A21: does calibrating the center of mass pay when it is off-center? (simulated block, real pusher paths) (2026-12-21)
+
+**Yes when the simulator matches reality, & by a lot; with a contact gap the gain shrinks & the most accurate center of mass no longer predicts best.** A simulated rect1 with its center of mass 13 to 35 mm off-center (median 24) was pushed along MIT Push's real pusher paths. With no gap, every calibrator beats the friction guess with a centered center of mass by 0.4 to 0.7 mm on held-out pushes (out of a 0.88 mm mean miss), & the headline row (measured friction, editor, chosen pushes) gains 0.61 mm [0.48, 0.74]. With C10's contact change in "reality", that row's gain is gone (+0.06 mm [-0.14, +0.23]), while CMA-ES & the particle mean on chosen pushes still gain 0.22 & 0.31 mm. Under the gap even the *true* center of mass barely helps (-0.08 mm [-0.28, +0.09]): the calibrators that predict best do it with a center of mass about 15 mm off that partly makes up for the gap, & the editor, whose center of mass is closest to the truth (7 to 8 mm), predicts worst.
+
+Rules: `docs/a21_rules.md` (commit 6d3db66, before anything was scored). Code: `payoff/bench_a21.py` (A20's guesses, calibrators, chosen pushes & particle simulations reused).
+
+### Setup
+
+- **"Real" block:** rect1's size & mass, friction at the measured values, center of mass off-center (one per fold: 10 to 35 mm in a random direction; drawn 13.2 to 34.7 mm, median 24.1). Pushed along the **recorded pusher paths** of C13's folds (5 calibration pushes, 30 held-out); only the paths are real.
+- **Realities:** **same** = the calibrators' simulator; **gap** = C10's contact change (pusher friction doubled, torsional friction with `condim` 4, elliptic cone).
+- Calibration recordings get camera noise (0.5 mm, 0.5 degrees per frame); held-out outcomes are noise-free.
+- **Rows:** no-fit (friction guess, center of mass at the center), truth (reality's own numbers in the calibrators' simulator), & A20's six calibrated rows per friction guess (CMA-ES, editor, particle mean x random (R) or A20's chosen (O) pushes).
+
+```
+uv run python -m payoff.bench_a21 score   # 7.1 min on 20 processes (needs A20's results & particle simulations)
+```
+
+### Results (600 held-out pushes; measured-friction guess; the middle-friction guess is within 0.05 mm on every row & in `data/a21/results.json`)
+
+| row | same: position, mm (median / mean) | same: CoM error, mm (median; folds within 10 mm) | gap: position, mm (median / mean) | gap: CoM error, mm (median; within 10 mm) |
+|---|---|---|---|---|
+| no fit (center of mass at the center) | 0.52 / 0.88 | 24.1; 0 | 0.94 / 1.10 | 24.1; 0 |
+| truth | 0.00 / 0.00 | 0; 20 | 0.90 / 1.01 | 0; 20 |
+| CMA-ES, random | 0.12 / 0.34 | 3.7; 15 | 0.81 / 0.98 | 16.9; 4 |
+| CMA-ES, chosen | **0.08 / 0.17** | **1.5; 19** | 0.67 / 0.87 | 14.9; 6 |
+| editor, random | 0.12 / 0.34 | 3.2; 16 | 0.92 / 1.00 | **6.7; 15** |
+| editor, chosen | 0.11 / 0.27 | 3.7; 18 | 0.95 / 1.16 | 8.1; 13 |
+| particle mean, random | 0.24 / 0.50 | 10.0; 10 | 0.82 / 0.97 | 14.2; 5 |
+| particle mean, chosen | 0.17 / 0.42 | 7.2; 15 | **0.66 / 0.78** | 14.9; 8 |
+
+Paired differences (per-fold means, mm), 95% bootstrap over the 20 folds; measured-friction guess:
+
+| first minus second | same | gap |
+|---|---|---|
+| CMA-ES random minus no fit | **-0.54 [-0.75, -0.32]** | -0.11 [-0.27, +0.02] |
+| CMA-ES chosen minus no fit | **-0.71 [-0.86, -0.57]** | **-0.22 [-0.36, -0.10]** |
+| editor random minus no fit | **-0.54 [-0.75, -0.34]** | -0.09 [-0.26, +0.04] |
+| editor chosen minus no fit (headline) | **-0.61 [-0.74, -0.48]** | +0.06 [-0.14, +0.23] |
+| particle random minus no fit | **-0.38 [-0.52, -0.26]** | **-0.13 [-0.27, -0.02]** |
+| particle chosen minus no fit | **-0.46 [-0.61, -0.32]** | **-0.31 [-0.44, -0.21]** |
+| truth minus no fit | **-0.88 [-1.04, -0.73]** | -0.08 [-0.28, +0.09] |
+| CMA-ES: chosen minus random | **-0.17 [-0.33, -0.05]** | **-0.11 [-0.22, -0.02]** |
+| editor: chosen minus random | -0.07 [-0.21, +0.07] | **+0.16 [+0.07, +0.25]** (chosen worse) |
+| particle: chosen minus random | -0.08 [-0.19, +0.04] | **-0.18 [-0.25, -0.13]** |
+
+With the middle-friction guess the same pattern holds (same: all six rows -0.39 to -0.65 mm; gap: CMA-ES chosen -0.27, particle chosen -0.29 & random -0.14 excluding 0, editor rows not shown).
+
+### Verdict (rules fixed before the run)
+
+- **(i) Does calibrating pay? Same reality: yes, for every calibrator, guess & push set** (gains 0.38 to 0.71 mm, all intervals excluding 0; the headline row -0.61 [-0.74, -0.48]). **Gap: yes for CMA-ES on chosen pushes & the particle mean** (-0.13 to -0.31 mm), **not for the headline editor row** (+0.06 [-0.14, +0.23]).
+- **(ii) Does a contact gap eat the gain? For the headline row, yes by the rule**: shown in "same", not in "gap". For CMA-ES & the particle mean on chosen pushes, the gap shrinks the gain by about a half to two thirds but does not erase it.
+- **(iii) Chosen vs random:** chosen pushes help CMA-ES in both realities & the particle mean in "gap"; the editor's chosen pushes are not better in "same" & worse in "gap" (+0.16 mm).
+
+### What this shows
+
+- **When the center of mass is off-center & the simulator is right, calibrating it is clearly worth it:** two thirds of the miss goes away (0.88 to 0.17 to 0.34 mm), & with CMA-ES on chosen pushes the center of mass comes out 1.5 mm from the truth. A20's tie on rect1 was the uniform block's doing, as suspected.
+- **With a contact gap, "right numbers" & "best predictions" part ways.** Even the true center of mass gains almost nothing (-0.08 mm), because the gap, not the center of mass, now limits prediction. CMA-ES & the particle mean predict best by fitting a center of mass about 15 mm off that partly makes up for the gap; the editor stays closest to the true center of mass (6.7 to 8.1 mm) & so predicts no better than no fit. This is A6's & C12's lesson again: a calibrator that fits recordings will bend the numbers to cover a simulator error.
+- **Which calibrator to use depends on the goal.** For predicting pushes in the same simulator: CMA-ES or the particle mean on chosen pushes. For numbers that describe the object (to use in another simulator or task): the editor, which resists being bent by the gap.
+
+### Limits
+
+- Simulated block; only the pusher paths are real. One center of mass per fold (20 in all). The "gap" is C10's invented change; C13 found the real one about this size, but its form is unknown. Held-out outcomes are noise-free (the real repeat scatter, 0.64 mm, would add a floor to every row).
+- The editor was trained in the no-gap simulator; it was not trained to expect a gap (A18 found training on random gaps makes it hedge).
+
+### What this suggests next
+
+1. **Keep both goals in view when choosing a calibrator**: CMA-ES or the particle mean on chosen pushes for predicting the next push in this simulator, the editor for numbers that transfer.
+2. **The robot recipe stands:** sensible friction guess, 5 chosen pushes, center of mass calibrated. It gains a lot when the object's weight is off-center & costs almost nothing when it is not (A20).
+3. A real off-center test still needs real data (an object with a known off-center weight; Omnipush had exactly this but is lost).
