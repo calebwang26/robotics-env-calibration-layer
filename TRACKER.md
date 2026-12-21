@@ -101,14 +101,14 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C14 | Scene builder: explicit object-table friction so a gripper keeps its own, & uncertain mass & friction drawn on a log scale; `mode="median"`, full inertia, `.glb` up axis. Payoff worlds unchanged (89 fingerprints identical) | done | coding agent | [#78](https://github.com/calebwang26/robotics-env-calibration-layer/pull/78) |
 | C15 | Benchmark v2: same friction cone in both worlds, realities that differ in pusher, motor & surface, sliding / tipping / rolling scored separately | in progress | coding agent | |
 | C16 | Calibrators: the editor scores its starting guess, informative test pushes in the payoff world, a tested uncertainty | in progress | coding agent | |
-| C17 | Wire scanned shape, center of mass & support surface into the main pipeline | in progress | coding agent | |
+| C17 | One front door from photos (+ optional mesh & surface) to a scene-ready object: `scenes/from_query.py`. Friction from the surface alone is now off by default (unproven: 0.173 against 0.196 mean error on 18 pairs, but closer 8 times & farther 7). Not yet run live on a real photo & scan | done | coding agent | [#81](https://github.com/calebwang26/robotics-env-calibration-layer/pull/81) |
 
 ## Setup & tooling
 
 | # | Item | Status | Owner | PR |
 |---|---|---|---|---|
 | S1 | CUDA build of PyTorch on Windows | done | Titanicspike | [#2](https://github.com/calebwang26/robotics-env-calibration-layer/pull/2) |
-| S2 | Automatic tests on every PR (GitHub Actions, Linux & Windows) & the three known Windows test failures | in progress | coding agent | |
+| S2 | Automatic tests on every PR (GitHub Actions, Linux & Windows) & the three known Windows test failures | done | coding agent | [#76](https://github.com/calebwang26/robotics-env-calibration-layer/pull/76) |
 
 ## Follow-ups noticed in review (Part A, for Titanicspike)
 
