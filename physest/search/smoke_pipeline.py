@@ -640,7 +640,7 @@ def main(argv=None):
         estimate, trace = pipeline.run_pipeline(
             query, blocked_domains=product["block"], cache=cache,
             estimator=None if a.fallback else False, estimator_checkpoints=a.checkpoints,
-            reverse_image=a.reverse_image)
+            reverse_image=a.reverse_image, vision=False)   # smoke runs score the estimator alone, as before
         with open(os.path.join(a.trace_dir, pid + ".txt"), "w", encoding="utf-8") as f:
             f.write(pipeline.format_trace(estimate, trace))
         with open(os.path.join(a.trace_dir, pid + ".json"), "w", encoding="utf-8") as f:
