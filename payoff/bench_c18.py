@@ -1,5 +1,6 @@
 """Does the better robot calibration (payoff/robot_id.py) make planned pushes land closer?
-(tracker item C18). Rules: docs/c18_rules.md.
+(tracker item C18, rules: docs/c18_rules.md; confirmed on more realities in C19, rules:
+docs/c19_rules.md).
 
 Benchmark v2's episodes (payoff/bench_v2.py: objects, kit, camera, planner, scores) in fresh
 realities, with several robot calibrations of the same reality side by side. Each finished fit &
@@ -8,15 +9,18 @@ episode is appended to a file, so a stopped run picks up where it was.
     uv run python -m payoff.bench_c18 --dev     # the realities it was developed on
     uv run python -m payoff.bench_c18           # the held-out run
     uv run python -m payoff.bench_c18 --report  # tables of whatever is finished
+    uv run python -m payoff.bench_c18 --confirm --processes 64   # C19, all on one machine
 """
 
 import argparse
 import json
 import multiprocessing
 import os
+import platform
 import time
 from dataclasses import asdict, dataclass, replace
 
+import mujoco
 import numpy as np
 
 from payoff import bench_v2 as b2
@@ -25,7 +29,7 @@ from payoff import real_objects as ro
 from payoff.mismatch import SAME, Reality
 from payoff.scan_world import ScanSim
 
-DATA = os.path.join("data", "c18")
+DATA = "data"
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,9 @@ PUSH_ROWS = tuple(Row(f"Part B + 5, {name}", "part_b", key, 5, "CMA-ES") for nam
     ("uncorrected", "nothing"), ("old fit", OLD), ("new fit", "new"), ("true robot", "true")))
 SAME_ROWS = (*(r for r in TRUTH_ROWS + PUSH_ROWS if r.robot in ("nothing", OLD, "new")),
              Row("truth, new fit, no guard", "truth", "new, no guard"))
+KINDS = ("truth", "Part B + 5")
+CONFIRM_ROWS = (*(r for r in TRUTH_ROWS + PUSH_ROWS if r.robot in ("nothing", OLD, "new", "new, C6's surface", "true")),
+                Row("Part B + 5, new fit, C6's surface", "part_b", "new, C6's surface", 5, "CMA-ES"))
 COMPARISONS = tuple((f"{s}, {a}", f"{s}, {b}") for s in ("truth", "Part B + 5") for a, b in (
     ("old fit", "new fit"), ("uncorrected", "new fit"), ("uncorrected", "new fit, no guard"), ("uncorrected", "old fit"), ("new fit", "true robot")))
 LADDER = (("truth, old fit", "truth, new search, camera only"),
@@ -146,20 +153,26 @@ def run(function, jobs, path, processes):
 # --- the design ----------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Design:
-    folder: str
+    folder: str        # under data/
     random: tuple      # random realities, by number
     same: tuple        # "no mismatch" draws, each with its own robot fits
     draw: int          # first episode number (Benchmark v2: 0 to 9, 100, 101, 200 to 204, 900)
+    near: tuple = ()   # nearly right robots (payoff.bench_v2.near_reality), by number
+    confirm: bool = False  # C19: today's & the new fit only, CONFIRM_ROWS everywhere
 
     def names(self):
-        return [f"random {k}" for k in self.random] + [f"same {k}" for k in self.same]
+        return [f"{kind} {k}" for kind in ("random", "same", "near") for k in getattr(self, kind)]
 
 
-DEV = Design("dev", tuple(range(100, 110)), (100, 101), 300)
-HELD_OUT = Design("held_out", tuple(range(200, 210)), (200, 201, 202, 203), 400)
+DEV = Design(os.path.join("c18", "dev"), tuple(range(100, 110)), (100, 101), 300)
+HELD_OUT = Design(os.path.join("c18", "held_out"), tuple(range(200, 210)), (200, 201, 202, 203), 400)
+CONFIRM = Design("c19", tuple(range(300, 340)), (), 102, tuple(range(10)), True)
 
 
 def fit_jobs(design, kit):
+    # Today's fit first: it takes longest (4 minutes, the new one 2.6).
+    if design.confirm:
+        return {(n, m): (n, m, kit) for m in (OLD, "new") for n in design.names()}
     return {(n, m): (n, m, kit) for m in (OLD, *METHODS) for i, n in enumerate(design.names())
             if m in (OLD, "new") or (n.startswith("random") and (m != CAMERA_ONLY or i < CAMERA_ONLY_REALITIES))}
 
@@ -184,7 +197,7 @@ def episode_jobs(design, objects, robots):
     for o in objects:
         for i, name in enumerate(design.names()):
             rows = [r for r in TRUTH_ROWS + PUSH_ROWS if r.robot != CAMERA_ONLY or CAMERA_ONLY in robots[name]]
-            rows = rows if name.startswith("random") else SAME_ROWS
+            rows = CONFIRM_ROWS if design.confirm else rows if name.startswith("random") else SAME_ROWS
             jobs[(o["scan"], name)] = (o, name, robots[name], b2.seeds_of(o, design.draw + i, 1), rows)
     return jobs
 
@@ -231,7 +244,7 @@ def comparison_table(results, comparisons):
 def settings_table(done):
     """Median & worst error of each fitted setting over the realities, as a factor - 1."""
     lines = ["| fit | " + " | ".join(robot_id.SETTINGS) + " | minutes |", "|---|" + "---|" * 7]
-    for kind in ("random", "same"):
+    for kind in ("random", "same", "near"):
         for method in (OLD, *METHODS):
             mine = [r for r in done if r["key"][1] == method and r["key"][0].startswith(kind)]
             if not mine:
@@ -271,23 +284,123 @@ def report(done, fits):
               + "\n\nMean open-loop error per reality, cm\n\n" + reality_table(mine, rows))
 
 
+# --- C19's report & decision (docs/c19_rules.md) ----------------------------------------------
+NO_SURFACE = "new fit, C6's surface"
+N_BOOT = 10000
+HARM = 0.01  # m: worse than uncorrected by more than this, on nearly right robots, counts
+
+
+def both(values, level):
+    """Bootstrap interval of the mean, objects (rows) & realities (columns) drawn anew together."""
+    rng, (n, k) = np.random.default_rng(0), values.shape
+    rows = rng.multinomial(n, np.full(n, 1 / n), N_BOOT) / n
+    columns = rng.multinomial(k, np.full(k, 1 / k), N_BOOT) / k
+    tail = 50 * (1 - level)
+    low, high = np.percentile(((rows @ values) * columns).sum(axis=1), [tail, 100 - tail])
+    return float(low), float(high)
+
+
+def verdict(differences):
+    """What the two kinds of numbers say together about first minus second: "closer" (the second
+    lands closer), "farther" or "not shown". differences: {kind: [objects, realities]}. Shown if
+    the 95% intervals of both kinds lie on that side, or one kind's 97.5% interval does & the
+    other's 95% interval does not lie on the opposite side."""
+    at95, at97 = ([both(d, level) for d in differences.values()] for level in (0.95, 0.975))
+    side = lambda interval: (interval[0] > 0) - (interval[1] < 0)  # noqa: E731
+    s95, s97 = [side(i) for i in at95], [side(i) for i in at97]
+    for sign, word in ((1, "closer"), (-1, "farther")):
+        if all(s == sign for s in s95) or (sign in s97 and -sign not in s95):
+            return word
+    return "not shown"
+
+
+def decide(random, near):
+    """The default by the rules. random & near: {(first, second): verdict}, robots named as in the
+    rows. Returns (the default, candidates that harm nearly right robots)."""
+    fit = [c for c in ("new fit", NO_SURFACE)
+           if random["old fit", c] == "closer" and near["old fit", c] != "farther"]
+    if len(fit) == 2:
+        fit = ["new fit"] if random["new fit", NO_SURFACE] == "farther" else [NO_SURFACE]
+    return fit[0] if fit else "old fit", [c for c in ("old fit", "new fit", NO_SURFACE)
+                                          if near["uncorrected", c] == "harm"]
+
+
+def harm(differences):
+    """On nearly right robots, uncorrected minus a fit: "harm" if for either kind the fit lands
+    more than HARM farther & its 95% interval lies below 0; "no harm" if for both kinds the
+    interval stays above -HARM; else "not settled"."""
+    found = [(d.mean(), both(d, 0.95)) for d in differences.values()]
+    if any(mean < -HARM and high < 0 for mean, (_, high) in found):
+        return "harm"
+    return "no harm" if all(low > -HARM for _, (low, _) in found) else "not settled"
+
+
+CONFIRM_PAIRS = (("old fit", "new fit"), ("old fit", NO_SURFACE), ("new fit", NO_SURFACE),
+                 ("uncorrected", "old fit"), ("uncorrected", "new fit"), ("uncorrected", NO_SURFACE),
+                 ("new fit", "true robot"), (NO_SURFACE, "true robot"))
+
+
+def confirm_report(done, fits, design=CONFIRM):
+    """Every table, then the decision, which needs all jobs."""
+    print("### Settings: error, median & worst (no guard)\n\n" + settings_table(fits))
+    kept = sum(r["guarded"] != r["fitted"] for r in fits if r["key"][1] == "new" and r["key"][0].startswith("near"))
+    print(f"\nThe guard kept C6's robot in {kept} of {len(design.near)} nearly right realities.")
+    episodes_ = sorted((e for r in done for e in r["episodes"]), key=lambda e: (e["object"], e["reality"]))
+    verdicts, cm = {}, lambda i: f"[{100 * i[0]:.1f}, {100 * i[1]:.1f}]"  # noqa: E731
+    for group in ("random", "near"):
+        mine = b2.view([e for e in episodes_ if e["reality"].startswith(group)], "slides")
+        if not mine:
+            continue
+        print(f"\n### {group}: {len(mine)} episodes\n\n{row_table(mine, CONFIRM_ROWS)}\n\n"
+              "| first minus second, cm | numbers | mode | mean | both, 95% (decides) | both, 97.5% | objects | realities "
+              "| median | realities closer |\n|---|---|---|---|---|---|---|---|---|---|")
+        for a, b in CONFIRM_PAIRS:
+            opened = {}
+            for mode in ("open", "closed"):
+                for kind in KINDS:
+                    d = table(mine, f"{kind}, {a}", mode) - table(mine, f"{kind}, {b}", mode)
+                    if mode == "open":
+                        opened[kind] = d
+                    print(f"| {a} - {b} | {kind} | {mode} | {100 * d.mean():.1f} | {cm(both(d, 0.95))} | {cm(both(d, 0.975))} | "
+                          f"{interval(d, 0)} | {interval(d, 1)} | {100 * np.median(d):.1f} | "
+                          f"{int((d.mean(axis=0) > 0).sum())} of {d.shape[1]} |")
+            verdicts.setdefault(group, {})[a, b] = (harm if group == "near" and a == "uncorrected" else verdict)(opened)
+        print("\nMean open-loop error per reality, cm\n\n" + reality_table(mine, CONFIRM_ROWS))
+    print("\n### Verdicts, open-loop\n")
+    for group, found in verdicts.items():
+        for (a, b), v in found.items():
+            print(f"- {group}: {a} -> {b}: {v}")
+    if len(done) < 17 * len(design.names()) or len(verdicts) < 2:
+        return print(f"\nNo decision: {len(done)} of {17 * len(design.names())} episode jobs are done.")
+    default, harmful = decide(verdicts["random"], verdicts["near"])
+    print(f"\n**Default by the rules: {default}.** Harms nearly right robots: {', '.join(harmful) or 'none shown'}.")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--dev", action="store_true")
+    which = ap.add_mutually_exclusive_group()
+    which.add_argument("--dev", action="store_true")
+    which.add_argument("--confirm", action="store_true", help="C19's run")
     ap.add_argument("--report", action="store_true", help="no new runs")
     ap.add_argument("--fits-only", action="store_true")
     ap.add_argument("--processes", type=int, default=4)
     a = ap.parse_args(argv)
-    design = DEV if a.dev else HELD_OUT
+    # Each process computes on one thread; the workers inherit this before they load anything.
+    os.environ.update({n: "1" for n in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+                                        "VECLIB_MAXIMUM_THREADS")})
+    design = DEV if a.dev else CONFIRM if a.confirm else HELD_OUT
+    tables = confirm_report if design.confirm else report
     paths = [os.path.join(DATA, design.folder, f) for f in ("fits.jsonl", "episodes.jsonl")]
     if a.report:
-        return report(read(paths[1]), read(paths[0]))
+        return tables(read(paths[1]), read(paths[0]))
+    print(f"{platform.platform()}, {os.cpu_count()} cores, {a.processes} processes, mujoco "
+          f"{mujoco.__version__}, numpy {np.__version__}", flush=True)
     fits = run(fit, fit_jobs(design, b2.load_kit()), paths[0], a.processes)
     if a.fits_only:
         return print(settings_table(fits))
     objects = [o for o in b2.load_objects() if o["class"] == "slides"]
     done = run(episodes, episode_jobs(design, objects, fits_by_reality(fits)), paths[1], a.processes)
-    report(done, fits)
+    tables(done, fits)
 
 
 if __name__ == "__main__":

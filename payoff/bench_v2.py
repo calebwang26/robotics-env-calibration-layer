@@ -74,6 +74,7 @@ REST_CAP = 5.0                       # s; then the robot looks anyway
 RANGES = {"pusher_mass": (0.05, 0.4), "pusher_damping": (0.5, 4.0), "pusher_friction": (0.2, 0.6),
           "force_gain": (0.75, 1.25), "contact_time": (0.012, 0.045), "spin_friction": (0.001, 0.01)}
 N_RANDOM = 10
+NEAR = math.log(1.1)
 ROBOT_ONLY = Reality(pusher_mass=0.3, pusher_damping=3.0, pusher_friction=0.45, force_gain=0.8)
 SURFACE_ONLY = Reality(contact_time=0.035, spin_friction=0.006)
 FIXED = {"no mismatch": SAME, "robot only": ROBOT_ONLY, "surface only": SURFACE_ONLY,
@@ -87,16 +88,23 @@ def random_reality(k):
     return Reality(**{n: math.exp(rng.uniform(*np.log(r))) for n, r in RANGES.items()})
 
 
+def near_reality(k):
+    """A robot that is nearly right (C19): mass, damping & gain each within 10%, the rest C6's."""
+    rng = np.random.default_rng([19, k])
+    return Reality(**{n: getattr(SAME, n) * math.exp(rng.uniform(-NEAR, NEAR))
+                      for n in ("pusher_mass", "pusher_damping", "force_gain")})
+
+
 REALITIES = {**{f"random {k}": random_reality(k) for k in range(N_RANDOM)}, **FIXED}
 
 
 def reality_of(name):
-    """A reality by name: this benchmark's REALITIES, or C18's fresh ones, "random k" for any k &
-    "same k": no mismatch, with its own robot fit k."""
+    """A reality by name: this benchmark's REALITIES, or C18's & C19's fresh ones, "random k" for
+    any k, "same k": no mismatch, with its own robot fit k, & "near k": `near_reality`."""
     if name in REALITIES:
         return REALITIES[name]
     kind, k = name.split()
-    return {"random": random_reality, "same": lambda _: SAME}[kind](int(k))
+    return {"random": random_reality, "same": lambda _: SAME, "near": near_reality}[kind](int(k))
 
 
 def fit_seed(name):
@@ -104,7 +112,7 @@ def fit_seed(name):
     if name in REALITIES:
         return 1500 + list(REALITIES).index(name)
     kind, k = name.split()
-    return {"random": 2000, "same": 5000}[kind] + int(k)
+    return {"random": 2000, "same": 5000, "near": 7000}[kind] + int(k)
 
 
 # --- rows ------------------------------------------------------------------------------------

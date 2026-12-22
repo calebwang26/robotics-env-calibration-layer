@@ -113,6 +113,20 @@ def test_every_method_fits_and_old_rows_still_run(box, monkeypatch, tmp_path):  
     c18.report(json.loads(json.dumps(done)), fits)
 
 
+def test_the_confirmation_reports_without_deciding_early(box, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setattr(ro, "planner_config", lambda size: PlannerConfig(population=8, iterations=1, n_elite=2))
+    monkeypatch.setitem(b2.CALIBRATORS, "CMA-ES", lambda *_: lambda estimate, pushes: estimate)
+    robots = {c18.OLD: SAME, "new": REALITY, "new, C6's surface": REALITY}
+    done = [c18.episodes(({**box, "class": "slides"}, n, robots, [i], c18.CONFIRM_ROWS))
+            for i, n in enumerate(("random 100", "near 100"))]
+    fits = [{"key": [n, m], "true": vars(REALITY), "fitted": vars(REALITY), "guarded": vars(SAME), "seconds": 1.0}
+            for n in ("random 100", "near 100") for m in (c18.OLD, "new")]
+    c18.confirm_report(json.loads(json.dumps(done)), fits)
+    printed = capsys.readouterr().out
+    assert "No decision: 2 of 850" in printed and "Default by the rules" not in printed
+    assert "near: uncorrected -> new fit" in printed
+
+
 def test_fresh_realities_do_not_touch_benchmark_v2s():
     assert [b2.fit_seed(n) for n in b2.REALITIES] == list(range(1500, 1500 + len(b2.REALITIES)))
     seeds = [b2.fit_seed(n) for d in (c18.DEV, c18.HELD_OUT) for n in d.names()]
@@ -131,6 +145,66 @@ def test_the_design_fits_what_its_rows_need():
     for (_, n), job in c18.episode_jobs(c18.HELD_OUT, [{"id": 3, "scan": "x"}], robots).items():
         for r in job[4]:
             assert b2.known_robot(r, REALITY, robots[n]) is not None
+
+
+def test_the_confirmation_is_fresh_and_complete():
+    d = c18.CONFIRM
+    assert len(d.random) == 40 and not d.same and d.folder == "c19"
+    names = d.names()
+    seen = {n for other in (c18.DEV, c18.HELD_OUT) for n in other.names()} | set(b2.REALITIES)
+    assert not seen & set(names) and len({b2.fit_seed(n) for n in {*seen, *names}}) == len(seen) + len(names)
+    draws = set(range(d.draw, d.draw + len(names)))
+    used = {*range(10), 100, 101, *range(200, 205), *range(300, 312), *range(400, 414), 900}
+    assert not draws & used and max(draws) < 500  # from 500 on they would run into the next object's
+    assert [m for _, m in c18.fit_jobs(d, [])] == [c18.OLD] * 50 + ["new"] * 50
+    rows = [r.name for r in c18.CONFIRM_ROWS]
+    assert len(rows) == 10 and all(f"{k}, {x}" in rows for k in c18.KINDS for p in c18.CONFIRM_PAIRS for x in p)
+    robots = {n: {c18.OLD: SAME, "new": SAME, "new, C6's surface": SAME} for n in names}
+    jobs = c18.episode_jobs(d, [{"id": 3, "scan": "x"}], robots)
+    assert len(jobs) == 50 and all(j[4] is c18.CONFIRM_ROWS for j in jobs.values())
+
+
+def test_near_robots_are_near():
+    for k in range(10):
+        r = b2.reality_of(f"near {k}")
+        for n in ("pusher_mass", "pusher_damping", "force_gain"):
+            assert 1 / 1.1 <= getattr(r, n) / getattr(SAME, n) <= 1.1
+        assert r != SAME and (r.pusher_friction, r.contact_time, r.spin_friction) == (
+            SAME.pusher_friction, SAME.contact_time, SAME.spin_friction)
+
+
+def test_resampling_both_is_wider_than_either_alone():
+    rng = np.random.default_rng(0)
+    d = 0.02 + 0.03 * rng.standard_normal((17, 1)) + 0.03 * rng.standard_normal((1, 40)) + 0.05 * rng.standard_normal((17, 40))
+    low, high = c18.both(d, 0.95)
+    assert low < d.mean() < high and c18.both(d, 0.975)[0] < low
+    from payoff import metrics
+    for one in (d, d.T):
+        a, b = metrics.bootstrap_ci(one, np.mean)
+        assert high - low > b - a
+
+
+def test_verdicts_and_the_decision():
+    rng = np.random.default_rng(0)
+    d = lambda mean: mean + 0.02 * rng.standard_normal((17, 40))  # noqa: E731
+    assert c18.verdict({"a": d(0.02), "b": d(0.02)}) == "closer"
+    assert c18.verdict({"a": d(0.02), "b": d(0.0)}) == "closer"     # one kind, at the stricter level
+    assert c18.verdict({"a": d(0.02), "b": d(-0.02)}) == "not shown"  # they contradict each other
+    assert c18.verdict({"a": d(-0.02), "b": d(-0.02)}) == "farther"
+    assert c18.verdict({"a": d(0.0), "b": d(0.0)}) == "not shown"
+    assert c18.harm({"a": d(-0.03), "b": d(0.0)}) == "harm"
+    assert c18.harm({"a": d(0.0), "b": d(0.0)}) == "no harm"
+    assert c18.harm({"a": d(-0.009), "b": d(0.0)}) == "not settled"
+    new, bare = "new fit", c18.NO_SURFACE
+    def decide(a, b, ab, near_a="not shown", near_b="not shown", hurt="no harm"):
+        return c18.decide({("old fit", new): a, ("old fit", bare): b, (new, bare): ab},
+                          {("old fit", new): near_a, ("old fit", bare): near_b, ("uncorrected", "old fit"): "harm",
+                           ("uncorrected", new): hurt, ("uncorrected", bare): "no harm"})
+    assert decide("not shown", "not shown", "closer") == ("old fit", ["old fit"])
+    assert decide("closer", "not shown", "not shown")[0] == new
+    assert decide("closer", "closer", "not shown")[0] == bare
+    assert decide("closer", "closer", "farther")[0] == new
+    assert decide("closer", "closer", "closer", near_b="farther", hurt="harm") == (new, ["old fit", new])
 
 
 def _double(job):
