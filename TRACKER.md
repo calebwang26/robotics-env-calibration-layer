@@ -51,7 +51,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B5 | Spec extractor: a value is kept only if its quote is on the page; item & shipping weight kept apart. Correct on 12 of 12 live pages in a sanity check | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
 | B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned mass estimator (frozen SigLIP 2 image encoder + small head, trained on 28k ABO listings). ABO-500 test: ALDE 0.297 on the standard split, 0.428 with training look-alikes removed. Also writes friction & center-of-mass fields | done (first version) | coding agent 1 | [#14](https://github.com/calebwang26/robotics-env-calibration-layer/pull/14) |
-| B8 | Anchoring: show the photo model similar objects with known weights while it guesses. Test on unused objects: no anchors against similar anchors against unrelated anchors. Owner's go 2026-12-21 for the plan, code & cost estimate; the paid run waits for his yes on the estimate | in progress | coding agent | |
+| B8 | Anchoring: show the photo model similar objects with known weights while it guesses. Plan, rules & code ready; 600 unused objects, three arms, about $0.64 (hard cap $2). **Waits for the owner's yes on the cost** | awaiting owner | coding agent | [#88](https://github.com/calebwang26/robotics-env-calibration-layer/pull/88) (draft) |
 | B9 | Evaluation against answer keys. Friction table scored on measured values (see B16). Search chain on 18 weighed YCB products: a mass for 11, only 5 within 30% of measured, 5 off by more than 2x, 0 "exact" | done (first round) | coding agent 5 | [#16](https://github.com/calebwang26/robotics-env-calibration-layer/pull/16), [#26](https://github.com/calebwang26/robotics-env-calibration-layer/pull/26) |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
@@ -262,7 +262,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $7.70 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21), under $0.05 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $7.70 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21), about $0.65 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -279,3 +279,4 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-20 | B26: container & rated-load page reader, 117 requests | up to $3 | about $0.10 |
 | 2026-12-20 | B28: live reverse image test, 10 objects, two runs (110 Anthropic requests; 10 Google photos, plus 1 key check) | up to $2 (API) | about $0.40 (API); Google $0.04 at list price, inside the free units |
 | 2026-12-21 | B36: photo guess, old against new on 380 fresh objects, 847 requests | up to $0.50 | $0.21 |
+| 2026-12-21 | AWS trial: Benchmark v2 rerun on one c8g.16xlarge (64 cores, on demand, $2.55 an hour), 13.5 minutes from launch to shutdown | under $3 | about $0.60 (AWS) |
