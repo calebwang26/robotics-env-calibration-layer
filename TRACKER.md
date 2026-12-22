@@ -107,8 +107,8 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | C17 | One front door from photos (+ optional mesh & surface) to a scene-ready object: `scenes/from_query.py`. Friction from the surface alone is now off by default (unproven: 0.173 against 0.196 mean error on 18 pairs, but closer 8 times & farther 7). Not yet run live on a real photo & scan | done | coding agent | [#81](https://github.com/calebwang26/robotics-env-calibration-layer/pull/81) |
 | C18 | A better robot calibration (`payoff/robot_id.py`): uses the robot's own position sensors & moves with nothing in the way, fits pusher friction, keeps the old settings unless the recordings speak against them. 10 held-out realities x 17 sliding objects: mass & damping 3% off instead of about 32%; the whole pipeline lands 5.3 cm off instead of 7.9 (passes, narrowly); with true object numbers 4.1 instead of 5.9 (NOT shown over realities). Never worse than uncorrected | done | coding agent | [#89](https://github.com/calebwang26/robotics-env-calibration-layer/pull/89) |
 | C19 | C18 confirmed on 40 fresh simulated robots x 17 sliding objects, rules first, run on AWS. New fit against the old one: 5.0 cm off instead of 9.1 with true object numbers, 6.3 instead of 8.4 for the whole pipeline; both shown. Default for new work: the new fit without its surface settings (`payoff.robot_id.robot_to_plan_with`; 5.4 & 6.1 cm), by the rules' tie-break. For robots within 10% of right neither benefit nor harm is shown | done | coding agent, master agent (AWS run) | [#90](https://github.com/calebwang26/robotics-env-calibration-layer/pull/90) |
-| C20 | Fix the robot fit's search (owner's go, 2026-12-21): 4 of 40 fits missed the robot's overall scale by 20 to 63% although the recordings held the answer. Developed on realities already seen, then tested on fresh ones on AWS, rules first | in progress (cloud session since 2026-12-21, branch `c20-search`) | coding agent, master agent (AWS run) | |
-| C21 | PROPOSED: let the robot measure the force it applies while calibrating objects. Depends on whether Titanicspike's arm can report force | proposed | unassigned | |
+| C20 | Fixed the robot fit's search (a limit heavy pushers hit; scale & objects now searched together), tested on 60 fresh robots, rules first, on AWS. Now the default for new work, as a correction only: a gain on random robots is not shown (mean scale error 0.029 against 0.034; landing not shown), & one of 40 came out 25% off. Follow-up idea, untested: run both searches & keep the better-scoring one | done | cloud coding agent, master agent (AWS run, write-up) | [#91](https://github.com/calebwang26/robotics-env-calibration-layer/pull/91) |
+| C21 | PROPOSED: let the robot measure the force it applies while calibrating objects. Titanicspike's A22 plan (branch `a22-gantry-force`, simulated first) has a force sensor on the push axis | proposed | unassigned | |
 
 ## Setup & tooling
 
@@ -266,7 +266,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $8.30 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21, B8 $0.59), about $1.75 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $8.30 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21, B8 $0.59), about $3.45 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -285,4 +285,5 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-21 | B36: photo guess, old against new on 380 fresh objects, 847 requests | up to $0.50 | $0.21 |
 | 2026-12-21 | AWS trial: Benchmark v2 rerun on one c8g.16xlarge (64 cores, on demand, $2.55 an hour), 13.5 minutes from launch to shutdown | under $3 | about $0.60 (AWS) |
 | 2026-12-21 | C19 on AWS: 100 robot fits & 850 episode jobs on one c8g.16xlarge, 25 minutes from launch to shutdown (about 10 of them idle, a bug in the waiting script) | about $1 | about $1.10 (AWS) |
+| 2026-12-21 | C20 on AWS: 120 robot fits & 1,020 episode jobs on one c8g.16xlarge, 39 minutes from launch to shutdown (about 15 of them stalled: out of memory at 64 processes) | about $1 | about $1.70 (AWS) |
 | 2026-12-21 | B8: anchoring, 600 objects x 3 arms, 2,034 requests | about $0.64, cap $2 | $0.59 |
