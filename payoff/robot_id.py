@@ -14,6 +14,9 @@ off, & picks the settings). Results: RESULTS.md, C18.
                    on shrinking grids, each kit object fitted on its own; then a joint
                    refinement (`descend`) of the best few
 
+`C20` is a better search for the common scale, which C19's fits sometimes missed by 20 to 63%
+(docs/c20_rules.md). It is not the default until its fresh run decides.
+
 `guarded` gives C6's robot instead when the recordings do not speak against it.
 
 New work should call `robot_to_plan_with`: fit, guard & the surface put back to C6's, the default
@@ -66,7 +69,7 @@ OBJECT_WORLDS, OBJECT_ROUNDS, OBJECT_ELITE = 32, 6, 5
 # robots run the first leg, & the slack (mm) of the legs the best one goes on with.
 JOINT_START = {"scale": 0.2, "pusher_friction": 0.15, "contact_time": 0.3, "spin_friction": 0.7}
 JOINT_OBJECT = (0.15, 1.0, 1.0)
-JOINT_WORLDS, JOINT_ROUNDS, JOINT_STARTS, JOINT_SLACK = 16, 50, 3, (10.0, 3.0, 1.0)
+JOINT_WORLDS, JOINT_ROUNDS, JOINT_STARTS, JOINT_SLACK = 32, 50, 3, (10.0, 3.0, 1.0)
 CAP = 1e3                       # a residual counts as at most this many noise stds
 DAMPING = 10.0 ** np.arange(-4, 3)
 STEPS = (0.03, 0.01, 0.003)     # slope steps, in log units (3%, ...)
