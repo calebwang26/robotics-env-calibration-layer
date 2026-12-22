@@ -51,7 +51,7 @@ Item numbers match the component tables in `README.md`, which explain what each 
 | B5 | Spec extractor: a value is kept only if its quote is on the page; item & shipping weight kept apart. Correct on 12 of 12 live pages in a sanity check | done | coding agent 4 | [#8](https://github.com/calebwang26/robotics-env-calibration-layer/pull/8) |
 | B6 | Material table, context-aware: answers by material, counter-surface & static or kinetic, with a confidence grade & sources on every answer; family-derived ranges for unsourced materials. 199 pair rows from 40+ sources. Search-side estimate builder done in #8 | done | coding agents 2 & 4 | [#6](https://github.com/calebwang26/robotics-env-calibration-layer/pull/6), [#9](https://github.com/calebwang26/robotics-env-calibration-layer/pull/9) |
 | B7 | Learned mass estimator (frozen SigLIP 2 image encoder + small head, trained on 28k ABO listings). ABO-500 test: ALDE 0.297 on the standard split, 0.428 with training look-alikes removed. Also writes friction & center-of-mass fields | done (first version) | coding agent 1 | [#14](https://github.com/calebwang26/robotics-env-calibration-layer/pull/14) |
-| B8 | Anchoring: show the photo model similar objects with known weights while it guesses. Plan, rules & code ready; 600 unused objects, three arms, about $0.64 (hard cap $2). **Waits for the owner's yes on the cost** | awaiting owner | coding agent | [#88](https://github.com/calebwang26/robotics-env-calibration-layer/pull/88) (draft) |
+| B8 | Anchoring: show the photo model 5 similar objects with known weights. 600 unused objects, one run: passes the rules fixed beforehand (final guess 0.500 -> 0.464), but the gain is the museum group's & leans on three rings; **products do not move** (-0.002 [-0.027, 0.022]). Not switched on. To change that, it must help on fresh products judged alone | done | coding agent | [#88](https://github.com/calebwang26/robotics-env-calibration-layer/pull/88) |
 | B9 | Evaluation against answer keys. Friction table scored on measured values (see B16). Search chain on 18 weighed YCB products: a mass for 11, only 5 within 30% of measured, 5 off by more than 2x, 0 "exact" | done (first round) | coding agent 5 | [#16](https://github.com/calebwang26/robotics-env-calibration-layer/pull/16), [#26](https://github.com/calebwang26/robotics-env-calibration-layer/pull/26) |
 | B10 | Self-learning loop | todo | calebwang26 (with coding agent) | |
 | B11 | Joints from manuals, first slice: joint type & count from product pages with checked quotes (matched ArtVIP on 5 of 5 products); opening limits only when the maker states them (2 of 12 joints). No measured answer key exists | done (first slice) | coding agent 3 | [#11](https://github.com/calebwang26/robotics-env-calibration-layer/pull/11) |
@@ -135,6 +135,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 - From the 2026-12-21 audit, not assigned yet (friction is B37): the hardness baseline is weak; the density cap on ABO training labels needs a retrain to fix; C10's "branded" split depends on the outcome, so don't rely on it. From B38: `physest/search/smoke_pipeline.py` still scores the mean, not the median.
 - From B37: `run_pipeline(against="oak table")` still treats the surface as unknown (the scene path reads it as oak); the surface prompt never asks about wetness (a prompt change & a paid check); static is below kinetic for 8 materials because their sources differ.
+- From B8: today's photo prompt answered in milligrams for 3 of 300 museum pieces (5 to 14 mg for rings of 5 to 6 g); a check for impossible densities would catch it. Pooled success bars should also require the group that matters (products) to gain. Keep the `b8-anchoring` worktree: it holds the paid answers.
 - From C16: use the tested std (`payoff/active.py`) wherever a calibrated std is read; it is still off by default.
 - From B34: `eval/answer_keys/ycb_mass.py` scores the mean of search's mass, which now sits 0.1% to 12% above the listed weight; it should score the median. `replay_part_b` in `payoff/real_objects.py` uses an online cache, so it may refetch saved 503s.
 - From B36, seen after the run & not a tested claim: on the 88 products with a size the vision model's answer alone beat the combined guess (0.359 against 0.408), on museum pieces it lost (0.512 against 0.410). Legible labels may explain it. Following it up needs its own rules & other objects.
@@ -262,7 +263,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $7.70 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21), about $0.65 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $8.30 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21, B8 $0.59), about $0.65 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -280,3 +281,4 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-20 | B28: live reverse image test, 10 objects, two runs (110 Anthropic requests; 10 Google photos, plus 1 key check) | up to $2 (API) | about $0.40 (API); Google $0.04 at list price, inside the free units |
 | 2026-12-21 | B36: photo guess, old against new on 380 fresh objects, 847 requests | up to $0.50 | $0.21 |
 | 2026-12-21 | AWS trial: Benchmark v2 rerun on one c8g.16xlarge (64 cores, on demand, $2.55 an hour), 13.5 minutes from launch to shutdown | under $3 | about $0.60 (AWS) |
+| 2026-12-21 | B8: anchoring, 600 objects x 3 arms, 2,034 requests | about $0.64, cap $2 | $0.59 |
