@@ -5028,6 +5028,7 @@ Much the same picture, except that calibrating the robot is shown to help here (
 | robot & surface | 0.30 -> 0.48 | 3.00 -> 4.36 | 0.80 -> 0.93 |
 
 - **Mean open-loop error per reality** runs from 4.0 to 15.0 cm for the true numbers, 3.6 to 15.2 for Part B + 5 CMA-ES & 4.1 to 15.2 for the editor (sd 3.1 to 3.6 cm).
+- *Update: C18 & C19 replace this robot calibration with a more accurate one for new work; over 40 fresh realities it lands 2 to 4 cm closer than the one used here.*
 - **The robot calibration is not reliably better than none:** Part B + 5 CMA-ES is closer uncorrected in 3 of 10 realities, most in 5 & 6. *Post hoc,* resampling realities instead of objects gives the same verdicts on a, b, c & d; for e the box-minus-scan interval then just excludes 0 (3.1 [0.1, 6.8]).
 - **The fits are loose** (gain up to 32% off, damping up to 2.6 times, pusher mass once 2.5 times), & the fitted pair can be wrong together & still explain the kit. They are blind to pusher friction, which `payoff/robot_cal.py` does not fit; "true robot" includes it.
 - **Landing cost of the loose fit:** 4.5 cm [3.2, 5.9] with the true numbers, 2.8 cm [1.2, 4.6] with Part B + 5 CMA-ES (6.1 cm with the true robot).
@@ -5074,6 +5075,8 @@ uv run python -m payoff.bench_v2                # ~35 min on 6 processes, + ~10 
 ```
 
 ## C18: a more accurate robot calibration, from the robot's own motion (2026-12-21)
+
+*Update: C19 (below) repeated the main comparison on 40 fresh realities. The new fit's gain is confirmed there, the guard did not help robots that are only nearly right, & the default is now the new fit without its surface settings.*
 
 **The new fit finds the pusher & motor to about 3% instead of 6 to 33% (medians), & the whole pipeline (Part B + 5 pushes) lands 5.3 cm from the target instead of 7.9. But the test set beforehand is not fully passed: with the true object numbers the gain (5.9 to 4.1 cm) holds over objects & is not shown over the 10 realities. Where the robot was already right, a guard keeps the default settings & the calibration costs nothing, instead of 1.9 to 5.9 cm. The more precise fit needs more data than today's: joint encoders & a few free moves.**
 
@@ -5188,4 +5191,101 @@ Reproduce (needs Benchmark v2's meshes & estimates under `data/`; raw results in
 ```
 uv run python -m payoff.bench_c18            # 63 min on 4 processes; picks up where it stopped
 uv run python -m payoff.bench_c18 --report   # the tables only
+```
+
+## C19: the new robot calibration, confirmed on 40 fresh robots (2026-12-21)
+
+**The new robot fit lands closer than today's on 40 fresh random realities: 5.0 cm from the target instead of 9.1 with the true object numbers, & 6.3 instead of 8.4 with the whole pipeline (Part B + 5 pushes). C18's main comparison is confirmed for new robots; the objects are the same 17. By the rules, the default for new work is now the new fit with its two surface settings put back to C6's ("no-surface"). It wins by the rules' tie-break, not because it was shown to be better than the full new fit. For robots that are already within 10% of right, no benefit of any calibration is shown.**
+
+Rules: `docs/c19_rules.md`, committed before any of these realities was fitted or run. Method unchanged from C18. One run at `bc0b3a7` on one 64-core Linux ARM machine (c8g.16xlarge): 100 fits & 850 episode jobs in 15 minutes, no crash fixes, nothing reused from C18. The coordinator recomputed the main numbers with separate code. *Post hoc* marks what is not in the rules.
+
+### Landing: 17 sliding objects x 40 random realities
+
+Mean over 680 episodes, cm. Lost counts 1 m. The rules report the interval that resamples objects & realities together for the comparisons further down; here the two are shown separately.
+
+| planned with | open-loop | over objects | over realities | median | lost | closed-loop | median | lost |
+|---|---|---|---|---|---|---|---|---|
+| true numbers, robot uncorrected | 12.7 | [11.8, 13.7] | [11.4, 14.2] | 12.0 | 1 | 7.0 | 4.6 | 5 |
+| true numbers, today's fit | 9.1 | [7.8, 10.3] | [7.9, 10.2] | 6.5 | 7 | 4.2 | 2.1 | 8 |
+| true numbers, new fit | 5.0 | [4.3, 5.9] | [4.3, 5.7] | 2.5 | 2 | 1.8 | 0.9 | 2 |
+| **true numbers, no-surface** | **5.4** | [4.5, 6.3] | [4.6, 6.3] | 2.3 | 3 | 2.0 | 0.8 | 3 |
+| true numbers, true robot | 4.6 | [3.5, 5.8] | [3.8, 5.5] | 1.7 | 7 | 2.6 | 0.6 | 10 |
+| Part B + 5, robot uncorrected | 10.9 | [9.3, 12.7] | [9.9, 12.0] | 8.0 | 5 | 6.4 | 2.4 | 12 |
+| Part B + 5, today's fit | 8.4 | [6.7, 10.6] | [7.3, 9.7] | 4.9 | 8 | 4.7 | 1.5 | 13 |
+| Part B + 5, new fit | 6.3 | [4.6, 8.5] | [5.6, 7.2] | 2.5 | 6 | 2.9 | 0.8 | 6 |
+| **Part B + 5, no-surface** | **6.1** | [4.7, 7.9] | [5.2, 7.0] | 2.8 | 4 | 3.4 | 0.9 | 9 |
+| Part B + 5, true robot | 7.4 | [5.1, 10.2] | [6.2, 8.5] | 2.6 | 10 | 3.9 | 0.8 | 12 |
+
+First minus second, cm (positive: the second lands closer), with the interval that decides: 95%, objects & realities resampled together.
+
+| first | second | numbers | open-loop | realities closer | closed-loop | verdict (open-loop) |
+|---|---|---|---|---|---|---|
+| **main:** today's fit | new fit | true | 4.0 [2.5, 5.8] | 34 of 40 | 2.4 [1.0, 4.2] | **closer** |
+| | | Part B + 5 | 2.1 [0.5, 3.8] | 31 of 40 | 1.8 [0.5, 3.7] | |
+| today's fit | no-surface | true | 3.7 [2.0, 5.5] | 33 of 40 | 2.2 [0.8, 4.0] | **closer** |
+| | | Part B + 5 | 2.4 [0.7, 4.3] | 32 of 40 | 1.3 [-0.4, 3.3] | |
+| new fit | no-surface | true | -0.4 [-1.8, 1.1] | 17 of 40 | -0.2 [-1.6, 1.1] | not shown |
+| | | Part B + 5 | 0.3 [-1.2, 1.9] | 23 of 40 | -0.5 [-1.9, 0.6] | |
+| uncorrected | no-surface | true | 7.3 [4.9, 9.7] | 37 of 40 | 5.0 [2.9, 7.3] | closer |
+| | | Part B + 5 | 4.8 [2.9, 6.8] | 38 of 40 | 2.9 [1.0, 5.3] | |
+| no-surface | true robot | true | 0.8 [-0.9, 2.2] | 24 of 40 | -0.6 [-2.6, 0.7] | not shown |
+| | | Part B + 5 | -1.3 [-3.3, 0.3] | 14 of 40 | -0.4 [-2.5, 1.0] | |
+
+- **The main comparison is confirmed,** by the strictest interval & for both kinds of numbers. For the true numbers the gain is larger than C18's 1.7 cm because today's fit did worse here (9.1 against 5.9), as in Benchmark v2 (8.8); the new fit did a little worse too (5.0 against 4.1).
+- **No-surface against the full new fit is undecided.** The two are within 0.4 cm & the signs differ between the kinds of numbers. The rules pick no-surface because it passes on two fewer settings. C18's 0.6 cm in its favour did not repeat. Closed-loop, no-surface's gain over today's fit is not shown for Part B + 5; the full new fit's is.
+- **Lost episodes are not what decides it.** Leaving out every pair with a lost episode, the gains are 3.4 & 1.8 cm (new fit), 3.1 & 2.0 (no-surface) (*post hoc*).
+- **How often it lands well** (*post hoc*): within 2 cm in 14% of episodes with today's fit, 44% with no-surface & 56% with the true robot (true numbers); 24%, 39% & 41% for Part B + 5. Looking once in between: 48%, 78% & 86%; 60%, 75% & 79%.
+- **The remaining gap to the true robot is not shown on random realities.** That row is no floor here: it keeps C6's surface, which is wrong in every random reality, & it lost more episodes than the fits (7 & 10). Its medians are lower or about equal.
+
+### Robots that are nearly right (10 realities, 170 episodes)
+
+Pusher mass, damping & gain each within 10% of C6's, everything else C6's. Open-loop, cm:
+
+| planned with | uncorrected | today's fit | new fit | no-surface | true robot |
+|---|---|---|---|---|---|
+| true numbers | 5.8 | 5.2 | 4.5 | 3.8 | 1.1 |
+| Part B + 5 | 6.7 | 7.0 | 6.8 | 6.7 | 5.6 |
+
+Uncorrected minus each fit, both resampled together: today's 0.6 [-1.7, 3.1] & -0.3 [-3.3, 2.4]; new 1.3 [-1.0, 3.5] & -0.1 [-4.2, 3.2]; no-surface 2.1 [-0.4, 4.4] & -0.0 [-3.8, 3.4].
+
+- **Harm: "not settled" for all three fits, none shown.** With Part B + 5 the intervals reach further below 0 than the 1 cm the rules allow. **No benefit is shown either.** With Part B + 5, uncorrected & all three fits land 6.7 to 7.0 cm off.
+- **The guard kept C6's robot in 0 of 10.** That is right in the sense that the recordings do show a difference, but C18's "the calibration costs nothing where the robot was already right" holds only for a robot that equals C6's exactly. It does not carry over to real robots.
+- **A robot only up to 10% off is already expensive:** 5.8 cm against 1.1 with the true robot & true numbers, a cost of 4.7 [3.0, 6.7] (*post hoc* interval). No-surface still leaves 2.6 [1.4, 4.2] of it, though its fitted mass, damping & gain are off by only 1% in the median (the new fit's own errors, 10% at worst). In `near 3`, the worst fit (10% off), it lands 6.9 cm off against 1.8 uncorrected.
+- Closed-loop, the true numbers land 1.4 cm off uncorrected, 1.0 with no-surface & 0.6 with the true robot. Part B + 5 lands 3.3 to 4.0 cm off in every row. Lost: none with true numbers; with Part B + 5, 1 or 2 of 170 open-loop & 3 or 4 closed-loop.
+
+### The fits, & the bad ones
+
+| error of a fitted setting, median (worst) | pusher mass | damping | motor gain | pusher friction | contact softness |
+|---|---|---|---|---|---|
+| today's fit | 20% (310%) | 32% (569%) | 15% (57%) | 32%, not fitted | 41%, not fitted |
+| new fit | 4% (63%) | 3% (51%) | 3% (54%) | 1% (5%) | 30% (217%) |
+
+40 random realities, error as a factor. Turning resistance is off by 2.7 times in the median, 30 times at worst. One fit took 5.5 minutes (today's) & 3.5 (new) on this machine.
+
+**The worst case is much worse than C18's** (9% there). The new fit's pusher mass is more than 10% off in 5 of 40 realities & more than 15% in 4: 300 (34%), 301 (30%), 305 (20%) & 331 (63%). In all four, damping & gain are wrong by about the same factor & all three are too low: it is the common scale that is missed. Today's fit is more than 15% off in 25 of 40.
+
+Why, all *post hoc*:
+
+- **All four have a heavy pusher,** 0.33 to 0.37 kg; the 30 realities under 0.25 kg are at most 11% off. A heavy pusher is slowed less by the kit's objects (0.25 to 0.67 kg), so the kit probably says less about the scale; not tested. Six other realities with a heavy pusher came out within 7%.
+- **The search missed the truth; the recordings did not hide it.** Scoring the true settings on the same recordings (made again on the Mac, no fitting) gives 475 to 623 in every reality, against 556 to 2,089 for the fits. The truth explains the recordings better in 40 of 40, by 4.2 times in 331. C18 guessed this from its no-mismatch draws.
+- **A bad fit partly gives itself away.** A good fit should score about 500, which is known without knowing the truth. The three worst fits all score above 1,600 (as does the worst nearly right one, `near 3`), but so do three fits that are 1 to 5% off (318, 322, 335). Searching again when the score is high is an obvious next step; not tried.
+- **What it costs:** in those 4 realities the new fit lands 7.7 cm off with the true numbers against 4.7 in the other 36, about what today's fit does there (7.3); no-surface, the default, lands 9.1 cm off there against 5.0. With Part B + 5 no cost is visible (3.9 against 6.6), which fits the idea that calibrating the object makes up for a robot whose settings are all wrong by one factor. 4 realities are too few to be sure of either.
+
+### The default from now on
+
+`payoff.robot_id.robot_to_plan_with(sims, recorded, free)`: fit, guard, surface put back. It needs joint encoders & 4 free moves. Benchmark v2 & C18 keep their own rows & do not use it.
+
+### Limits
+
+- **New robots, not new objects:** the 17 objects are Benchmark v2's & C18's. Tipping & rolling objects were not run.
+- The realities come from the ranges the method was developed on, & share MuJoCo's equations with the fit. Encoder noise is assumed; no stiction, motor lag or drift.
+- 10 nearly right robots are too few to settle harm.
+- Two candidates had a chance to replace today's fit, with no correction for that; both passed.
+- One draw per object & reality, one machine.
+
+Reproduce (needs `data/bench_v1/meshes`, `data/bench_v1/part_b` & `data/payoff/part_b_ycb`; raw results in `data/c19/`, not committed):
+
+```
+uv run python -m payoff.bench_c18 --confirm --processes 64   # 15 min on 64 cores; picks up where it stopped
+uv run python -m payoff.bench_c18 --confirm --report         # the tables & the decision only
 ```

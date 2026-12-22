@@ -16,6 +16,9 @@ off, & picks the settings). Results: RESULTS.md, C18.
 
 `guarded` gives C6's robot instead when the recordings do not speak against it.
 
+New work should call `robot_to_plan_with`: fit, guard & the surface put back to C6's, the default
+C19 chose (RESULTS.md, C19).
+
 The calibrator is told: the commands, the kit's shapes & masses, both recordings & the stated
 sensor noise. It is never told the kit's friction or center of mass.
 """
@@ -404,3 +407,18 @@ class RobotIdentifier:
         """C6's robot unless the recordings clearly speak against it, else the fit."""
         keep = self.free_gap < GUARD_FREE and self.kit_ratio < GUARD_KIT
         return mismatch.SAME if keep else self.reality(self.best)
+
+
+def without_surface(robot):
+    """The robot with the surface's two settings back at C6's: they are fitted because the kit's
+    films depend on them, but passing them on to the planner was not shown to help (C19)."""
+    return replace(robot, contact_time=mismatch.SAME.contact_time, spin_friction=mismatch.SAME.spin_friction)
+
+
+def robot_to_plan_with(sims, recorded, free, seed=0):
+    """The default robot calibration for new work: the Reality to calibrate objects & plan in, from
+    the kit's films (`adaptive_pushes`) & the `free_moves`, one simulator per kit object. The
+    benchmarks before C19 keep their own rows & do not call this."""
+    calibrator = RobotIdentifier(sims, recorded, free, seed=seed)
+    calibrator.fit()
+    return without_surface(calibrator.guarded())
