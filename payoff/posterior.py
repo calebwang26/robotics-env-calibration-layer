@@ -43,7 +43,7 @@ from payoff.calibrate import CmaCalibrator
 from payoff.planner import G, Belief
 
 MODEL_SHARE = 0.1
-WIDEN = 1.0
+WIDEN = 3.0
 PER_ROUND, ROUNDS = 32, 5   # extra worlds simulated: 160, each through every push
 MIN_ESS = 8                 # the cloud never rests on fewer effective worlds than this
 START_WIDER = 2.0           # the first round is drawn this much wider than the good candidates
