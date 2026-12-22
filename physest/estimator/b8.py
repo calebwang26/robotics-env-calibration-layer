@@ -1,5 +1,6 @@
 """B8: does the photo model guess an object's weight better when it is also shown similar objects with known weights?
 
+Result (RESULTS.md, B8): yes for museum pieces, not shown for products, so nothing in the live path uses this.
 Rules, fixed before any paid call: docs/b8_rules.md. Three arms, same object, photo, size & model (Haiku):
   A  today's prompt (b29.DIRECT_PROMPT), unchanged
   B  the same + 5 similar objects (name, size, weight), called anchors here

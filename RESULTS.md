@@ -3427,6 +3427,74 @@ The error is about the same & the answers read a little higher.
 
 Limits: the surface step does not ask about wetness, so it is caught only when the model volunteers it. The wet width is borrowed from dry rows: the table has too few wet-&-dry pairs to measure it. Lubricated lookups share the same widening.
 
+### B8: showing the photo model similar objects with known weights ("anchors") (2026-12-21)
+
+**It passes the rules fixed beforehand, but the gain is the museum group's. For products, the group that matters for this project, the final guess does not move. Not switched on in the live path.**
+
+e = mean |ln(guess / true)|, lower is better. Brackets: paired bootstrap 95% interval (10,000 draws, seed 0). "All" = the plain average of the two groups. A = today's prompt; B = A + 5 similar objects (name, size, weight); C = A + 5 unrelated objects of about the same volume, in the same words.
+
+| B - A | vision guess | combined guess (what live uses) |
+|---|---|---|
+| **all (600), what the rules judge** | **-0.100 [-0.147, -0.056]** | **-0.036 [-0.059, -0.013]** |
+| products (300) | -0.035 [-0.078, +0.008] | -0.002 [-0.027, +0.022] |
+| museum (300) | -0.164 [-0.249, -0.090] | -0.069 [-0.110, -0.033] |
+
+**Verdicts by the rules (`docs/b8_rules.md`, committed before any guess):**
+
+- **Similar anchors help the vision guess** (0.608 -> 0.508), **& it is their similarity that helps** (B - C: -0.081 [-0.112, -0.049]).
+- **"Worth building" is passed:** the combined guess goes from 0.500 to 0.464; the bar was a whole interval below 0 & at least 0.03 gained.
+
+**Why that is not enough:**
+
+- **The bar was badly set.** It looked only at the average of the two groups, so a gain in one group could carry it, & that is what happened. The rules warn if a group gets clearly worse, not if it gains nothing. They even said a museum-only gain would mean little for a robot, but did not build that into the bar.
+- **Products gain nothing we can show.** The vision guess is not shown to improve, & the combined guess stays put: its interval allows at most 0.027 gained.
+- **Three rings carry much of the museum gain** (*post hoc*). With today's prompt the model answered about 5 to 14 *milligrams* for three museum rings of 5 to 6 grams, almost surely a unit slip; with either anchor list it did not. Without those three, the vision result holds (-0.071 [-0.102, -0.038]) but the combined gain is -0.022 [-0.040, -0.005], under the 0.03 bar. The verdict above stays as the rules give it, on all 600.
+
+#### All numbers
+
+| e | all: A | B | C | products: A | B | C | museum: A | B | C |
+|---|---|---|---|---|---|---|---|---|---|
+| vision guess | 0.608 | 0.508 | 0.589 | 0.560 | 0.525 | 0.585 | 0.656 | 0.492 | 0.593 |
+| combined guess | 0.500 | 0.464 | 0.494 | 0.492 | 0.490 | 0.514 | 0.508 | 0.439 | 0.473 |
+| anchors' median weight, no model | | 0.596 | 0.742 | | 0.654 | 0.725 | | 0.538 | 0.759 |
+| anchors' median density x volume, no model | | 0.575 | 0.719 | | 0.626 | 0.718 | | 0.524 | 0.720 |
+| trained estimator alone | 0.552 | | | 0.570 | | | 0.534 | | |
+
+| objects | n | vision B - A | vision B - C | vision C - A | combined B - A | combined B - C |
+|---|---|---|---|---|---|---|
+| **all** | 600 | -0.100 [-0.147, -0.056] | -0.081 [-0.112, -0.049] | -0.019 [-0.067, +0.024] | -0.036 [-0.059, -0.013] | -0.029 [-0.046, -0.012] |
+| products | 300 | -0.035 [-0.078, +0.008] | -0.060 [-0.104, -0.016] | +0.025 [-0.020, +0.069] | -0.002 [-0.027, +0.022] | -0.024 [-0.049, +0.001] |
+| museum | 300 | -0.164 [-0.249, -0.090] | -0.101 [-0.145, -0.057] | -0.063 [-0.149, +0.010] | -0.069 [-0.110, -0.033] | -0.035 [-0.058, -0.011] |
+| closer anchors (better half of each group) | 304 | -0.134 [-0.204, -0.071] | -0.084 [-0.125, -0.041] | -0.049 [-0.123, +0.012] | -0.046 [-0.082, -0.013] | -0.023 [-0.046, -0.000] |
+| poorer anchors (other half) | 296 | -0.066 [-0.134, -0.008] | -0.078 [-0.124, -0.031] | +0.012 [-0.056, +0.068] | -0.026 [-0.058, +0.003] | -0.036 [-0.061, -0.010] |
+| familiar photo | 213 | -0.098 [-0.151, -0.044] | -0.092 [-0.146, -0.040] | -0.006 [-0.054, +0.043] | -0.037 [-0.066, -0.009] | -0.039 [-0.069, -0.010] |
+| unfamiliar photo | 387 | -0.102 [-0.176, -0.041] | -0.070 [-0.109, -0.030] | -0.033 [-0.108, +0.030] | -0.036 [-0.071, -0.005] | -0.023 [-0.044, -0.001] |
+
+Rows below "all" are description only, with no verdict.
+
+- **On products, similar anchors clearly beat unrelated ones, yet are not shown to beat no anchors.** Unrelated ones may hurt a little there (C - A +0.025 [-0.020, +0.069], not shown), which would explain it. So B - C on products is no evidence that anchors are worth adding.
+- **The groups do differ** (*post hoc*): the museum's gain is larger than the products' by 0.129 [0.042, 0.225] in the vision guess & 0.067 [0.023, 0.116] in the combined one.
+- **Anchors were rougher for products:** their density came within a factor 1.5 for 38% of products & 50% of museum pieces. Whether that is why products gain less was not tested.
+
+#### Decision
+
+Not switched on; `physest/estimator/b8.py` stays as an experiment & nothing in the live path calls it. To change that, anchors must help **products**: on fresh products, the combined guess with anchors better than without, whole interval below 0 & at least 0.03 gained, judged on products alone. Better product anchors (the paid web near matches, about $24 for 600 objects, or a cleaner weighed table) are the obvious thing to try first; these 300 products are now used & cannot serve again.
+
+#### Limits
+
+- Product weights are Amazon's item record; how Amazon got them is not stated. The photos show packed items from above, many just a box or bag.
+- About 167 of the 300 museum pieces are arms, armor & riding gear.
+- One model (`claude-haiku-5-5`), one wording, 5 anchors from tables on disk, one answer per arm. Web anchors were not tested.
+- The estimator learned from ABO, the source of most product anchors, so for products the anchors add little that the combined guess did not have.
+- The method of matching anchors was chosen after reading the anchors' names (no weights, no guesses) for some of the test products.
+- The spread of the paired difference was larger than planned in the museum group (std 0.71 for the vision guess, planned about 0.30, pessimistic 0.47), mostly from the three rings; for products it was 0.39.
+
+#### Cost
+
+**$0.585** of the $2.00 cap, against $0.64 estimated: $0.0045 for the check on 6 objects & $0.5805 for the full run. 2,034 requests in about 21 minutes; 0 failed answers, no crash fixes, one run. Fewer second tries than assumed (1.13 requests an answer, not 1.22) made it cheaper, although an anchor list took about 305 tokens, not the 220 or so assumed.
+
+Reproduce: `uv run python -m physest.estimator.b8 --score` on the saved answers (its docstring lists the steps before that).
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
