@@ -14,10 +14,13 @@ off, & picks the settings). Results: RESULTS.md, C18.
                    on shrinking grids, each kit object fitted on its own; then a joint
                    refinement (`descend`) of the best few
 
+`C20` is a better search for the common scale, which C19's fits sometimes missed by 20 to 63%
+(docs/c20_rules.md). The default for new work since C20's fresh run (RESULTS.md, C20).
+
 `guarded` gives C6's robot instead when the recordings do not speak against it.
 
-New work should call `robot_to_plan_with`: fit, guard & the surface put back to C6's, the default
-C19 chose (RESULTS.md, C19).
+New work should call `robot_to_plan_with`: C20's search, the guard & the surface put back to C6's
+(RESULTS.md, C19 & C20).
 
 The calibrator is told: the commands, the kit's shapes & masses, both recordings & the stated
 sensor noise. It is never told the kit's friction or center of mass.
@@ -26,6 +29,7 @@ sensor noise. It is never told the kit's friction or center of mass.
 import math
 from dataclasses import dataclass, replace
 
+import cma
 import numpy as np
 
 from envs.noise import DEG_PER_MM
@@ -60,6 +64,12 @@ SLACK = (10.0, 3.0, 1.0)                  # mm, see RobotIdentifier.noise
 OWN_START = {"pusher_friction": 0.4, "contact_time": 0.4, "spin_friction": 1.0}
 OBJECT_FLOOR = 0.01
 OBJECT_WORLDS, OBJECT_ROUNDS, OBJECT_ELITE = 32, 6, 5
+# C20's joint search: spread of the scale, OWN_START's three (log units) & each object's friction
+# & center of mass at the start, robots per round, rounds per leg, how many of the first stage's
+# robots run the first leg, & the slack (mm) of the legs the best one goes on with.
+JOINT_START = {"scale": 0.2, "pusher_friction": 0.15, "contact_time": 0.3, "spin_friction": 0.7}
+JOINT_OBJECT = (0.15, 1.0, 1.0)
+JOINT_WORLDS, JOINT_ROUNDS, JOINT_STARTS, JOINT_SLACK = 32, 50, 3, (10.0, 3.0, 1.0)
 CAP = 1e3                       # a residual counts as at most this many noise stds
 DAMPING = 10.0 ** np.arange(-4, 3)
 STEPS = (0.03, 0.01, 0.003)     # slope steps, in log units (3%, ...)
@@ -77,6 +87,10 @@ class Recipe:
     free: bool = True            # free moves, seen by the encoders
     settings: tuple = SETTINGS   # which of SETTINGS are fitted; the rest stay at C6's values
     starts: int = 4              # first-stage robots refined further
+    joint: bool = False          # C20's search (`robots`, `ways`, `search_jointly`); needs free moves
+
+
+C20 = Recipe(joint=True)     # C20's search; `Recipe()` is C18's & C19's
 
 
 @dataclass(frozen=True)
@@ -152,6 +166,8 @@ class RobotIdentifier:
     def __init__(self, sims, recorded, free=None, recipe=Recipe(), camera_mm=(2.0, 2.0), seed=0):
         self.sims, self.recorded, self.recipe, self.seed = sims, recorded, recipe, seed
         self.free = free if recipe.free else None
+        if recipe.joint and self.free is None:
+            raise ValueError("C20's search holds the ratios the free moves give, so it needs free moves")
         self.camera_mm = camera_mm
         self.slack = 0.0       # mm added to every sensor's per-frame noise, see `noise`
         self.names = recipe.settings
@@ -194,10 +210,13 @@ class RobotIdentifier:
     def residuals(self, xs):
         """[groups] of [worlds, values]: one group per push, in noise stds. A group's values do
         not depend on other objects' numbers."""
+        return self.kit_residuals(xs) + self.free_residuals(xs)
+
+    def kit_residuals(self, xs):
         realities, out = [self.reality(x) for x in xs], []
         for j, (sim, (_, seen)) in enumerate(zip(self.sims, self.recorded)):
             out += self._groups(sim, [sim.model_with(self.numbers(x, j), r) for x, r in zip(xs, realities)], seen)
-        return out + self.free_residuals(xs)
+        return out
 
     def free_residuals(self, xs):
         if self.free is None:
@@ -274,6 +293,17 @@ class RobotIdentifier:
         out[:, slots] = np.median(np.stack(owns), axis=0)
         return out, total
 
+    def ways(self, free):
+        """[all numbers, all numbers]: column i is what one step of number i changes. Until C19 only
+        number i itself. But mass alone cannot move: free moves pin gain / mass & damping / mass
+        within 0.2%, so the refinement's steps along the common scale were damped to nothing. With
+        C20's search a step of the mass takes damping & gain along, & the ratios stay."""
+        ways = np.eye(self.n + 3 * len(self.recorded))
+        three = [self.names.index(s) for s in SCALE if s in self.names]
+        if self.recipe.joint and set(three) <= set(free):
+            ways[three[1:], three[0]] = 1.0
+        return ways
+
     def descend(self, x, free=None, residuals=None):
         """Levenberg-Marquardt from x over the numbers in `free` (all by default). Returns (x, score)."""
         residuals = residuals or self.residuals
@@ -281,10 +311,10 @@ class RobotIdentifier:
         x = np.clip(x, self.low, self.high)
         base = residuals(x[None])
         best = float(self.score(base)[0])
-        level = 0
+        level, ways = 0, self.ways(free)
         for _ in range(MAX_ITERATIONS):
             h = STEPS[level]
-            jac = self.slopes(x, free, h, residuals)
+            jac = self.slopes(x, free, h, residuals, ways)
             a, b = np.zeros((len(free),) * 2), np.zeros(len(free))
             for g, d in zip(base, jac):
                 weight = 1 / (1 + (g[0] ** 2).mean())
@@ -293,7 +323,7 @@ class RobotIdentifier:
             scale = np.diag(a) + 1e-9 * np.trace(a) + 1e-12
             tries = np.tile(x, (len(DAMPING), 1))
             for t, lam in zip(tries, DAMPING):  # bold to careful steps
-                t[free] -= np.clip(np.linalg.solve(a + lam * np.diag(scale), b), -1, 1)
+                t -= ways[:, free] @ np.clip(np.linalg.solve(a + lam * np.diag(scale), b), -1, 1)
             tries = np.clip(tries, self.low, self.high)
             got = residuals(tries)
             scores = self.score(got)
@@ -307,7 +337,7 @@ class RobotIdentifier:
                     break
         return x, best
 
-    def slopes(self, x, free, h, residuals):
+    def slopes(self, x, free, h, residuals, ways):
         """[groups] of [numbers, values], by central differences. The kit's objects do not touch
         each other's pushes, so their numbers are stepped together: 2 worlds per setting & 6 for
         all objects."""
@@ -316,8 +346,9 @@ class RobotIdentifier:
         blocks = [b for b in blocks if b]
         points = np.tile(x, (2 * len(blocks), 1))
         for m, block in enumerate(blocks):
-            points[2 * m, block] += h
-            points[2 * m + 1, block] -= h
+            step = h * ways[:, block].sum(axis=1)
+            points[2 * m] += step
+            points[2 * m + 1] -= step
         got = residuals(points)
         owner = [j for j, (_, p) in enumerate(self.recorded) for _ in p.force_xy]
         row = {int(i): r for r, i in enumerate(free)}
@@ -353,16 +384,23 @@ class RobotIdentifier:
 
     def robots(self, rng):
         """[w, settings]: the robots tried first. With free moves gain / mass & damping / mass are
-        known, so only the scale is open: MASSES. Without them all three are drawn."""
+        known, so only the scale is open: MASSES. Without them all three are drawn.
+
+        The free moves are fitted with one of the three held still. Until C19 that was the mass, at
+        C6's 0.1 kg; a pusher of 0.35 kg with gain 0.9 then needs gain 0.26, below RANGE's 0.3, so
+        the fit stopped at the limit with wrong ratios & no scale could be right (C20). Holding the
+        gain at 1 (C20's search) keeps mass & damping well inside their ranges."""
         x = self.position(replace(mismatch.SAME, spin_friction=1e-3), [(0.4, (0.0, 0.0))] * len(self.recorded))
         if self.free is None:
             out = np.tile(x[:self.n], (RANDOM_ROBOTS, 1))
             for s in SCALE:
                 out[1:, self.names.index(s)] = rng.uniform(*np.log(START_RANGE[s]), RANDOM_ROBOTS - 1)
             return out
+        fitted = SCALE[:2] if self.recipe.joint else SCALE[1:]
         for self.free_slack in FREE_SLACK:
-            x, _ = self.descend(x, [self.names.index(s) for s in SCALE[1:]], self.free_residuals)
-        return self.scaled(x, MASSES / mismatch.SAME.pusher_mass)
+            x, _ = self.descend(x, [self.names.index(s) for s in fitted], self.free_residuals)
+        at = self.reality(x).pusher_mass if self.recipe.joint else mismatch.SAME.pusher_mass
+        return self.scaled(x, MASSES / at)
 
     def fit(self):
         """1. Robots tried on their own, each with its best objects. 2. Again on finer grids of
@@ -371,6 +409,10 @@ class RobotIdentifier:
         rng = np.random.default_rng([self.seed, 18])
         self.slack = SLACK[0]
         xs, self.first = self.fit_objects(self.robots(rng), rng)
+        if self.recipe.joint:
+            self.search_jointly(xs[np.argsort(self.first)[:JOINT_STARTS]])
+            self.compare_with_default(rng)
+            return self.reality(self.best)
         x = xs[np.argmin(self.first)]
         self.slack = SLACK[1]
         for zoom, narrow in ZOOMS:
@@ -386,6 +428,38 @@ class RobotIdentifier:
         self.best_score, self.best = min(found, key=lambda f: f[0])
         self.compare_with_default(rng)
         return self.reality(self.best)
+
+    def search_jointly(self, starts):
+        """C20: the scale, pusher friction, surface & every object's numbers searched together, by
+        CMA-ES, with the ratios held where the free moves put them; at the end the slopes refine
+        all. The old way fits each object alone, which leaves scores 3 times the truth's even at
+        the true scale, so the scale was chosen by luck. Sets what `fit` sets."""
+        own = [self.names.index(s) for s in SETTINGS[3:]]
+        spread = np.array([JOINT_START["scale"], *(JOINT_START[self.names[i]] for i in own),
+                           *(JOINT_OBJECT * len(self.recorded))])
+        columns = np.concatenate([[self.names.index("pusher_mass")], own, np.arange(self.n, len(self.low))])
+        ways = (self.ways(range(self.n))[:, columns] * spread).T
+
+        def leg(x, search):
+            for _ in range(JOINT_ROUNDS):
+                z = search.ask()
+                scores = self.score(self.kit_residuals(np.clip(x + z @ ways, self.low, self.high)))
+                search.tell(z, scores.tolist())
+            return float(scores.min())
+
+        self.slack, runs = JOINT_SLACK[0], []
+        for i, x in enumerate(starts):
+            search = cma.CMAEvolutionStrategy(np.zeros(len(spread)), 1.0, {
+                "popsize": JOINT_WORLDS, "seed": 10 * self.seed + i + 1, "verbose": -9})
+            runs.append((leg(x, search), i, search))
+        _, i, search = min(runs)
+        for self.slack in JOINT_SLACK:
+            search.sigma *= 2  # a sharper score moves the best answer: look around again
+            leg(starts[i], search)
+        self.best, self.best_score = self.descend(starts[i] + search.mean @ ways)
+        self.scores = [self.best_score]
+        self.slack = SLACK[1]
+        self.zoomed_scores = self.score(self.kit_residuals(self.best[None]))
 
     def compare_with_default(self, rng):
         """Sets free_gap & kit_ratio: how much worse C6's own robot & surface explain the free moves
@@ -418,7 +492,7 @@ def without_surface(robot):
 def robot_to_plan_with(sims, recorded, free, seed=0):
     """The default robot calibration for new work: the Reality to calibrate objects & plan in, from
     the kit's films (`adaptive_pushes`) & the `free_moves`, one simulator per kit object. The
-    benchmarks before C19 keep their own rows & do not call this."""
-    calibrator = RobotIdentifier(sims, recorded, free, seed=seed)
+    benchmarks keep their own rows & do not call this. C20's search needs about 2.3 GB of memory."""
+    calibrator = RobotIdentifier(sims, recorded, free, recipe=C20, seed=seed)
     calibrator.fit()
     return without_surface(calibrator.guarded())
