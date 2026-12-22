@@ -264,7 +264,7 @@ Reported by the coding agent while reading the code; not yet verified by the mas
 
 ## Spend log
 
-Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $8.30 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21, B8 $0.59), about $0.65 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
+Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so far: about $8.30 on the API (B29 $0.21, B30 $0.14, B31 $0.21, B32 $0.07, C10 $0.59, B36 $0.21, B8 $0.59), about $1.75 on AWS. Google Cloud Vision (owner's own account): 11 photos, inside the monthly free units.
 
 | Date | What | Estimated cost | Actual cost |
 |---|---|---|---|
@@ -282,4 +282,5 @@ Budgets: $300 total for the Anthropic API; $200 total for AWS compute. Spent so 
 | 2026-12-20 | B28: live reverse image test, 10 objects, two runs (110 Anthropic requests; 10 Google photos, plus 1 key check) | up to $2 (API) | about $0.40 (API); Google $0.04 at list price, inside the free units |
 | 2026-12-21 | B36: photo guess, old against new on 380 fresh objects, 847 requests | up to $0.50 | $0.21 |
 | 2026-12-21 | AWS trial: Benchmark v2 rerun on one c8g.16xlarge (64 cores, on demand, $2.55 an hour), 13.5 minutes from launch to shutdown | under $3 | about $0.60 (AWS) |
+| 2026-12-21 | C19 on AWS: 100 robot fits & 850 episode jobs on one c8g.16xlarge, 25 minutes from launch to shutdown (about 10 of them idle, a bug in the waiting script) | about $1 | about $1.10 (AWS) |
 | 2026-12-21 | B8: anchoring, 600 objects x 3 arms, 2,034 requests | about $0.64, cap $2 | $0.59 |
