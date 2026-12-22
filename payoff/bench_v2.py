@@ -520,7 +520,10 @@ def robot_fits(names, kit, processes, fit=None, path=os.path.join(DATA, "robots.
 
 
 def known_robot(row, reality, fitted):
-    """The settings the row's planning world gets."""
+    """The settings the row's planning world gets. `fitted` may also be {name: Reality}: several
+    robot calibrations, which rows pick by name (C18)."""
+    if isinstance(fitted, dict) and row.robot in fitted:
+        return fitted[row.robot]
     return {"nothing": SAME, "calibrated": fitted, "everything": reality,
             "true": replace(SAME, **{n: getattr(reality, n) for n in ROBOT_SETTINGS})}[row.robot]
 

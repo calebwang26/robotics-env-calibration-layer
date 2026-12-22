@@ -48,6 +48,7 @@ MASSES = np.geomspace(0.04, 0.6, 10)      # kg: pusher masses tried first, 35% a
 ZOOMS = ((np.exp(np.arange(-5, 6) * 0.06), 0.4), (np.exp(np.arange(-4, 5) * 0.02), 0.15))
 START_RANGE = {"pusher_mass": (0.04, 0.6), "pusher_damping": (0.3, 6.0), "force_gain": (0.6, 1.6)}
 RANDOM_ROBOTS = 40                        # robots tried first when there are no free moves
+FREE_SLACK = (100.0, 10.0, 0.0)           # mm
 SLACK = (10.0, 3.0, 1.0)                  # mm, see RobotIdentifier.noise
 # The first stage's search per robot & object: spread of the numbers every object fits for itself
 # (log units), the smallest spread, & the size of the search.
@@ -59,6 +60,10 @@ DAMPING = 10.0 ** np.arange(-4, 3)
 STEPS = (0.03, 0.01, 0.003)     # slope steps, in log units (3%, ...)
 COM_STEP = 0.1                  # a center of mass moves this share of a half side per log unit
 MAX_ITERATIONS = 40
+
+
+# The guard: half chi-square (2 settings, 99%) & score ratio below which C6's robot is kept.
+GUARD_FREE, GUARD_KIT = 4.6, 1.2
 
 
 @dataclass(frozen=True)
@@ -153,6 +158,7 @@ class RobotIdentifier:
         for _ in recorded:
             self.low = np.append(self.low, [math.log(0.05), -com, -com])
             self.high = np.append(self.high, [math.log(1.5), com, com])
+        self.free_slack = 0.0  # the same for the free moves: only to find their fit, they are smooth
         self.horizon = None  # compare only this many first frames
         self.runs = 0        # simulated pushes
 
@@ -209,6 +215,8 @@ class RobotIdentifier:
         self.runs += w * k
         out = []
         (xy, turn), (xy_all, turn_all), hand = self.noise()
+        if seen.seen is None:
+            hand = math.hypot(HAND_JITTER, 1e-3 * self.free_slack)
         for i in range(k):
             parts = []
             if seen.seen is not None:
@@ -232,14 +240,14 @@ class RobotIdentifier:
         return sum(0.5 * g.shape[1] * np.log1p((g ** 2).mean(axis=1)) for g in groups)
 
     # --- search ---
-    def fit_objects(self, robots, rng, around=None, narrow=1.0):
+    def fit_objects(self, robots, rng, around=None, narrow=1.0, own=True):
         """For each robot [w, settings] on its own, each object's friction, center of mass & (where
         fitted) pusher friction & surface, by the cross-entropy method. Letting every object have its own
         of the last here keeps the objects independent; their medians start the joint
         fit. Returns (positions [w, all], scores [w])."""
-        w, slots = len(robots), [i for i, n in enumerate(self.names) if n in OWN_START]
+        w, slots = len(robots), [i for i, n in enumerate(self.names) if own and n in OWN_START]
         out = np.concatenate([robots, np.zeros((w, 3 * len(self.recorded)))], axis=1)
-        total, own = np.zeros(w), []
+        total, owns = np.zeros(w), []
         for j, (sim, (_, seen)) in enumerate(zip(self.sims, self.recorded)):
             at = [*range(self.n + 3 * j, self.n + 3 * j + 3)] + slots
             mean = np.concatenate([np.tile([math.log(0.4), 0.0, 0.0], (w, 1)), robots[:, slots]], axis=1)
@@ -261,9 +269,9 @@ class RobotIdentifier:
                 mean, std = kept.mean(axis=1), np.maximum(kept.std(axis=1), OBJECT_FLOOR)
                 best, score = y[rows, order[:, 0]], s[rows, order[:, 0]]
             out[:, at[:3]] = best[:, :3]
-            own.append(best[:, 3:])
+            owns.append(best[:, 3:])
             total += score
-        out[:, slots] = np.median(np.stack(own), axis=0)
+        out[:, slots] = np.median(np.stack(owns), axis=0)
         return out, total
 
     def descend(self, x, free=None, residuals=None):
@@ -333,6 +341,16 @@ class RobotIdentifier:
                 out[:, self.names.index(s)] += np.log(factors)
         return out
 
+    def near(self, x, factors, rng):
+        """[w, settings]: robots around x. With free moves: `scaled`. Without them: x, then as many
+        again in each of SCALE's three directions, drawn with the factors' spread."""
+        if self.free is not None:
+            return self.scaled(x, factors)
+        out = np.tile(x[:self.n], (3 * len(factors), 1))
+        at = [self.names.index(s) for s in SCALE]
+        out[1:, at] += np.log(factors).std() * rng.standard_normal((len(out) - 1, 3))
+        return np.clip(out, self.low[:self.n], self.high[:self.n])
+
     def robots(self, rng):
         """[w, settings]: the robots tried first. With free moves gain / mass & damping / mass are
         known, so only the scale is open: MASSES. Without them all three are drawn."""
@@ -342,7 +360,8 @@ class RobotIdentifier:
             for s in SCALE:
                 out[1:, self.names.index(s)] = rng.uniform(*np.log(START_RANGE[s]), RANDOM_ROBOTS - 1)
             return out
-        x, _ = self.descend(x, [self.names.index(s) for s in SCALE[1:]], self.free_residuals)
+        for self.free_slack in FREE_SLACK:
+            x, _ = self.descend(x, [self.names.index(s) for s in SCALE[1:]], self.free_residuals)
         return self.scaled(x, MASSES / mismatch.SAME.pusher_mass)
 
     def fit(self):
@@ -355,7 +374,7 @@ class RobotIdentifier:
         x = xs[np.argmin(self.first)]
         self.slack = SLACK[1]
         for zoom, narrow in ZOOMS:
-            xs, self.zoomed_scores = self.fit_objects(self.scaled(x, zoom), rng, x, narrow)
+            xs, self.zoomed_scores = self.fit_objects(self.near(x, zoom, rng), rng, x, narrow)
             x = xs[np.argmin(self.zoomed_scores)]
         self.zoomed = x
         found = []
@@ -365,4 +384,26 @@ class RobotIdentifier:
             found.append((score, x))
         self.scores = [f[0] for f in found]
         self.best_score, self.best = min(found, key=lambda f: f[0])
+        self.compare_with_default(rng)
         return self.reality(self.best)
+
+    def compare_with_default(self, rng):
+        """Sets free_gap & kit_ratio: how much worse C6's own robot & surface explain the free moves
+        (half chi-square) & the kit's films (score / the zoom stage's best) than the fit does."""
+        self.slack = SLACK[1]
+        x = self.position(mismatch.SAME, [(0.4, (0.0, 0.0))] * len(self.recorded))
+        fixed, best = x[None, :self.n], math.inf
+        for around, narrow in ((None, 1.0), (self.best, 0.4)):
+            start = None if around is None else np.concatenate([x[:self.n], around[self.n:]])
+            y, score = self.fit_objects(fixed, rng, start, narrow, own=False)
+            if score[0] < best:
+                best, kept = float(score[0]), y[0]
+        _, score = self.fit_objects(fixed, rng, kept, 0.15, own=False)
+        self.kit_ratio = min(best, float(score[0])) / float(self.zoomed_scores.min())
+        free = [self.score(self.free_residuals(v[None]))[0] for v in (kept, self.best)] if self.free is not None else [0, 0]
+        self.free_gap = float(free[0] - free[1])
+
+    def guarded(self):
+        """C6's robot unless the recordings clearly speak against it, else the fit."""
+        keep = self.free_gap < GUARD_FREE and self.kit_ratio < GUARD_KIT
+        return mismatch.SAME if keep else self.reality(self.best)
