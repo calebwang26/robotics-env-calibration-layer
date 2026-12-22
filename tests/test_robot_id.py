@@ -165,7 +165,7 @@ def test_the_confirmation_is_fresh_and_complete():
 
 
 def test_near_robots_are_near():
-    for k in range(10):
+    for k in range(100, 110):  # not the ones C19 runs
         r = b2.reality_of(f"near {k}")
         for n in ("pusher_mass", "pusher_damping", "force_gain"):
             assert 1 / 1.1 <= getattr(r, n) / getattr(SAME, n) <= 1.1

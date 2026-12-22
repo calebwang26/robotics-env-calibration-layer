@@ -1,6 +1,6 @@
 # C19: rules for the confirmation run
 
-Written & committed before any of its realities was drawn, fitted or run. Code: `payoff/bench_c18.py --confirm`; the decision below is computed by its `decide`. One run on one machine; afterwards only crash fixes, each stated. The method (`payoff/robot_id.py`) & every constant are C18's, unchanged.
+Written & committed before any of its realities was fitted or run. Code: `payoff/bench_c18.py --confirm`; the decision below is computed by its `decide`. One run on one machine; afterwards only crash fixes, each stated. The method (`payoff/robot_id.py`) & every constant are C18's, unchanged.
 
 **Question:** which robot calibration should be the default: today's fit, the new fit, or the new fit without its two surface settings ("no-surface": contact softness & turning resistance put back to C6's before planning)?
 
@@ -18,7 +18,7 @@ All of C18, 10 held-out realities (200 to 209) & 17 objects, open-loop, cm:
 - No mismatch at all: new fit 1.0 (the guard kept C6's robot), today's 6.9, new without the guard 5.5.
 - The development realities (100 to 109 & no-mismatch draws 100 & 101), on which the method was built.
 
-Of realities 300 to 339 & the nearly right robots: nothing. A smoke check after this file uses 1 object in development reality 100.
+Of realities 300 to 339 & the nearly right robots: nothing was fitted, run or looked at (a unit test once generated the settings of `near 0` to `9` to check their range, printing nothing). A smoke check after this file uses 1 object in development reality 100.
 
 ## The run
 
