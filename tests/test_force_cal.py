@@ -190,6 +190,21 @@ def test_landing_verdict(gain, near, word):
     assert c21.verdict(c21.difference(done, "random", *c21.MAIN, c21.landing("open"))) == word
 
 
+def test_decide_covers_every_outcome():
+    noise = np.random.default_rng(0).normal(0, 0.02, (17, 40))
+    flat = {p: noise for p in (c21.MAIN, (c21.TODAY, c21.NO_FORCE))}
+    up, down = ({p: noise + shift for p in flat} for shift in (0.03, -0.03))
+    force, loss = c21.decide(flat, flat, noise)
+    assert "no sensor for landing" in force and "is ruled out" in force and "is not shown" in force and "today's" in loss
+    wide = {p: noise * 20 for p in flat}
+    assert "not ruled out" in c21.decide(wide, flat, noise)[0]
+    force, loss = c21.decide(up, flat, noise + 0.03)
+    assert "joins" in force and "does make" in force and "noise-unit" in loss
+    for random, near in ((down, flat), (up, down)):
+        force, loss = c21.decide(random, near, noise)
+        assert "must not" in force and "today's" in loss
+
+
 def test_errors_know_the_robots_scale():
     e = fake(0.0)[0]
     row = {**e["rows"][c21.GOOD], "believed": {**NUMBERS, "mass": 0.525}, "measured_mass": 0.5}

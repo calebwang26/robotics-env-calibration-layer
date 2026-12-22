@@ -227,7 +227,7 @@ def robot_table(fits):
         f"| {g} | {len(x)} | {100 * np.median(x):.1f}% | {100 * max(x):.1f}% |" for g, x in e.items() if x])
 
 
-WORTH = 0.01  # m: a landing gain below this would not be worth a sensor
+WORTH = 0.02  # m: the landing gain this run can detect
 
 
 def decide(random, near, mass):
@@ -242,7 +242,7 @@ def decide(random, near, mass):
     else:
         ruled_out = c18.both(random[MAIN], 0.95)[1] < WORTH
         force = "no sensor for landing: a closer landing is not shown, " + (
-            "& a gain of 1 cm is ruled out" if ruled_out else "though a gain of 1 cm is not ruled out")
+            "& a gain of 2 cm is ruled out" if ruled_out else "though a gain of 2 cm is not ruled out")
     force += ("; it does make the object's real mass more accurate" if verdict(mass) == "closer"
               else "; a more accurate real mass is not shown")
     switch = verdict(random[TODAY, NO_FORCE]) == "closer" and verdict(near[TODAY, NO_FORCE]) != "farther"

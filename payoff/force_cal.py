@@ -6,7 +6,7 @@
     ForceCalibrator C6's CMA-ES search & budget with `nll` as its score
 
 What the sensor adds. Multiply the pusher's mass & damping, the motor gain & the object's mass
-all by one factor: every motion stays exactly the same & only the contact force changes, by that
+all by one factor: every motion stays the same (up to rounding) & only the contact force changes, by that
 factor. So the camera alone finds the object's mass RELATIVE to the robot. If the robot
 calibration is 5% too heavy, the object comes out 5% too heavy too, & planned pushes still land
 well, because planning uses the same robot. The force reading is what reveals the factor.
@@ -44,7 +44,7 @@ class Sensor:
     scale: float   # one per episode, a share of the reading
 
 
-# GOOD: the load cell of docs/a22_rules.md (its 0.02 N is per sample; here per frame, which is
+# GOOD: A22's load cell (docs/a22_rules.md on branch a22-gantry-force; its 0.02 N is per sample; here per frame, which is
 # more careful). BAD: 5 times worse in everything.
 GOOD, BAD = Sensor(0.02, 0.02, 0.01), Sensor(0.1, 0.1, 0.05)
 
