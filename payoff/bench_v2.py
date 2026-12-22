@@ -90,6 +90,23 @@ def random_reality(k):
 REALITIES = {**{f"random {k}": random_reality(k) for k in range(N_RANDOM)}, **FIXED}
 
 
+def reality_of(name):
+    """A reality by name: this benchmark's REALITIES, or C18's fresh ones, "random k" for any k &
+    "same k": no mismatch, with its own robot fit k."""
+    if name in REALITIES:
+        return REALITIES[name]
+    kind, k = name.split()
+    return {"random": random_reality, "same": lambda _: SAME}[kind](int(k))
+
+
+def fit_seed(name):
+    """A reality's robot-fit seed: 1500 + its place in REALITIES, fresh ones apart from those."""
+    if name in REALITIES:
+        return 1500 + list(REALITIES).index(name)
+    kind, k = name.split()
+    return {"random": 2000, "same": 5000}[kind] + int(k)
+
+
 # --- rows ------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Row:
@@ -448,21 +465,34 @@ class ScanRobotCalibrator(robot_cal.RobotCalibrator):
 FIT = {"worlds_per_dim": robot_cal.WORLDS_PER_DIM, "restarts": robot_cal.RESTARTS}  # A19's budget
 
 
+def kit_frictions(kit, seed):
+    """The kit's hidden friction, drawn once per robot fit."""
+    return np.random.default_rng([seed, 0]).uniform(*FRICTION, len(kit))
+
+
+def film_kit(kit, sims, reality, seed, film=record):
+    """[(known object, its filmed pushes)]: each kit object pushed KIT_PUSHES times in one
+    reality. `film(sim, real, start, pushes, seed)` makes the recording. Leaves each sim's
+    start at the object's observed resting pose."""
+    recorded = []
+    for j, (o, sim, mu) in enumerate(zip(kit, sims, kit_frictions(kit, seed))):
+        known = robot_cal.KnownObject(tuple(o["size"]), o["mass_kg"], float(mu), tuple(o["com"][:2]))
+        real = sim.model_with(scan_numbers(o, float(mu)), reality)
+        start = rest_state(real)
+        sim.start = sim.seen(start)
+        pushes = random_pushes(sim, robot_cal.known_estimate(known), robot_cal.KIT_PUSHES, 10 * seed + j)
+        recorded.append((known, film(sim, real, start, pushes, 10 * seed + j)))
+    return recorded
+
+
 def fit_robot(job):
     """Push each kit object KIT_PUSHES times in one reality, fit the robot. Friction (drawn) &
     center of mass (the scan's) of the kit are hidden & fitted alongside."""
     name, reality, kit, fit = job
-    started, seed = time.perf_counter(), 1500 + list(REALITIES).index(name)
-    frictions = np.random.default_rng([seed, 0]).uniform(*FRICTION, len(kit))
-    sims, recorded = [ScanSim(o) for o in kit], []
+    started, seed = time.perf_counter(), fit_seed(name)
+    sims = [ScanSim(o) for o in kit]
     try:
-        for j, (o, sim, mu) in enumerate(zip(kit, sims, frictions)):
-            known = robot_cal.KnownObject(tuple(o["size"]), o["mass_kg"], float(mu), tuple(o["com"][:2]))
-            real = sim.model_with(scan_numbers(o, float(mu)), reality)
-            start = rest_state(real)
-            sim.start = sim.seen(start)
-            pushes = random_pushes(sim, robot_cal.known_estimate(known), robot_cal.KIT_PUSHES, 10 * seed + j)
-            recorded.append((known, record(sim, real, start, pushes, 10 * seed + j)))
+        recorded = film_kit(kit, sims, reality, seed)
         calibrator = ScanRobotCalibrator(sims, seed=seed, **fit)
         fitted = calibrator.fit(recorded)
     finally:
@@ -475,9 +505,9 @@ def fit_robot(job):
 def robot_fits(names, kit, processes, fit=None, path=os.path.join(DATA, "robots.json")):
     """{reality name: fitted Reality}. Cached under everything that decides the answer."""
     fit = fit or FIT
-    key = lambda n: json.dumps([n, asdict(REALITIES[n]), [o["scan"] for o in kit], fit], sort_keys=True)  # noqa: E731
+    key = lambda n: json.dumps([n, asdict(reality_of(n)), [o["scan"] for o in kit], fit], sort_keys=True)  # noqa: E731
     cache = json.load(open(path)) if os.path.exists(path) else {}
-    jobs = [(n, REALITIES[n], kit, fit) for n in names if key(n) not in cache]
+    jobs = [(n, reality_of(n), kit, fit) for n in names if key(n) not in cache]
     if jobs:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with multiprocessing.get_context("spawn").Pool(min(processes, len(jobs))) as pool:
@@ -543,7 +573,7 @@ def play_row(sim, real_sim, real, start, target, true, obj, row, seed, config):
 def run_job(job):
     """One object in one reality: job = (object, reality's name, fitted robot, seeds, rows)."""
     obj, name, fitted, seeds, rows = job
-    reality, config = REALITIES[name], ro.planner_config(obj["size"])
+    reality, config = reality_of(name), ro.planner_config(obj["size"])
     worlds = {"scan": ScanSim(obj), "box": Simulator(nthread=1, size=obj["size"])}
     real_sim, out = ScanSim(obj), []
     if obj["class"] == "rolls":
