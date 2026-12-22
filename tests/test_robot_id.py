@@ -104,7 +104,7 @@ def test_every_method_fits_and_old_rows_still_run(box, monkeypatch, tmp_path):  
     monkeypatch.setattr(b2, "FIT", {"worlds_per_dim": 4, "restarts": 0})
     fits = [c18.fit(("random 100", m, [box])) for m in (c18.OLD, *c18.METHODS)]
     robots = c18.fits_by_reality(json.loads(json.dumps(fits)))["random 100"]
-    rows = c18.TRUTH_ROWS + c18.PUSH_ROWS
+    rows = c18.TRUTH_ROWS + c18.PUSH_ROWS + c18.SAME_ROWS
     for r in rows:
         assert b2.known_robot(r, REALITY, robots) is not None
     assert robots["new, C6's surface"].contact_time == SAME.contact_time
@@ -119,6 +119,18 @@ def test_fresh_realities_do_not_touch_benchmark_v2s():
     assert len(set(seeds)) == len(seeds) and min(seeds) >= 2000
     assert b2.reality_of("random 3") == b2.REALITIES["random 3"] and b2.reality_of("same 7") == SAME
     assert b2.reality_of("random 100") not in b2.REALITIES.values()
+
+
+def test_the_design_fits_what_its_rows_need():
+    jobs = c18.fit_jobs(c18.HELD_OUT, [])
+    assert sum(m == c18.CAMERA_ONLY for _, m in jobs) == c18.CAMERA_ONLY_REALITIES
+    robots = {n: {} for n in c18.HELD_OUT.names()}
+    for n, m in jobs:
+        robots[n][m] = SAME
+        robots[n].update({"new, C6's surface": SAME, "new, no guard": SAME})
+    for (_, n), job in c18.episode_jobs(c18.HELD_OUT, [{"id": 3, "scan": "x"}], robots).items():
+        for r in job[4]:
+            assert b2.known_robot(r, REALITY, robots[n]) is not None
 
 
 def _double(job):

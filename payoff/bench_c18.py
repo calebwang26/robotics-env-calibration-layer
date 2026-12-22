@@ -35,22 +35,24 @@ class Method:
     pushes: str = "random"
 
 
+OLD, CAMERA_ONLY = "old", "new search, camera only"
+CAMERA_ONLY_REALITIES = 5  # that fit is slow (8 minutes), so only for a design's first few
 METHODS = {
-    "new": Method(robot_id.Recipe(), "adaptive"),
+    "new": Method(robot_id.Recipe(), "adaptive"),  # the chosen one; its robot passes the guard
     "new, random pushes": Method(robot_id.Recipe()),
-    "new search, camera only": Method(robot_id.Recipe(hand=False, free=False)),
+    CAMERA_ONLY: Method(robot_id.Recipe(hand=False, free=False)),
 }
-OLD = "old"
 Row = b2.Row
 TRUTH_ROWS = tuple(Row(f"truth, {name}", "truth", key) for name, key in (
     ("uncorrected", "nothing"), ("old fit", OLD), ("new fit", "new"), ("true robot", "true"),
     ("all known", "everything"), ("new fit, C6's surface", "new, C6's surface"),
-    ("new fit, random pushes", "new, random pushes"), ("new search, camera only", "new search, camera only")))
+    ("new fit, random pushes", "new, random pushes"), (CAMERA_ONLY, CAMERA_ONLY)))
 PUSH_ROWS = tuple(Row(f"Part B + 5, {name}", "part_b", key, 5, "CMA-ES") for name, key in (
     ("uncorrected", "nothing"), ("old fit", OLD), ("new fit", "new"), ("true robot", "true")))
-SAME_ROWS = tuple(r for r in TRUTH_ROWS + PUSH_ROWS if r.robot in ("nothing", OLD, "new"))
+SAME_ROWS = (*(r for r in TRUTH_ROWS + PUSH_ROWS if r.robot in ("nothing", OLD, "new")),
+             Row("truth, new fit, no guard", "truth", "new, no guard"))
 COMPARISONS = tuple((f"{s}, {a}", f"{s}, {b}") for s in ("truth", "Part B + 5") for a, b in (
-    ("old fit", "new fit"), ("uncorrected", "new fit"), ("uncorrected", "old fit"), ("new fit", "true robot")))
+    ("old fit", "new fit"), ("uncorrected", "new fit"), ("uncorrected", "new fit, no guard"), ("uncorrected", "old fit"), ("new fit", "true robot")))
 LADDER = (("truth, old fit", "truth, new search, camera only"),
           ("truth, new search, camera only", "truth, new fit, random pushes"),
           ("truth, new fit, random pushes", "truth, new fit"),
@@ -158,8 +160,8 @@ HELD_OUT = Design("held_out", tuple(range(200, 210)), (200, 201, 202, 203), 400)
 
 
 def fit_jobs(design, kit):
-    methods = lambda name: [OLD, *METHODS] if name.startswith("random") else [OLD, "new"]  # noqa: E731
-    return {(n, m): (n, m, kit) for n in design.names() for m in methods(n)}
+    return {(n, m): (n, m, kit) for m in (OLD, *METHODS) for i, n in enumerate(design.names())
+            if m in (OLD, "new") or (n.startswith("random") and (m != CAMERA_ONLY or i < CAMERA_ONLY_REALITIES))}
 
 
 def fits_by_reality(done):
@@ -169,7 +171,7 @@ def fits_by_reality(done):
         robots = out.setdefault(r["key"][0], {})
         robots[r["key"][1]] = Reality(**r["fitted"])
         if r["key"][1] == "new":
-            robots["new, guarded"] = Reality(**r["guarded"])
+            robots["new, no guard"], robots["new"] = robots["new"], Reality(**r["guarded"])
     for robots in out.values():
         if "new" in robots:
             robots["new, C6's surface"] = replace(robots["new"], contact_time=SAME.contact_time,
@@ -181,7 +183,8 @@ def episode_jobs(design, objects, robots):
     jobs = {}
     for o in objects:
         for i, name in enumerate(design.names()):
-            rows = TRUTH_ROWS + PUSH_ROWS if name.startswith("random") else SAME_ROWS
+            rows = [r for r in TRUTH_ROWS + PUSH_ROWS if r.robot != CAMERA_ONLY or CAMERA_ONLY in robots[name]]
+            rows = rows if name.startswith("random") else SAME_ROWS
             jobs[(o["scan"], name)] = (o, name, robots[name], b2.seeds_of(o, design.draw + i, 1), rows)
     return jobs
 
@@ -251,21 +254,21 @@ def reality_table(results, rows):
 
 
 def report(done, fits):
-    print("### Settings: error, median & worst\n\n" + settings_table(fits))
-    found = [e for r in done for e in r["episodes"]]
-    order = {n: i for i, n in enumerate(dict.fromkeys(f["key"][0] for f in sorted(fits, key=lambda f: f["key"][0])))}
-    found.sort(key=lambda e: (e["object"], order[e["reality"]]))
-    for kind, rows in (("random", TRUTH_ROWS + PUSH_ROWS), ("same", SAME_ROWS)):
-        mine = b2.view([e for e in found if e["reality"].startswith(kind)], "slides")
-        rows = [r for r in rows if mine and all(r.name in e["rows"] for e in mine)]
-        if not rows:
+    print("### Settings: error, median & worst (no guard)\n\n" + settings_table(fits))
+    found = sorted((e for r in done for e in r["episodes"]), key=lambda e: (e["object"], e["reality"]))
+    slow = {e["reality"] for e in found if "truth, " + CAMERA_ONLY in e["rows"]}
+    for title, mine, comparisons in (
+            ("random", [e for e in found if e["reality"].startswith("random")], COMPARISONS + LADDER),
+            ("random, those with the camera-only fit", [e for e in found if e["reality"] in slow], LADDER),
+            ("same", [e for e in found if e["reality"].startswith("same")], COMPARISONS)):
+        mine = b2.view(mine, "slides")
+        if not mine:
             continue
+        rows = [r for r in (*TRUTH_ROWS, *PUSH_ROWS, SAME_ROWS[-1]) if all(r.name in e["rows"] for e in mine)]
         have = {r.name for r in rows}
-        pick = lambda cs: [c for c in cs if set(c) <= have]  # noqa: E731
-        print(f"\n### {kind}: {len(mine)} episodes\n\n{row_table(mine, rows)}\n\n{comparison_table(mine, pick(COMPARISONS))}")
-        if pick(LADDER):
-            print("\n" + comparison_table(mine, pick(LADDER)))
-        print("\nMean open-loop error per reality, cm\n\n" + reality_table(mine, rows))
+        print(f"\n### {title}: {len(mine)} episodes\n\n{row_table(mine, rows)}\n\n"
+              + comparison_table(mine, [c for c in comparisons if set(c) <= have])
+              + "\n\nMean open-loop error per reality, cm\n\n" + reality_table(mine, rows))
 
 
 def main(argv=None):
