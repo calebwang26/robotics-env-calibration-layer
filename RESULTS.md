@@ -5195,6 +5195,8 @@ uv run python -m payoff.bench_c18 --report   # the tables only
 
 ## C19: the new robot calibration, confirmed on 40 fresh robots (2026-12-21)
 
+*Update: C20 (below) replaces the search inside this calibration, as a correction; a gain over C19's is not shown.*
+
 **The new robot fit lands closer than today's on 40 fresh random realities: 5.0 cm from the target instead of 9.1 with the true object numbers, & 6.3 instead of 8.4 with the whole pipeline (Part B + 5 pushes). C18's main comparison is confirmed for new robots; the objects are the same 17. By the rules, the default for new work is now the new fit with its two surface settings put back to C6's ("no-surface"). It wins by the rules' tie-break, not because it was shown to be better than the full new fit. For robots that are already within 10% of right, no benefit of any calibration is shown.**
 
 Rules: `docs/c19_rules.md`, committed before any of these realities was fitted or run. Method unchanged from C18. One run at `bc0b3a7` on one 64-core Linux ARM machine (c8g.16xlarge): 100 fits & 850 episode jobs in 15 minutes, no crash fixes, nothing reused from C18. The coordinator recomputed the main numbers with separate code. *Post hoc* marks what is not in the rules.
@@ -5288,4 +5290,58 @@ Reproduce (needs `data/bench_v1/meshes`, `data/bench_v1/part_b` & `data/payoff/p
 ```
 uv run python -m payoff.bench_c18 --confirm --processes 64   # 15 min on 64 cores; picks up where it stopped
 uv run python -m payoff.bench_c18 --confirm --report         # the tables & the decision only
+```
+
+
+## C20: a better search for the robot's overall scale (2026-12-21)
+
+**The new search becomes the default for new work, as a correction only: over 40 fresh random robots a smaller scale error is not shown (0.029 against 0.034), & neither is a closer landing.** For 20 fresh robots within 10% of right the scale error does shrink (0.020 against 0.048), but by the rules that decides nothing. One random robot came out much worse than with the old search: 25% too light.
+
+Rules: `docs/c20_rules.md`, committed before any of these realities was touched. Run at `f402a6d` on one 64-core Linux ARM machine (c8g.16xlarge). **One restart:** with 64 processes the machine ran out of memory (about 2.3 GB per process) & killed 34 of them; the 52 finished fits were kept & the other 68 run with 42 processes. No code changed & every fit has its own fixed seed. The coordinator recomputed the main numbers with separate code. *Post hoc* marks what is not in the rules.
+
+**What changed in the search.** (1) The free moves were read with the pusher's mass held at 0.1 kg, so a heavy pusher with a weak motor hit the gain's lower limit; now the gain is held instead. (2) The scale was tried on a grid with each kit object fitted alone & roughly; now the scale & all objects are searched together.
+
+### Main: size of the scale error, |ln(fitted / true pusher mass)|
+
+| realities | search | mean | median | worst | more than 10% off |
+|---|---|---|---|---|---|
+| 40 random | C19's | 0.034 | 0.025 | 0.123 | 3 |
+| | **C20's** | **0.029** | 0.014 | 0.284 | 1 |
+| 20 nearly right | C19's | 0.048 | 0.033 | 0.207 | 3 |
+| | **C20's** | **0.020** | 0.016 | 0.050 | 0 |
+
+C19's minus C20's, 95% over realities: random 0.005 [-0.014, 0.020], smaller in 23 of 40; nearly right 0.028 [0.009, 0.052], smaller in 14 of 20.
+
+- **C19's search did well on this draw:** 3 of 40 over 10% off & none over 13%, against 5 of 40 & up to 63% in C19. There was little to repair.
+- **The limit (1) was never hit here** (*post hoc*): no reality had gain / mass below 3 per kg. So this run says nothing about that part of the fix; the evidence is C19's bad robots, on which it was developed.
+- **The bad one, random 400** (*post hoc*): mass, damping & gain are all about 25% too low, a missed scale again. Its score (694) looks good, so a high score is no reliable alarm. The old search was 5% off there & scored better (673).
+- **Taking the better-scoring of both searches** (*post hoc*, not adopted): 0.023 on the random robots with 1 of 40 over 10% off & 0.021 on the nearly right ones. It repairs random 400. It would need its own fresh test.
+- C20's score is lower in 33 of 40 & 16 of 20 (medians 746 against 845 & 932 against 1,101).
+- **It costs more:** 8.2 minutes per random fit in the median against 3.4, on a crowded machine, & much more memory.
+
+### Second: landing, 17 sliding objects
+
+Open-loop mean, cm (closed-loop in brackets). Lost counts 1 m.
+
+| planned with | random, true numbers | random, Part B + 5 | nearly right, true numbers | nearly right, Part B + 5 |
+|---|---|---|---|---|
+| uncorrected | 13.7 (7.7) | 10.9 (6.0) | 7.2 (1.9) | 5.7 (2.6) |
+| C19's default | 4.9 (1.7) | 6.1 (3.4) | 5.1 (1.5) | 5.8 (3.0) |
+| **new default** | **4.0 (1.8)** | **6.3 (3.5)** | **3.8 (1.1)** | **5.7 (2.6)** |
+| true robot | 4.2 (1.7) | 5.8 (2.7) | 1.1 (0.6) | 6.6 (3.7) |
+| C19's minus new, objects & realities together | 0.9 [-0.3, 2.3] | -0.2 [-2.1, 1.6] | 1.3 [-0.8, 3.5] | 0.1 [-1.9, 1.9] |
+
+- **C19's default against the new one: not shown,** in both groups, as the rules expected.
+- **Calibrating at all is confirmed once more** on fresh random robots: both defaults land closer than uncorrected, by 8.8 & 9.7 cm (true numbers) & 4.8 & 4.6 (Part B + 5).
+- **Nearly right robots:** with Part B + 5 all rows but the true robot are 5.7 to 5.8 cm off, so calibrating shows no benefit there. With true numbers the new default beats uncorrected by 3.4 [0.9, 6.3] but still leaves 2.7 [1.6, 4.4] to the true robot.
+
+### Limits
+
+As in C19: the same 17 objects, MuJoCo on both sides, ideal encoders but for noise. Adopting without proof was fixed in the rules beforehand, because the old limit is a plain fault that strikes about 1 random robot in 10.
+
+Reproduce (data as in C19; raw results in `data/c20/`, not committed):
+
+```
+uv run python -m payoff.bench_c18 --search --fits-only --processes 42   # about 2.3 GB of memory per process
+uv run python -m payoff.bench_c18 --search --processes 64               # the episodes, then the tables
 ```

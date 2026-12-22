@@ -15,12 +15,12 @@ off, & picks the settings). Results: RESULTS.md, C18.
                    refinement (`descend`) of the best few
 
 `C20` is a better search for the common scale, which C19's fits sometimes missed by 20 to 63%
-(docs/c20_rules.md). It is not the default until its fresh run decides.
+(docs/c20_rules.md). The default for new work since C20's fresh run (RESULTS.md, C20).
 
 `guarded` gives C6's robot instead when the recordings do not speak against it.
 
-New work should call `robot_to_plan_with`: fit, guard & the surface put back to C6's, the default
-C19 chose (RESULTS.md, C19).
+New work should call `robot_to_plan_with`: C20's search, the guard & the surface put back to C6's
+(RESULTS.md, C19 & C20).
 
 The calibrator is told: the commands, the kit's shapes & masses, both recordings & the stated
 sensor noise. It is never told the kit's friction or center of mass.
@@ -492,7 +492,7 @@ def without_surface(robot):
 def robot_to_plan_with(sims, recorded, free, seed=0):
     """The default robot calibration for new work: the Reality to calibrate objects & plan in, from
     the kit's films (`adaptive_pushes`) & the `free_moves`, one simulator per kit object. The
-    benchmarks before C19 keep their own rows & do not call this."""
-    calibrator = RobotIdentifier(sims, recorded, free, seed=seed)
+    benchmarks keep their own rows & do not call this. C20's search needs about 2.3 GB of memory."""
+    calibrator = RobotIdentifier(sims, recorded, free, recipe=C20, seed=seed)
     calibrator.fit()
     return without_surface(calibrator.guarded())

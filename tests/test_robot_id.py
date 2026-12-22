@@ -103,15 +103,15 @@ def test_the_default_is_the_guarded_fit_without_its_surface(box, setting, monkey
     small(monkeypatch)
     sims, recorded, free = setting
     robot = robot_id.robot_to_plan_with(sims, recorded, free, seed=b2.fit_seed("random 100"))
-    c = robot_id.RobotIdentifier(sims, recorded, free, seed=b2.fit_seed("random 100"))
+    c = robot_id.RobotIdentifier(sims, recorded, free, recipe=robot_id.C20, seed=b2.fit_seed("random 100"))
     fitted = c.fit()
     assert fitted.contact_time != SAME.contact_time and c.guarded() == fitted  # nothing to guard here
     assert (robot.contact_time, robot.spin_friction) == (SAME.contact_time, SAME.spin_friction)
     for n in ("pusher_mass", "pusher_damping", "force_gain", "pusher_friction"):
         assert getattr(robot, n) == getattr(fitted, n)
-    # The same robot as the row C19 scored.
-    row = c18.fits_by_reality([{"key": ["x", "new"], "fitted": vars(fitted), "guarded": vars(c.guarded())}])["x"]
-    assert row["new, C6's surface"] == robot
+    # The same robot as the row C20 scored.
+    row = c18.fits_by_reality([{"key": ["x", c18.C20], "fitted": vars(fitted), "guarded": vars(c.guarded())}])["x"]
+    assert row[f"{c18.C20}, C6's surface"] == robot
     monkeypatch.setattr(robot_id.RobotIdentifier, "guarded", lambda self: SAME)
     assert robot_id.robot_to_plan_with(sims, recorded, free) == SAME
 
