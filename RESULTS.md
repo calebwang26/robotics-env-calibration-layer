@@ -3332,6 +3332,169 @@ Limits: photo rotation, transparency & WebP are covered by tests with made-up pi
 
 Reproduce: `uv run python -m physest.estimator.b35 --cache` (about a minute; needs the data, result files & bundles its docstring lists).
 
+### B36: the old weight guess against the new one, on objects never used here (2026-12-21)
+
+**Verdicts, by the rules fixed beforehand (`docs/b36_rules.md`):**
+
+| question | new minus old, mean abs log error | accuracy verdict | new minus old, log loss | ranges verdict |
+|---|---|---|---|---|
+| **size given (primary)** | -0.035 [-0.053, -0.018] | **better** | -0.126 [-0.162, -0.084] | **better** |
+| size not given | -0.225 [-0.284, -0.166] | **better** | -0.331 [-0.384, -0.283] | **better** |
+
+Neither group alone is clearly worse on accuracy, & coverage is not "too narrow" by the rules' limits (60% & 90%).
+
+**This covers #80 & the photo guess only.** #77 (label reading) & #79 (search result fused with the photo guess) act on web pages, which this run never opened. They still have no fresh check.
+
+The rules & the list of 380 objects were committed before any guess was computed, & nothing in them changed afterwards. Objects: 88 products (38 of the Amazon Robotics Challenge 2017, `arc`; 50 of the Australian Supermarket Object Set, `asos`) & 292 tableware & household things of the Metropolitan Museum (`museum`). Both paths use the same photo, trained model & vision answer (`claude-haiku-5-5`). Code: `physest/estimator/b36.py`, `physest/datasets/weighed_fresh.py`.
+
+ALDE = mean |ln(guess / true)|. "Range" = share of true weights inside +-1 (68%) or +-1.96 (95%) log-stds. Log loss judges center & range together; lower is better. Brackets: paired bootstrap 95% interval (10,000 draws, seed 0). Wherever a row mixes products & museum objects, each group counts half; the medians are over all its objects. Rows below the first are description only, with no verdict.
+
+Size given (old = `b30.combine` with the estimator as published; new = `b30.combine_live`):
+
+| objects | n | ALDE old | new | median old | new | 68% range old | new | 95% range old | new | log loss old | new | ALDE new - old | log loss new - old |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **all, both groups weighing the same** | 380 | 0.444 | 0.409 | 0.366 | 0.350 | 89% | 83% | 99% | 96% | 1.09 | 0.97 | -0.035 [-0.053, -0.018] | -0.126 [-0.162, -0.084] |
+| products | 88 | 0.443 | 0.408 | 0.350 | 0.333 | 92% | 88% | 99% | 98% | 1.19 | 1.01 | -0.035 [-0.068, -0.005] | -0.180 [-0.235, -0.110] |
+| museum | 292 | 0.445 | 0.410 | 0.387 | 0.360 | 86% | 79% | 98% | 95% | 0.99 | 0.92 | -0.035 [-0.051, -0.018] | -0.072 [-0.116, -0.023] |
+| ... of them, `arc` | 38 | 0.496 | 0.456 | 0.375 | 0.346 | 89% | 87% | 97% | 95% | 1.26 | 1.14 | -0.040 [-0.098, +0.013] | -0.118 [-0.232, +0.030] |
+| ... of them, `asos` | 50 | 0.402 | 0.371 | 0.339 | 0.304 | 94% | 88% | 100% | 100% | 1.13 | 0.91 | -0.031 [-0.066, +0.002] | -0.227 [-0.265, -0.182] |
+| familiar photo | 175 | 0.456 | 0.456 | 0.348 | 0.348 | 80% | 70% | 97% | 92% | 0.93 | 0.95 | +0.000 [+0.000, +0.000] | +0.017 [-0.061, +0.108] |
+| unfamiliar photo | 205 | 0.441 | 0.379 | 0.391 | 0.351 | 96% | 93% | 100% | 100% | 1.22 | 0.98 | -0.062 [-0.091, -0.034] | -0.238 [-0.256, -0.217] |
+
+Size not given (old = the photo-only estimator alone; new = combined with the photo-only vision answer):
+
+| objects | n | ALDE old | new | median old | new | 68% range old | new | 95% range old | new | log loss old | new | ALDE new - old | log loss new - old |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **all, both groups weighing the same** | 380 | 0.841 | 0.617 | 0.728 | 0.535 | 79% | 83% | 95% | 96% | 1.68 | 1.35 | -0.225 [-0.284, -0.166] | -0.331 [-0.384, -0.283] |
+| products | 88 | 0.704 | 0.557 | 0.492 | 0.478 | 84% | 86% | 97% | 97% | 1.64 | 1.33 | -0.146 [-0.235, -0.057] | -0.315 [-0.369, -0.262] |
+| museum | 292 | 0.979 | 0.676 | 0.778 | 0.558 | 73% | 79% | 92% | 96% | 1.72 | 1.38 | -0.303 [-0.382, -0.227] | -0.347 [-0.436, -0.268] |
+| ... of them, `arc` | 38 | 0.694 | 0.558 | 0.530 | 0.460 | 84% | 89% | 97% | 97% | 1.68 | 1.34 | -0.136 [-0.256, -0.012] | -0.344 [-0.415, -0.283] |
+| ... of them, `asos` | 50 | 0.711 | 0.557 | 0.491 | 0.497 | 84% | 84% | 96% | 96% | 1.61 | 1.32 | -0.154 [-0.281, -0.033] | -0.293 [-0.373, -0.220] |
+| familiar photo | 175 | 0.864 | 0.649 | 0.667 | 0.554 | 65% | 69% | 89% | 94% | 1.56 | 1.22 | -0.215 [-0.280, -0.152] | -0.342 [-0.443, -0.246] |
+| unfamiliar photo | 205 | 0.849 | 0.594 | 0.800 | 0.532 | 89% | 93% | 99% | 98% | 1.77 | 1.45 | -0.255 [-0.345, -0.165] | -0.328 [-0.365, -0.292] |
+
+Description, not verdicts:
+
+- With a size, the accuracy change comes from the unfamiliar photos. On familiar ones the center is the same by construction; there the new range is narrower (68% range holds 70%, was 80%) & the log loss cannot be told apart.
+- Both paths' ranges mostly hold more than their nominal share here, so they are still rather wide.
+
+Spend, from the ledger: **$0.2080** (847 requests: $0.0030 for the cost check on 6 objects, $0.2050 for the full run). 87 of the requests are second tries with a longer answer limit, as the rules allow; no vision call failed in the end & all 380 objects were scored.
+
+Limits:
+
+- 292 of the 380 are museum pieces: much silver, glazed clay & glass, many bowls & vases. They are not typical robot objects.
+- `asos` does not say how its weights were obtained, & its pictures are renders of 3D models.
+- Printed net weights may be legible in some product photos, & the vision model may know some objects. Both paths share the vision answer, so with a size this favors neither. Without a size only the new path uses it, so there it can add to the gain.
+- Near-copies were judged by photo similarity, which can miss a product photographed differently.
+- Photo rotation, transparency & impossible sizes were not tested.
+
+Reproduce: `uv run python -m physest.estimator.b36 --score` on the saved answers (its docstring lists the steps before that).
+
+### B37: friction the same both ways round, static friction carried, wet not read as dry (2026-12-21)
+
+**Answers change only when the surface is known, or when something is described as wet.** The search chain's default (surface unknown, dry) gives the same `friction` as before for all 55 materials. No API calls.
+
+What was wrong, & what changed:
+
+- **Swapped pairs disagreed.** Without a row for the exact pair, only the first material's rows were read: ABS on rubber gave 0.14, rubber on ABS 0.76. 1,368 of the 1,485 pairs of different materials gave two answers. Now both sides are read & mixed (weight 1 / floor², the table's own measure of how far rows are from the question; no new constant). The rule was fixed before it was scored on any measured value. The 156 pairs with cork or a soft foam still differ on purpose: those have no friction data, & judging a pair by its surface alone is off since C17.
+- **Static friction was never asked for by the search chain.** The table could answer it, but the chain only looked up kinetic. An estimate now also holds `friction_static` when the table publishes static rows for the material (39 of 55). `friction` is still kinetic & still what everything reads.
+- **Wet was read as dry.** "Wet oak" was looked up as plain oak or as an unknown surface, & a wet lookup with no wet row returned the dry default at its dry width. Wet names & descriptions now ask for wet rows; with none, the kinetic default goes from 0.38 ± 0.22 to 0.38 ± 0.40 & is labelled.
+
+Kinetic, dry answers that changed, counting both orders (3,025 = 55 × 55):
+
+| | count |
+|---|---|
+| changed (mean or std) | 2,422 |
+| mean moved by more than 0.05 | 1,358 |
+| mean moved by more than 0.2 | 117 |
+| median move of the mean, among those changed | 0.060 |
+| std a larger share of the mean than before | 1,705 |
+| exact-pair answers changed | 0 |
+
+Largest: paper on rubber 0.16 → 0.59, silk on rubber 0.19 → 0.60, polyethylene or ABS on polyurethane 0.14 → 0.49. All are slippery materials on grippy ones, where only the slippery side used to count.
+
+**Scenes built with a stated or recognised surface change too** (`scenes/from_query.py`, `--against` or `--detect-surface`), because that surface reaches the table. ABS on oak goes from 0.14 ± 0.08 to 0.29 ± 0.21, so in `median` mode the simulated friction goes from 0.12 to 0.24. A stated wet surface ("wet oak table") is now passed on as wet. Scenes with no surface given keep their friction.
+
+Regression check only: these measured values have been used several times & say nothing new about accuracy.
+
+| | before | after |
+|---|---|---|
+| 34 pairs, surface recognised: mean abs error, inside 1 / 2 std | 0.144, 30 / 32 | 0.139, 31 / 33 |
+| 34 pairs, true surface given | 0.151, 25 / 33 | 0.148, 26 / 34 |
+| the same, bias (recognised / given) | +0.069 / +0.075 | +0.087 / +0.095 |
+
+The error is about the same & the answers read a little higher.
+
+Limits: the surface step does not ask about wetness, so it is caught only when the model volunteers it. The wet width is borrowed from dry rows: the table has too few wet-&-dry pairs to measure it. Lubricated lookups share the same widening.
+
+### B8: showing the photo model similar objects with known weights ("anchors") (2026-12-21)
+
+**It passes the rules fixed beforehand, but the gain is the museum group's. For products, the group that matters for this project, the final guess does not move. Not switched on in the live path.**
+
+e = mean |ln(guess / true)|, lower is better. Brackets: paired bootstrap 95% interval (10,000 draws, seed 0). "All" = the plain average of the two groups. A = today's prompt; B = A + 5 similar objects (name, size, weight); C = A + 5 unrelated objects of about the same volume, in the same words.
+
+| B - A | vision guess | combined guess (what live uses) |
+|---|---|---|
+| **all (600), what the rules judge** | **-0.100 [-0.147, -0.056]** | **-0.036 [-0.059, -0.013]** |
+| products (300) | -0.035 [-0.078, +0.008] | -0.002 [-0.027, +0.022] |
+| museum (300) | -0.164 [-0.249, -0.090] | -0.069 [-0.110, -0.033] |
+
+**Verdicts by the rules (`docs/b8_rules.md`, committed before any guess):**
+
+- **Similar anchors help the vision guess** (0.608 -> 0.508), **& it is their similarity that helps** (B - C: -0.081 [-0.112, -0.049]).
+- **"Worth building" is passed:** the combined guess goes from 0.500 to 0.464; the bar was a whole interval below 0 & at least 0.03 gained.
+
+**Why that is not enough:**
+
+- **The bar was badly set.** It looked only at the average of the two groups, so a gain in one group could carry it, & that is what happened. The rules warn if a group gets clearly worse, not if it gains nothing. They even said a museum-only gain would mean little for a robot, but did not build that into the bar.
+- **Products gain nothing we can show.** The vision guess is not shown to improve, & the combined guess stays put: its interval allows at most 0.027 gained.
+- **Three rings carry much of the museum gain** (*post hoc*). With today's prompt the model answered about 5 to 14 *milligrams* for three museum rings of 5 to 6 grams, almost surely a unit slip; with either anchor list it did not. Without those three, the vision result holds (-0.071 [-0.102, -0.038]) but the combined gain is -0.022 [-0.040, -0.005], under the 0.03 bar. The verdict above stays as the rules give it, on all 600.
+
+#### All numbers
+
+| e | all: A | B | C | products: A | B | C | museum: A | B | C |
+|---|---|---|---|---|---|---|---|---|---|
+| vision guess | 0.608 | 0.508 | 0.589 | 0.560 | 0.525 | 0.585 | 0.656 | 0.492 | 0.593 |
+| combined guess | 0.500 | 0.464 | 0.494 | 0.492 | 0.490 | 0.514 | 0.508 | 0.439 | 0.473 |
+| anchors' median weight, no model | | 0.596 | 0.742 | | 0.654 | 0.725 | | 0.538 | 0.759 |
+| anchors' median density x volume, no model | | 0.575 | 0.719 | | 0.626 | 0.718 | | 0.524 | 0.720 |
+| trained estimator alone | 0.552 | | | 0.570 | | | 0.534 | | |
+
+| objects | n | vision B - A | vision B - C | vision C - A | combined B - A | combined B - C |
+|---|---|---|---|---|---|---|
+| **all** | 600 | -0.100 [-0.147, -0.056] | -0.081 [-0.112, -0.049] | -0.019 [-0.067, +0.024] | -0.036 [-0.059, -0.013] | -0.029 [-0.046, -0.012] |
+| products | 300 | -0.035 [-0.078, +0.008] | -0.060 [-0.104, -0.016] | +0.025 [-0.020, +0.069] | -0.002 [-0.027, +0.022] | -0.024 [-0.049, +0.001] |
+| museum | 300 | -0.164 [-0.249, -0.090] | -0.101 [-0.145, -0.057] | -0.063 [-0.149, +0.010] | -0.069 [-0.110, -0.033] | -0.035 [-0.058, -0.011] |
+| closer anchors (better half of each group) | 304 | -0.134 [-0.204, -0.071] | -0.084 [-0.125, -0.041] | -0.049 [-0.123, +0.012] | -0.046 [-0.082, -0.013] | -0.023 [-0.046, -0.000] |
+| poorer anchors (other half) | 296 | -0.066 [-0.134, -0.008] | -0.078 [-0.124, -0.031] | +0.012 [-0.056, +0.068] | -0.026 [-0.058, +0.003] | -0.036 [-0.061, -0.010] |
+| familiar photo | 213 | -0.098 [-0.151, -0.044] | -0.092 [-0.146, -0.040] | -0.006 [-0.054, +0.043] | -0.037 [-0.066, -0.009] | -0.039 [-0.069, -0.010] |
+| unfamiliar photo | 387 | -0.102 [-0.176, -0.041] | -0.070 [-0.109, -0.030] | -0.033 [-0.108, +0.030] | -0.036 [-0.071, -0.005] | -0.023 [-0.044, -0.001] |
+
+Rows below "all" are description only, with no verdict.
+
+- **On products, similar anchors clearly beat unrelated ones, yet are not shown to beat no anchors.** Unrelated ones may hurt a little there (C - A +0.025 [-0.020, +0.069], not shown), which would explain it. So B - C on products is no evidence that anchors are worth adding.
+- **The groups do differ** (*post hoc*): the museum's gain is larger than the products' by 0.129 [0.042, 0.225] in the vision guess & 0.067 [0.023, 0.116] in the combined one.
+- **Anchors were rougher for products:** their density came within a factor 1.5 for 38% of products & 50% of museum pieces. Whether that is why products gain less was not tested.
+
+#### Decision
+
+Not switched on; `physest/estimator/b8.py` stays as an experiment & nothing in the live path calls it. To change that, anchors must help **products**: on fresh products, the combined guess with anchors better than without, whole interval below 0 & at least 0.03 gained, judged on products alone. Better product anchors (the paid web near matches, about $24 for 600 objects, or a cleaner weighed table) are the obvious thing to try first; these 300 products are now used & cannot serve again.
+
+#### Limits
+
+- Product weights are Amazon's item record; how Amazon got them is not stated. The photos show packed items from above, many just a box or bag.
+- About 167 of the 300 museum pieces are arms, armor & riding gear.
+- One model (`claude-haiku-5-5`), one wording, 5 anchors from tables on disk, one answer per arm. Web anchors were not tested.
+- The estimator learned from ABO, the source of most product anchors, so for products the anchors add little that the combined guess did not have.
+- The method of matching anchors was chosen after reading the anchors' names (no weights, no guesses) for some of the test products.
+- The spread of the paired difference was larger than planned in the museum group (std 0.71 for the vision guess, planned about 0.30, pessimistic 0.47), mostly from the three rings; for products it was 0.39.
+
+#### Cost
+
+**$0.585** of the $2.00 cap, against $0.64 estimated: $0.0045 for the check on 6 objects & $0.5805 for the full run. 2,034 requests in about 21 minutes; 0 failed answers, no crash fixes, one run. Fewer second tries than assumed (1.13 requests an answer, not 1.22) made it cheaper, although an anchor list took about 305 tokens, not the 220 or so assumed.
+
+Reproduce: `uv run python -m physest.estimator.b8 --score` on the saved answers (its docstring lists the steps before that).
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
@@ -3865,6 +4028,8 @@ Reproduce: `uv run python -m payoff.search_fix --check` & `uv run python -m payo
 
 ## Benchmark v1: the whole pipeline on 14 YCB objects it never saw (C10, 2026-12-20)
 
+> **Corrected by Benchmark v2 (C15, end of this file):** "even planning with the true numbers is worse than not pushing" & "no row beats leaving the object where it is" hold for the average only. The 7 of these 14 objects that slide land 10.4 cm off with the true numbers in this very run (24.6 for not pushing); the 7 that can tip or roll land 43.3 cm off & supply 67 of the 68 lost episodes. Part of the mismatch was the friction cone, a numerical choice.
+
 **Mass guessing holds up on new objects: B30's combination C1 is best (median error 0.42, i.e. a factor of 1.5; truth inside its range for 13 of 14), & Part B's full pipeline is far better than the default (paired 0.95 lower mean error). The pushing task does not: once "reality" is the scanned shape with other contact settings, even planning with the true numbers lands 26.8 cm from the target on average, worse than not pushing at all (24.8 cm). Calibration recovers most of what a bad mass costs, the editor beats CMA-ES from defaults, & Part B adds nothing once you can push.**
 
 Rules: `docs/bench_v1_rules.md`, committed (`e977146`) before any paid call or result. Code: `payoff/bench_v1.py` (objects, reality world, pushing task), `eval/bench_v1_mass.py` (mass guesses). Everything else frozen as on `origin/main` `03c72a8`. One run, no crash fixes needed.
@@ -3970,6 +4135,8 @@ uv run python -m payoff.bench_v1                               # 420 episodes x 
 
 ## C11: plan from the median of Part B's mass, not its mean (2026-12-21)
 
+> **Corrected by Benchmark v2 (C15, end of this file):** "no row beats leaving the object alone" is an average over sliding, tipping & rolling objects; it does not hold for the ones that slide.
+
 **What changed.** Part B writes a mass as the mean & std of a lognormal; for a wide spread the mean sits far above the median (bowl: 385 g median, 967 g mean). C6 & Benchmark v1 planned with, sized test pushes from, & started CMA-ES & the editor at that mean. `payoff/median.py` now hands them the median exp(mu), mu = ln(mean) - s2/2, s2 = ln(1 + (std/mean)^2), for mass & friction (the two the calibrators' search treats on a log scale), for the Part B rows only. Search ranges & first-step sizes are unchanged. Rules, written before the runs: `docs/c11_rules.md`. No API calls; same seeds & draws.
 
 **Truth & defaults reproduced exactly.** Every episode of every truth & defaults row (with & without calibration, CMA-ES & editor) has the same open-loop error, closed-loop error & believed numbers as the earlier runs: C6 editor run 540 of 540 episodes per row, Benchmark v1 420 of 420. Every Part B row differs in all its episodes. Run times: C6 30:51, Benchmark v1 22:56 (7 processes).
@@ -4010,6 +4177,8 @@ Paired differences, open-loop (cm), old -> new: A. defaults vs Part B 11.3 [-4.3
 **Limits.** (1) The median is applied to friction too, so the change is not mass alone (friction medians differ from means by about 3% for the material table's spreads). (2) The C3 defaults are deliberately left at their mean (0.65 kg; its median would be 0.447 kg), so defaults vs Part B now compares a defaults row planned from the mean with a Part B row planned from the median; the defaults rows were not made fair in the other direction. (3) Old & new runs are the same seeds & draws, but no old-vs-new paired interval was computed; differences in the calibrated rows are read from the two runs' own tables. (4) C7's & C8's scripts, if rerun, now start Part B from the median; their published numbers are unchanged.
 
 ## C12: the planner & CMA-ES given the object's scanned shape (2026-12-21)
+
+> **Corrected by Benchmark v2 (C15, end of this file):** "contact settings dominate" was mostly the friction cone. With one cone everywhere, unknown surface settings cost 1.5 to 3.4 cm on sliding objects; an uncorrected robot costs up to 17. "Every row lands about as far off as not pushing" holds for the average only: on the 7 sliding objects the scan-aware rows here land 8.9 cm (truth) & 9.6 cm (Part B + 5 pushes) off, against 24.6.
 
 **Planning & calibrating in a world with the object's scanned shape does not clearly beat C10's box world.** The rules' test (box minus scan-aware, open-loop, interval excluding 0, for both Part B + 5 pushes & defaults + 5 pushes, CMA-ES) is not met: Part B + 5 pushes -0.3 cm [-6.4, 4.6]; defaults + 5 pushes 4.9 cm [-0.2, 9.6]. The shape does make CMA-ES's numbers much closer to the truth (mass 28% vs 40% off, center of mass 7.2 vs 28.5 mm, Part B + 5 pushes). It also helps the flat objects & the closed loop after calibration. It hurts the tall pitcher. Every row still lands about as far off as not pushing at all (24.8 cm). The contact settings that reality changed, not the shape, are what is left. The scan editor was not trained (master agent's decision: only if this test passed).
 
@@ -4667,6 +4836,515 @@ Per number, tested std, 68% / 95%, 5 random pushes in the robot world (the worst
 - The width is limited by 160 worlds & a floor of 8 effective worlds, more than by the recordings; hence the overcaution for the editor. The center of mass's prior is twice as wide as the truth's spread, which makes its coverage generous.
 - **Scanned objects are harder for the chooser.** Measured by the C15 agent, not here, on one draw per object: on scans that slide, no candidate was under the 5% risk limit in 24% of choices (59% for the first push), & on scans that roll in 88%; in this box world it was 0%. There the chooser falls back on the least risky pushes, so it is partly handicapped. The rule stays as scored; `max_tilt=math.inf` (added after the run, default unchanged) lets rolling objects turn over.
 - **Coverage may not carry over to Benchmark v2,** whose camera also has a 2 mm offset per push that this noise model lacks.
+
+## Benchmark v2: planned pushes on 29 scanned objects, scored per class (C15, 2026-12-21)
+
+> **Rerun on another computer (master agent, 2026-12-21, after the results below).** The same code, seeds & test on a 64-core Linux ARM machine. Rounding differs slightly between the two, which grows through contacts & the search: 40% of the open-loop errors are identical, 5 of the robot fits were redone, the rest of the differences are chance. On sliding objects, open-loop, the main answers repeat: calibrating helps (14.7 cm here, 14.6 there), Part B helps before pushing (23.3, 23.9) & is not shown to after (0.4, -1.8 [-4.7, 0.7]), the robot fit costs 4.5 & 4.3 cm, the surface 3.4 & 3.5. **Two do not:** chosen pushes with CMA-ES & 2 pushes, 2.2 cm [0.7, 4.0] closer here, are 0.0 [-2.6, 2.5] there, so treat that gain as not shown; & the scan's small gain with true numbers (1.3 [0.2, 2.4]) has an interval touching 0 there ([-0.2, 2.7]). Single rows move by up to about 2 cm between the runs, so read smaller differences with care.
+
+**On objects that slide, planning works again once reality differs from the simulator only in things that physically differ: guess from a photo, push 5 times, calibrate, & the object lands 8.9 cm from the target (median 3.5) instead of 24.8 cm if left alone; looking once between the two pushes brings that to 4.9 cm (median 1.2). Calibration does most of it. Part B helps a lot before pushing & is not shown to help after. What is left comes mostly from the robot calibration & the surface: planning with the object's true numbers lands no closer. On objects that tip, only knowing every setting of reality is shown to beat not pushing. On objects that roll, some rows beat it, but the main one (Part B + 5 CMA-ES) is not shown to.**
+
+Rules: `docs/bench_v2_rules.md`, committed (`b765228`) before any scored run. Code: `payoff/bench_v2.py`. One run, 35.0 minutes on 6 processes (robot fits done beforehand), no crash fixes, no API calls. Anything marked *post hoc* was computed after the run & is not in the rules.
+
+**Read this before the numbers.** Reality is still MuJoCo & has the planner's convex hull; mass is measured (YCB), center of mass & inertia assume one density, friction is drawn. No object is unseen: Part B's search was tuned on the C6 set & the v1 set has been studied since. 10 random realities (pusher, motor, contact softness, turning resistance), each met once by every object. Intervals: 95% bootstrap over objects, 17 that slide, 7 that can tip, 5 that can roll. They do not cover the choice of realities. Bold differences exclude 0.
+
+### Answers, sliding objects, open-loop (positive: the second lands closer)
+
+| question | comparison | cm | verdict |
+|---|---|---|---|
+| a. Does calibrating help? | Part B vs + 5 pushes, CMA-ES | **14.7 [7.4, 23.9]** | yes |
+| | defaults vs + 5 pushes, CMA-ES | **37.6 [25.5, 49.7]** | yes |
+| b. Does Part B help? | defaults vs Part B, no pushes | **23.3 [11.2, 36.5]** | yes, before pushing |
+| | the same, both + 5 pushes | 0.4 [-3.3, 3.1] | not shown after pushing |
+| c. Does calibrating the robot help? | Part B + 5 pushes: uncorrected vs calibrated | 0.7 [-1.9, 3.4] | not shown (main comparison) |
+| | true numbers: uncorrected vs calibrated | **3.0 [1.2, 4.8]** | yes |
+| d. What is the ceiling? | Part B + 5 pushes vs true numbers | 0.1 [-2.5, 3.7] | no gap shown |
+| | true numbers vs true robot too | **4.5 [3.2, 5.9]** | the robot fit's error costs this |
+| | true robot vs every setting known | **3.4 [2.3, 4.7]** | the surface costs this |
+| e. Does the scan help? | Part B + 5 pushes: box vs scan | 3.1 [-0.5, 6.6] | not shown (main comparison) |
+| | true numbers: box vs scan | **1.3 [0.3, 2.4]** | a little |
+
+### Sliding objects: all rows
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 1.0 [0.8, 1.2] | 0.8 [0.7, 0.9] | 93% | 0% | 1.1 [0.4, 2.3] | 0.3 [0.2, 0.4] | 96% | 1% |
+| truth, true robot | 4.4 [3.2, 5.7] | 1.6 [1.4, 2.4] | 54% | 1% | 1.6 [0.8, 2.8] | 0.6 [0.5, 0.7] | 89% | 1% |
+| truth | 8.8 [7.5, 10.4] | 6.3 [5.1, 8.1] | 17% | 1% | 3.5 [2.5, 4.9] | 1.7 [1.4, 2.0] | 56% | 1% |
+| truth, robot uncorrected | 11.9 [10.3, 13.6] | 9.3 [8.2, 10.8] | 11% | 1% | 5.9 [4.6, 7.5] | 3.0 [2.4, 3.7] | 38% | 1% |
+| truth, box | 10.2 [8.3, 12.4] | 7.9 [6.2, 9.8] | 9% | 1% | 5.1 [3.3, 7.1] | 2.6 [2.0, 3.7] | 37% | 1% |
+| defaults | 47.0 [34.9, 59.2] | 31.9 [21.0, 57.2] | 1% | 25% | 52.7 [37.9, 67.2] | 45.8 [15.6, 100.0] | 6% | 38% |
+| Part B | 23.6 [16.5, 33.1] | 16.2 [12.9, 20.4] | 5% | 6% | 22.4 [12.8, 34.2] | 9.9 [4.7, 15.4] | 19% | 11% |
+| defaults + 5 CMA-ES | 9.3 [6.8, 12.2] | 5.6 [3.8, 8.2] | 24% | 2% | 3.9 [2.4, 5.9] | 1.8 [1.3, 2.3] | 54% | 1% |
+| Part B + 5 CMA-ES | 8.9 [5.8, 13.0] | 3.5 [2.5, 5.2] | 34% | 2% | 4.9 [1.8, 9.2] | 1.2 [0.9, 1.8] | 71% | 3% |
+| Part B + 5 editor | 8.3 [6.1, 11.0] | 4.5 [3.7, 6.6] | 24% | 1% | 3.4 [2.1, 5.1] | 1.4 [1.0, 2.0] | 64% | 1% |
+| Part B + 2 CMA-ES | 10.3 [8.2, 13.0] | 7.9 [5.8, 10.1] | 12% | 1% | 5.7 [2.9, 10.4] | 2.2 [1.7, 3.0] | 48% | 2% |
+| Part B + 5 CMA-ES, robot uncorrected | 9.7 [7.5, 12.1] | 5.8 [4.7, 8.3] | 20% | 2% | 5.5 [3.2, 8.7] | 1.9 [1.5, 2.8] | 52% | 1% |
+| Part B + 5 CMA-ES, true robot | 6.1 [3.8, 9.4] | 2.8 [2.3, 4.0] | 36% | 1% | 3.4 [1.3, 6.0] | 0.8 [0.7, 1.0] | 79% | 2% |
+| Part B + 5 CMA-ES, box | 12.0 [8.9, 16.1] | 8.1 [5.9, 10.4] | 14% | 2% | 6.8 [3.8, 11.3] | 2.7 [1.8, 3.9] | 39% | 2% |
+| Part B + 2 chosen CMA-ES | 8.0 [6.8, 9.6] | 6.0 [4.7, 7.7] | 16% | 0% | 3.9 [2.5, 5.7] | 1.9 [1.5, 2.6] | 51% | 1% |
+| Part B + 5 chosen CMA-ES | 6.6 [5.1, 8.2] | 3.8 [3.0, 4.9] | 29% | 1% | 2.8 [1.7, 4.4] | 1.1 [0.8, 1.4] | 69% | 1% |
+| Part B + 5 chosen editor | 9.3 [7.6, 11.2] | 5.9 [4.6, 6.9] | 20% | 1% | 5.5 [3.1, 8.0] | 1.6 [1.1, 2.6] | 55% | 2% |
+| (not pushing at all) | 24.8 | 24.4 | 0% | 0% | 24.8 | 24.4 | 0% | 0% |
+
+| first | second | open-loop: first minus second, cm | closed-loop |
+|---|---|---|---|
+| Part B | Part B + 5 CMA-ES | **14.7 [7.4, 23.9]** | **17.5 [7.5, 29.9]** |
+| defaults | defaults + 5 CMA-ES | **37.6 [25.5, 49.7]** | **48.8 [33.9, 63.7]** |
+| defaults | Part B | **23.3 [11.2, 36.5]** | **30.2 [15.5, 46.9]** |
+| defaults + 5 CMA-ES | Part B + 5 CMA-ES | 0.4 [-3.3, 3.1] | -1.0 [-4.8, 1.2] |
+| Part B + 5 CMA-ES, robot uncorrected | Part B + 5 CMA-ES | 0.7 [-1.9, 3.4] | 0.6 [-1.3, 2.5] |
+| truth, robot uncorrected | truth | **3.0 [1.2, 4.8]** | **2.4 [0.6, 4.2]** |
+| Part B + 5 CMA-ES | Part B + 5 CMA-ES, true robot | **2.8 [1.2, 4.6]** | 1.5 [-0.7, 3.9] |
+| Part B + 5 CMA-ES | truth | 0.1 [-2.5, 3.7] | 1.4 [-1.4, 5.6] |
+| truth | truth, true robot | **4.5 [3.2, 5.9]** | **1.9 [0.7, 3.5]** |
+| truth, true robot | truth, all known | **3.4 [2.3, 4.7]** | **0.5 [0.3, 0.7]** |
+| Part B + 5 CMA-ES, box | Part B + 5 CMA-ES | 3.1 [-0.5, 6.6] | 1.9 [-2.3, 5.8] |
+| truth, box | truth | **1.3 [0.3, 2.4]** | **1.6 [0.7, 2.7]** |
+| Part B + 5 CMA-ES | Part B + 5 editor | 0.6 [-2.3, 4.0] | 1.5 [-0.9, 5.1] |
+| Part B + 2 CMA-ES | Part B + 5 CMA-ES | 1.3 [-1.0, 3.5] | 0.8 [-1.4, 2.5] |
+| not pushing | Part B + 5 CMA-ES | **15.9 [11.8, 19.1]** | **19.9 [15.7, 23.2]** |
+| Part B + 2 CMA-ES | Part B + 2 chosen CMA-ES | **2.2 [0.6, 4.1]** | 1.8 [-0.8, 5.5] |
+| Part B + 5 CMA-ES | Part B + 5 chosen CMA-ES | 2.4 [-0.2, 5.5] | 2.1 [-1.4, 6.3] |
+| Part B + 5 editor | Part B + 5 chosen editor | -1.0 [-2.9, 1.1] | **-2.1 [-4.0, -0.4]** |
+
+Rows use the calibrated robot & the scan unless they say otherwise. "+ 5 CMA-ES": calibrated from 5 test pushes.
+
+- **Closed-loop** (push, wait, look, push) is better in nearly every row: Part B + 5 CMA-ES 4.9 cm, median 1.2, within 2 cm in 71% of episodes. a & b read the same as open-loop. c & e are again not shown for the calibrated rows & shown for the true numbers.
+- **Means are pulled by a few objects.** Part B + 5 CMA-ES averages 36 cm on the padlock & 18 & 16 cm on the mustard bottle & spatula; the other 14 average 2 to 9 cm. *Post hoc,* leaving out the few lost episodes, scan against box becomes 3.0 cm [1.5, 4.8]; the rules' interval, which includes them, stands.
+- **Numbers, median error, Part B + 5 CMA-ES:** mass 21%, friction 15%, center of mass 2.7 mm (Part B alone: 35%, 35%, 1.9 mm). With the box: 32%, 25%, 15.6 mm.
+
+### The three rows added before the run: chosen test pushes (C16)
+
+| twin | open-loop, cm (positive: chosen closer) | closed-loop | simulated runs, random -> chosen |
+|---|---|---|---|
+| 2 pushes, CMA-ES | **2.2 [0.6, 4.1]** | 1.8 [-0.8, 5.5] | 208 -> 1,072 |
+| 5 pushes, CMA-ES | 2.4 [-0.2, 5.5] | 2.1 [-1.4, 6.3] | 1,520 -> 3,824 |
+| 5 pushes, editor | -1.0 [-2.9, 1.1] | **-2.1 [-4.0, -0.4]** | 30 -> 2,334 |
+
+Mixed. With CMA-ES & 2 pushes chosen pushes land closer, & not only because fewer objects were lost (*post hoc:* 1.7 cm [0.5, 3.1] without them). With the editor they land farther closed-loop. On tipping objects "5 pushes, CMA-ES" is worse with chosen pushes (**-5.3 [-9.4, -0.5]**). Three secondary comparisons on three classes: none is settled. The chooser is also handicapped on scans (see the rules).
+
+### Objects that can tip (7)
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 7.8 [1.9, 18.5] | 1.8 [1.0, 3.5] | 53% | 4% | 8.0 [1.1, 21.1] | 0.7 [0.4, 1.4] | 73% | 6% |
+| truth, true robot | 28.1 [16.4, 39.5] | 10.2 [2.9, 16.3] | 24% | 21% | 26.8 [11.4, 45.5] | 2.2 [1.0, 12.1] | 49% | 24% |
+| truth | 26.0 [17.5, 35.9] | 11.8 [7.9, 17.4] | 9% | 17% | 24.5 [13.6, 36.4] | 4.3 [3.3, 9.2] | 27% | 20% |
+| truth, robot uncorrected | 27.2 [15.1, 42.0] | 14.1 [8.7, 19.4] | 4% | 17% | 29.5 [16.5, 43.6] | 9.0 [4.3, 15.9] | 17% | 24% |
+| defaults | 51.3 [30.6, 75.8] | 31.0 [22.6, 100.0] | 0% | 36% | 60.0 [38.1, 84.2] | 100.0 [18.0, 100.0] | 3% | 51% |
+| Part B | 31.6 [21.3, 45.8] | 18.1 [14.0, 27.0] | 4% | 19% | 32.9 [20.2, 47.9] | 15.4 [6.7, 24.7] | 11% | 24% |
+| defaults + 5 CMA-ES | 30.3 [19.1, 43.1] | 11.2 [9.7, 18.0] | 9% | 21% | 32.3 [16.9, 49.6] | 5.1 [2.1, 12.3] | 30% | 29% |
+| Part B + 5 CMA-ES | 30.9 [18.6, 44.0] | 9.4 [4.7, 19.0] | 13% | 24% | 33.8 [18.4, 49.6] | 3.6 [1.8, 22.1] | 39% | 31% |
+| Part B + 5 editor | 37.5 [22.8, 51.1] | 12.9 [5.6, 28.8] | 11% | 30% | 35.4 [18.0, 51.9] | 4.8 [2.0, 47.5] | 29% | 31% |
+| Part B + 5 CMA-ES, box | 38.5 [24.8, 53.0] | 15.0 [8.3, 31.1] | 10% | 30% | 39.1 [22.1, 56.2] | 8.9 [5.5, 100.0] | 17% | 34% |
+| (not pushing at all) | 25.1 | 24.2 | 0% | 0% | 25.1 | 24.2 | 0% | 0% |
+
+Knocked over, open-loop: every setting known 4% [0, 13], true numbers 17% [9, 27], Part B 19% [6, 37], Part B + 5 CMA-ES 24% [11, 39], defaults 31% [7, 61].
+
+- **Not shown to beat leaving the object alone** (not pushing minus Part B + 5 CMA-ES: -5.8 cm [-19.3, 6.4]). Medians are far better than means: it lands well or it falls over.
+- **With every setting known it works** (7.8 cm, median 1.8), so the failures come from the mismatch. Even the true robot & true numbers knock over 21%: here the surface settings matter most (**20.2 cm [10.0, 31.6]**).
+- The scan helps more than for sliding objects: box minus scan **7.5 [4.3, 11.1]** for Part B + 5 CMA-ES, **12.2 [4.1, 19.2]** for the true numbers. Calibration from Part B is not shown to help (0.7 [-7.2, 7.7]).
+- The pitcher base fails in every row (39 cm even with everything known).
+
+### Objects that can roll (5)
+
+Distance without the tilt rule, since turning over is how they move.
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 3.2 [2.1, 4.6] | 1.9 [1.2, 2.5] | 52% | 0% | 5.2 [1.0, 13.0] | 0.7 [0.4, 1.5] | 72% | 2% |
+| truth, true robot | 12.5 [9.2, 15.5] | 9.5 [7.1, 11.3] | 12% | 0% | 10.1 [3.8, 21.3] | 3.3 [1.8, 8.4] | 38% | 4% |
+| truth | 19.1 [11.2, 32.9] | 13.3 [8.2, 19.5] | 4% | 4% | 12.6 [5.9, 24.8] | 5.7 [3.0, 7.4] | 20% | 6% |
+| truth, robot uncorrected | 17.2 [12.5, 22.6] | 16.3 [12.5, 19.8] | 6% | 0% | 9.2 [6.5, 13.3] | 6.1 [4.7, 8.0] | 12% | 2% |
+| truth, box | 36.1 [24.5, 53.9] | 23.4 [19.5, 54.6] | 0% | 10% | 36.3 [18.8, 57.7] | 16.3 [9.3, 50.5] | 12% | 22% |
+| defaults | 52.5 [39.9, 64.4] | 35.5 [27.7, 68.4] | 0% | 26% | 64.7 [50.4, 78.6] | 89.3 [42.6, 100.0] | 0% | 44% |
+| Part B | 16.6 [12.4, 19.7] | 15.7 [12.3, 19.0] | 6% | 0% | 11.9 [8.6, 15.1] | 11.3 [6.6, 14.2] | 6% | 0% |
+| defaults + 5 CMA-ES | 24.8 [13.9, 37.4] | 15.2 [10.0, 24.4] | 0% | 6% | 21.1 [7.6, 38.4] | 9.3 [5.6, 18.0] | 12% | 10% |
+| Part B + 5 CMA-ES | 20.6 [11.3, 32.6] | 12.9 [8.2, 20.1] | 8% | 2% | 17.3 [7.8, 33.2] | 6.6 [5.2, 15.3] | 18% | 6% |
+| Part B + 5 editor | 22.1 [16.8, 30.5] | 19.1 [13.9, 21.2] | 0% | 2% | 21.2 [13.7, 32.7] | 11.4 [8.9, 13.9] | 4% | 4% |
+| (not pushing at all) | 24.9 | 26.0 | 0% | 0% | 24.9 | 26.0 | 0% | 0% |
+
+Turned by more than 30 degrees, open-loop: 56 to 84% of episodes, depending on the row.
+
+- **Part B + 5 CMA-ES is not shown to beat not pushing** (4.4 cm [-8.5, 13.8]), nor Part B without test pushes (-4.0 [-15.0, 1.9]).
+- *Post hoc,* the rows that do beat not pushing open-loop: every setting known (21.7 cm [19.5, 23.8]), the true robot (12.4 [8.8, 16.1]), 5 chosen pushes with CMA-ES (10.1 [7.3, 13.4]), Part B without test pushes (8.3 [5.7, 12.6]) & the true numbers with the robot uncorrected (7.8 [1.5, 12.8]). 5 of 17 rows on 5 objects, so a hint.
+- The scan clearly beats the box: **3.7 [2.4, 4.9]** & **17.0 [11.7, 22.4]**. 5 objects: read this as a hint.
+
+### The v1 set alone: the fairer check of Part B (7 sliding objects)
+
+| planned with | open-loop mean, cm | median | within 2 cm | lost | closed-loop mean, cm | median | within 2 cm | lost |
+|---|---|---|---|---|---|---|---|---|
+| truth, all known | 1.0 [0.8, 1.4] | 0.7 [0.6, 0.8] | 91% | 0% | 2.1 [0.4, 4.9] | 0.3 [0.2, 0.4] | 93% | 1% |
+| truth | 8.6 [7.1, 10.0] | 6.3 [3.8, 8.7] | 20% | 0% | 3.6 [2.4, 4.9] | 1.7 [1.2, 2.2] | 54% | 0% |
+| defaults | 62.2 [47.1, 77.9] | 57.5 [31.6, 100.0] | 0% | 40% | 67.8 [52.6, 83.2] | 100.0 [46.0, 100.0] | 0% | 51% |
+| Part B | 34.4 [19.1, 53.0] | 19.4 [10.4, 36.3] | 4% | 16% | 40.1 [20.4, 61.5] | 18.5 [3.2, 79.3] | 19% | 26% |
+| defaults + 5 CMA-ES | 9.6 [5.1, 15.7] | 4.9 [2.4, 7.9] | 23% | 3% | 4.6 [2.4, 8.0] | 2.1 [1.0, 3.6] | 49% | 1% |
+| Part B + 5 CMA-ES | 7.4 [5.1, 10.6] | 3.5 [2.7, 5.6] | 31% | 1% | 3.8 [1.5, 7.3] | 1.7 [1.1, 2.6] | 64% | 1% |
+| Part B + 5 editor | 7.6 [4.7, 11.7] | 4.6 [3.2, 6.2] | 20% | 1% | 4.2 [2.1, 7.5] | 1.9 [1.2, 3.2] | 53% | 1% |
+| (not pushing at all) | 24.0 | 23.2 | 0% | 0% | 24.0 | 23.2 | 0% | 0% |
+
+| first | second | open-loop: first minus second, cm | closed-loop |
+|---|---|---|---|
+| Part B | Part B + 5 CMA-ES | **27.0 [12.9, 43.1]** | **36.3 [17.5, 57.6]** |
+| defaults | defaults + 5 CMA-ES | **52.7 [40.7, 66.5]** | **63.2 [48.5, 78.4]** |
+| defaults | Part B | **27.8 [9.6, 50.0]** | **27.7 [10.6, 49.4]** |
+| defaults + 5 CMA-ES | Part B + 5 CMA-ES | 2.1 [-0.6, 5.2] | 0.8 [-0.0, 1.7] |
+| Part B + 5 CMA-ES, robot uncorrected | Part B + 5 CMA-ES | **2.3 [1.0, 3.3]** | 0.8 [-0.9, 2.1] |
+| Part B + 5 CMA-ES | truth | -1.1 [-3.4, 1.3] | 0.2 [-2.4, 3.8] |
+| Part B + 5 CMA-ES, box | Part B + 5 CMA-ES | 2.8 [-1.4, 6.0] | **1.9 [0.8, 3.1]** |
+
+Much the same picture, except that calibrating the robot is shown to help here (2.3 cm). Without pushing, Part B beats defaults but not doing nothing (34.4 against 24.0 cm). After pushing, its 2.1 cm lead is not shown.
+
+### What each kind of mismatch costs (sliding objects, 2 draws each, mean open-loop / closed-loop, cm)
+
+| reality | every setting known | true numbers, robot uncorrected | true numbers, robot calibrated | Part B + 5, uncorrected | Part B + 5, calibrated |
+|---|---|---|---|---|---|
+| no mismatch | 1.0 / 0.5 | 1.0 / 0.5 | 5.2 / 1.4 | 4.2 / 1.2 | 5.4 / 2.0 |
+| robot only | 2.6 / 2.5 | 19.2 / 14.1 | 3.8 / 3.5 | 12.4 / 8.1 | 8.3 / 7.0 |
+| surface only | 1.0 / 0.5 | 2.5 / 0.6 | 5.5 / 2.3 | 4.7 / 2.1 | 5.2 / 3.5 |
+| robot & surface | 2.5 / 2.8 | 18.3 / 13.7 | 5.9 / 3.7 | 17.6 / 14.2 | 8.3 / 7.8 |
+
+- **An uncorrected robot is the expensive one:** 2.6 -> 19.2 cm for the true numbers when the robot is far off. The surface alone costs 1.5 cm.
+- **The robot calibration pays only when the robot is really off.** It saves 15.3 cm [13.1, 17.3] in "robot only", & where the robot was already right its error costs 4.2 cm [2.6, 6.0] (no mismatch) & 3.0 [1.4, 4.6] (surface only). That probably explains why question c is not shown for the main row over the random realities.
+- **Light objects fall short under "robot only" even with everything known** (gelatin box, scissors, foam brick: up to 16 cm). Probably the planner's force limit, which scales with the object's weight & C6's light puck, cannot move a 0.3 kg pusher far enough; not checked.
+
+### Spread over the 10 random realities, & the robot fits
+
+| reality | pusher_mass, true -> fitted | pusher_damping, true -> fitted | force_gain, true -> fitted |
+|---|---|---|---|
+| random 0 | 0.21 -> 0.28 | 2.73 -> 2.25 | 0.77 -> 0.74 |
+| random 1 | 0.11 -> 0.09 | 0.64 -> 1.67 | 0.82 -> 1.08 |
+| random 2 | 0.19 -> 0.18 | 1.11 -> 1.10 | 1.23 -> 1.15 |
+| random 3 | 0.23 -> 0.23 | 0.78 -> 0.89 | 0.78 -> 0.86 |
+| random 4 | 0.17 -> 0.16 | 3.02 -> 3.50 | 1.16 -> 1.27 |
+| random 5 | 0.05 -> 0.02 | 0.61 -> 1.40 | 0.85 -> 0.83 |
+| random 6 | 0.10 -> 0.17 | 1.62 -> 1.07 | 1.13 -> 1.17 |
+| random 7 | 0.08 -> 0.06 | 1.30 -> 2.69 | 1.20 -> 1.44 |
+| random 8 | 0.38 -> 0.40 | 0.63 -> 0.98 | 1.11 -> 1.17 |
+| random 9 | 0.08 -> 0.09 | 0.69 -> 1.48 | 0.86 -> 1.00 |
+| no mismatch | 0.10 -> 0.09 | 1.00 -> 1.37 | 1.00 -> 1.07 |
+| robot only | 0.30 -> 0.35 | 3.00 -> 3.48 | 0.80 -> 0.84 |
+| surface only | 0.10 -> 0.07 | 1.00 -> 1.08 | 1.00 -> 0.90 |
+| robot & surface | 0.30 -> 0.48 | 3.00 -> 4.36 | 0.80 -> 0.93 |
+
+- **Mean open-loop error per reality** runs from 4.0 to 15.0 cm for the true numbers, 3.6 to 15.2 for Part B + 5 CMA-ES & 4.1 to 15.2 for the editor (sd 3.1 to 3.6 cm).
+- *Update: C18 & C19 replace this robot calibration with a more accurate one for new work; over 40 fresh realities it lands 2 to 4 cm closer than the one used here.*
+- **The robot calibration is not reliably better than none:** Part B + 5 CMA-ES is closer uncorrected in 3 of 10 realities, most in 5 & 6. *Post hoc,* resampling realities instead of objects gives the same verdicts on a, b, c & d; for e the box-minus-scan interval then just excludes 0 (3.1 [0.1, 6.8]).
+- **The fits are loose** (gain up to 32% off, damping up to 2.6 times, pusher mass once 2.5 times), & the fitted pair can be wrong together & still explain the kit. They are blind to pusher friction, which `payoff/robot_cal.py` does not fit; "true robot" includes it.
+- **Landing cost of the loose fit:** 4.5 cm [3.2, 5.9] with the true numbers, 2.8 cm [1.2, 4.6] with Part B + 5 CMA-ES (6.1 cm with the true robot).
+
+### Does this support retraining the editor?
+
+**No, not on this evidence.** Sliding objects, calibrated robot, 5 random pushes:
+
+| | open-loop, cm | closed-loop, cm |
+|---|---|---|
+| Part B + 5, CMA-ES | 8.9 [5.8, 13.0] | 4.9 [1.8, 9.2] |
+| Part B + 5, editor | 8.3 [6.1, 11.0] | 3.4 [2.1, 5.1] |
+| the true numbers | 8.8 [7.5, 10.4] | 3.5 [2.5, 4.9] |
+| CMA-ES minus editor | 0.6 [-2.3, 4.0] | 1.5 [-0.9, 5.1] |
+| editor minus truth (*post hoc*) | -0.5 [-2.5, 1.6] | -0.1 [-1.4, 1.5] |
+
+- **A calibrator that found the exact numbers would gain nothing we can show:** the editor already lands where the true numbers do; the interval allows at most 1.6 cm. For CMA-ES the gap is 0.1 cm, at most 3.7.
+- **The rest is elsewhere.** The true numbers' 8.8 cm split into the robot fit's error 4.5, the surface 3.4 & a floor of 1.0.
+- **Two caveats.** The true numbers are not a strict floor: in a wrong simulator, wrong numbers can compensate. *Post hoc,* Part B + 5 chosen CMA-ES lands 2.3 cm [0.7, 4.0] closer than the truth. & once the robot is right, better numbers might count again: CMA-ES is then 1.8 cm [-0.9, 5.0] behind the truth (closed-loop 1.8 [0.1, 4.2]).
+- **Not tested:** the editor with the true robot, & an editor trained on scans or on these realities. This editor was trained on boxes. On tipping objects it trails the truth by 11.5 cm [0.6, 22.6] (*post hoc*), but there CMA-ES's gap is not shown.
+
+The larger & better-supported target is the robot calibration. The decision is the owner's.
+
+### What this corrects in Benchmark v1 & C12
+
+- **"Planning fails even with the true numbers" (v1: 26.8 cm against 24.8 for not pushing) holds for the average, not for objects that slide.** In v1's own results the 7 of its objects that slide land 10.4 cm off with the true numbers, against 24.6 for not pushing; the other 7 land 43.3 cm off & supply 67 of the 68 lost episodes (*post hoc*, v2's classes on v1's saved results). In v2 the same 7 land 8.6 cm off (24.0 for not pushing). **v2 does not make the pooled number better:** averaged over all 14 with v1's rule, the true numbers land 26.4 cm off, not pushing 24.3.
+- **"No row beats leaving the object where it is" (v1, C11, C12)** is wrong for sliding objects: all v2 rows but the two without test pushes from a guess (defaults, Part B) do. In C12's own results the scan-aware rows land 8.9 cm (truth) & 9.6 cm (Part B + 5 pushes) off on those 7. For tipping objects it stands, unless everything is known. For rolling ones it is mixed: 5 of 17 rows beat not pushing (*post hoc*), the main row is not shown to.
+- **C12's "contact settings dominate"** was mostly the friction cone, a numerical choice (audit: 1.4 -> 10.2 cm on 9 objects). With the same cone everywhere, unknown surface settings cost the true numbers 1.5 cm (surface only) to 3.4 cm (random realities) on sliding objects. An uncorrected robot costs them 17 cm in the "robot only" case, whose offsets are large, & 3.0 cm more than a calibrated one over the random realities. For tipping objects the surface still costs 20 cm.
+- **C12's "the shape does not clearly help" stands** for calibrated sliding objects (3.1 [-0.5, 6.6]); for tipping & rolling ones the scan now clearly beats the box.
+
+### Limits & oddities
+
+- 17, 7 & 5 objects, 1 draw per object & random reality; the tipping & rolling classes are too small to settle anything. Many secondary comparisons: single ones that just pass are not settled.
+- **The "still moving after 5 s" column in the run's output is not usable.** Some objects at rest jitter in the simulator above the waiting threshold (dice, large marker, tuna can, foam brick, pudding box). Checked at rest on 6 objects in 4 realities: they drift 0.5 mm or less in 5 s, so scores should not be affected; the robot only waits longer.
+- The class rule says what can happen. No sliding object was expected to tip, but the light spatula was lost in reality 3 by several rows, in one case even with everything known (closed-loop).
+- Realities were chosen by us, not measured on a robot.
+
+Reproduce (data under `data/`, not committed):
+
+```
+uv run python -m payoff.bench_v2 --classes      # objects & classes
+uv run python -m payoff.bench_v2 --self-check   # no mismatch, true numbers: median 0.88 cm open, 0.31 closed
+uv run python -m payoff.bench_v2                # ~35 min on 6 processes, + ~10 for the robot fits the first time
+```
+
+## C18: a more accurate robot calibration, from the robot's own motion (2026-12-21)
+
+*Update: C19 (below) repeated the main comparison on 40 fresh realities. The new fit's gain is confirmed there, the guard did not help robots that are only nearly right, & the default is now the new fit without its surface settings.*
+
+**The new fit finds the pusher & motor to about 3% instead of 6 to 33% (medians), & the whole pipeline (Part B + 5 pushes) lands 5.3 cm from the target instead of 7.9. But the test set beforehand is not fully passed: with the true object numbers the gain (5.9 to 4.1 cm) holds over objects & is not shown over the 10 realities. Where the robot was already right, a guard keeps the default settings & the calibration costs nothing, instead of 1.9 to 5.9 cm. The more precise fit needs more data than today's: joint encoders & a few free moves.**
+
+Rules: `docs/c18_rules.md`, committed (`b778728`) before any held-out reality was used. Code: `payoff/robot_id.py`, `payoff/bench_c18.py`. One run at `dae274d`, 63 minutes on 4 processes, no crash fixes. *Post hoc* marks what is not in the rules.
+
+### What was wrong with today's fit
+
+Checked on the development realities (random 100 to 109). Today's score (mean squared path error, 1e-5 m²) at three places:
+
+| | 10 random realities, range (median) |
+|---|---|
+| today's fit | 1.5 to 72.6 (5.7) |
+| the true mass, damping & gain, the rest at C6's values | 8.0 to 256 (18.8) |
+| every true setting | 1.4 to 1.9 (1.6) |
+
+- **It could not have found the truth.** The three true settings score worse than its wrong ones in all 10, because pusher friction & the surface stay at C6's values & the fit bends the robot to make up for them.
+- **The search also stops short.** With every setting true the score is lower than the fit's in all 10.
+- **Information was not the main lack.** Near the truth, camera films alone would pin each robot setting to about 1 or 2% & the surface to 1 to 5% (from the slopes of the paths at the truth in 4 realities; optimistic, since it ignores how rough the score is). The good region is a narrow hole in a field of others: in the one reality checked, a local search started only 2% off did not get back.
+- **Free moves give the ratios only,** as proposed: gain / mass & damping / mass to about 0.2%, & nothing about the common scale (0.5, 1 & 2 times all three look identical, a test checks it). Pushing objects of known mass gives the scale.
+
+### The new fit
+
+1. **More data:** the hand's position from joint encoders (0.5 mm noise per reading & per push, our assumption) during the kit pushes & 4 free moves. Kit pushes stay 3 objects x 5, but get 1.4 times harder when the object hardly moved (many of today's do not move it at all) & softer when it went too far.
+2. **More settings:** pusher friction, contact softness & turning resistance too.
+3. **A search built for the problem:** ratios from the free moves, then the one open scale on three shrinking grids with every kit object fitted separately, then a joint refinement. The sensors' noise is inflated at first, which smooths the score. 2.6 minutes per fit on one core; today's took 4.1.
+4. **A guard:** C6's settings are kept if they explain the recordings about as well.
+
+| error of a fitted setting, median (worst) | pusher mass | damping | motor gain | pusher friction | contact softness |
+|---|---|---|---|---|---|
+| today's fit | 31% (122%) | 33% (126%) | 6% (37%) | 39%, not fitted | 37%, not fitted |
+| new fit | 3% (9%) | 3% (8%) | 3% (8%) | 1% (2%) | 10% (169%) |
+
+10 held-out random realities, error as a factor. Turning resistance is not found (off by 2.3 times in the median, 25 times at worst).
+
+### Landing: 17 sliding objects x 10 held-out random realities
+
+Mean over 170 episodes, cm, with 95% intervals over objects & over realities. Lost counts 1 m.
+
+| planned with | open-loop | over objects | over realities | median | lost | closed-loop | median | lost |
+|---|---|---|---|---|---|---|---|---|
+| true numbers, robot uncorrected | 14.0 | [12.8, 15.1] | [12.0, 16.1] | 14.7 | 0 | 7.5 | 6.4 | 1 |
+| true numbers, today's fit | 5.9 | [5.1, 6.7] | [4.5, 7.3] | 4.4 | 0 | 3.6 | 1.6 | 2 |
+| **true numbers, new fit** | **4.1** | [2.9, 5.8] | [2.9, 5.8] | 2.1 | 1 | 1.6 | 0.7 | 1 |
+| true numbers, true robot | 3.0 | [2.3, 3.8] | [2.5, 3.5] | 1.3 | 0 | 1.5 | 0.5 | 1 |
+| true numbers, every setting known | 1.1 | [0.9, 1.3] | [1.0, 1.3] | 0.8 | 0 | 0.7 | 0.2 | 0 |
+| Part B + 5, robot uncorrected | 13.4 | [9.6, 18.0] | [11.0, 15.8] | 8.6 | 5 | 7.5 | 2.4 | 5 |
+| Part B + 5, today's fit | 7.9 | [5.7, 10.6] | [6.2, 9.7] | 4.4 | 2 | 4.4 | 1.6 | 3 |
+| **Part B + 5, new fit** | **5.3** | [3.7, 7.1] | [3.7, 7.3] | 2.0 | 1 | 2.9 | 0.7 | 2 |
+| Part B + 5, true robot | 6.4 | [4.3, 8.9] | [5.0, 7.9] | 2.4 | 2 | 2.9 | 0.7 | 1 |
+
+First minus second, cm (positive: the second lands closer; bold: both intervals exclude 0):
+
+| first | second | open-loop | over objects | over realities | realities closer | closed-loop (objects) (realities) |
+|---|---|---|---|---|---|---|
+| **main:** true numbers, today's fit | new fit | 1.7 | [0.3, 2.8] | [-1.0, 4.1] | 7 of 10 | 2.0 [1.2, 3.3] [-0.2, 4.1] |
+| **main:** Part B + 5, today's fit | new fit | **2.6** | [0.7, 4.5] | [0.2, 4.9] | 8 of 10 | 1.5 [-0.3, 3.8] [-0.5, 3.7] |
+| true numbers, uncorrected | new fit | **9.8** | [8.0, 11.6] | [6.6, 13.0] | 10 of 10 | **5.9** [4.5, 7.2] [3.1, 8.6] |
+| Part B + 5, uncorrected | new fit | **8.1** | [5.4, 11.4] | [5.4, 11.1] | 10 of 10 | **4.6** [1.9, 8.5] [1.6, 7.3] |
+| true numbers, new fit | true robot | 1.2 | [-0.1, 2.6] | [-0.0, 2.9] | 6 of 10 | 0.2 [-1.5, 1.7] [-1.6, 2.0] |
+| Part B + 5, new fit | true robot | -1.1 | [-2.5, 0.2] | [-3.3, 1.2] | 4 of 10 | 0.0 [-1.5, 1.3] [-1.9, 2.0] |
+
+**Verdict by the rules**
+
+- **Closer: not passed for the true numbers,** since the interval over realities includes 0. **Passed for Part B + 5 pushes,** the pipeline as it would be used, but only just.
+- **Not harmful: passed.** The new fit lands closer than uncorrected in all 10 random realities, for both kinds of numbers, & exactly as uncorrected where nothing was wrong.
+
+**What decides the first one** (*post hoc*, so it does not change the verdict): one episode, the bowl in reality 208, was lost with the new fit & counts 1 m. Without that reality the difference is 2.7 cm [2.2, 3.3] over objects & [1.0, 4.7] over realities. In that reality the scale is 8% too high & the contact softness half its true value; with the softness & turning resistance left at C6's values the bowl lands 7 cm off. Within 2 cm of the target: 22% of episodes with today's fit, 49% with the new one (Part B + 5: 28% & 50%). Conversely, resampling objects & realities together, neither main comparison is shown ([-1.9, 4.3] & [-1.1, 6.2]).
+
+Today's fit did better here than in Benchmark v2 (5.9 against 8.8 cm) & in development (9.1), where the new fit's lead was 4.9 cm: these 10 realities were kinder to it. The new fit landed 4.2 cm off in development & 4.1 here.
+
+### Where the robot was already right (4 draws x 17 objects, open-loop, cm)
+
+| planned with | robot uncorrected | today's fit | new fit | new fit, no guard |
+|---|---|---|---|---|
+| true numbers | 1.0 | 6.9 | 1.0 | 5.5 |
+| Part B + 5 | 5.0 | 6.9 | 5.0 | not run |
+
+- **All of the safety comes from the guard.** Without it the new fit costs 4.5 cm [3.1, 6.2] over objects & [2.8, 7.1] over draws, not shown to be less than today's fit's 5.9.
+- The guard chose rightly 14 out of 14 times, with a wide margin (the default robot explained the films 0.5 to 0.8 times as badly as the fit where nothing was wrong, 5 to 16 times where something was). It is judged on the fit's own recordings, not on held-out pushes.
+- It helps this much only because the "right" robot equals C6's settings exactly, which no real one does. For a robot that is nearly right, the no-guard column is the honest number.
+- That the default explains the films *better* than the fit shows the new search does not reach the best answer either.
+
+### What each part is worth (true numbers, open-loop, cm; secondary)
+
+First 5 random realities, 85 episodes:
+
+| fit | lands | gain over the row above, over objects & realities | what it adds |
+|---|---|---|---|
+| today's | 6.6 | | |
+| new search, camera only | 7.6 | -1.1 [-3.6, 0.7] [-4.7, 2.6] | better fitting & more settings, same recording |
+| + encoders & free moves | 5.3 | 2.4 [0.6, 4.7] [-0.2, 4.9] | information |
+| + kit pushes that adapt | 3.3 | **2.0** [1.1, 2.9] [0.4, 4.1] | information |
+
+- **Better fitting alone is not shown to help.** On today's recording the new search finds pusher friction (11% off in the median) but not the damping (63% off). It has no free moves to separate the ratios, which is what it was built around, so a better camera-only search is not ruled out.
+- **The gain shown comes with the extra information,** together with a search that uses it. Over all 10 realities adaptive pushes gain only 0.6 cm [-1.1, 1.8] [-1.5, 2.5]: not shown.
+- **Fitting the surface does not pay:** leaving softness & turning resistance at C6's values after the fit gives 3.5 cm against 4.1 (-0.6 [-1.9, 0.4] [-1.9, 0.4], not shown either way). *Post hoc,* that version beats today's fit by 2.3 cm [1.5, 3.3] over objects & [0.6, 4.1] over realities. It was picked after seeing the result, so it needs fresh realities.
+
+### Recommendation
+
+- **Use the new fit as the default for new work,** where encoders & free moves can be assumed: it recovers the settings far better, helps the full pipeline & did no harm. Not because the landing gain is settled: it is about 2 cm, with an interval that nearly touches 0.
+- **Next, if anyone returns to this:** fit the surface but do not pass it on, tested on fresh realities; & a finer search for the common scale, still 3% off in the median & 9% at worst.
+
+### Limits
+
+- The encoders' noise is assumed, & motion is taken as proportional to the motor's force: no stiction, lag or drift. Free moves are worth less on a robot that has those.
+- The fit & reality share MuJoCo's equations & the kit's exact shape & mass.
+- 10 realities, 1 draw each, all from Benchmark v2's ranges. Benchmark v2's rerun showed single rows moving by up to 2 cm between computers, about the size of the gains here, & this ran on one. Tipping & rolling objects were not run.
+- The adaptive pushes differ from today's in force, direction & noise, so that comparison is not a clean twin.
+
+Reproduce (needs Benchmark v2's meshes & estimates under `data/`; raw results in `data/c18/held_out/`, not committed):
+
+```
+uv run python -m payoff.bench_c18            # 63 min on 4 processes; picks up where it stopped
+uv run python -m payoff.bench_c18 --report   # the tables only
+```
+
+## C19: the new robot calibration, confirmed on 40 fresh robots (2026-12-21)
+
+*Update: C20 (below) replaces the search inside this calibration, as a correction; a gain over C19's is not shown.*
+
+**The new robot fit lands closer than today's on 40 fresh random realities: 5.0 cm from the target instead of 9.1 with the true object numbers, & 6.3 instead of 8.4 with the whole pipeline (Part B + 5 pushes). C18's main comparison is confirmed for new robots; the objects are the same 17. By the rules, the default for new work is now the new fit with its two surface settings put back to C6's ("no-surface"). It wins by the rules' tie-break, not because it was shown to be better than the full new fit. For robots that are already within 10% of right, no benefit of any calibration is shown.**
+
+Rules: `docs/c19_rules.md`, committed before any of these realities was fitted or run. Method unchanged from C18. One run at `bc0b3a7` on one 64-core Linux ARM machine (c8g.16xlarge): 100 fits & 850 episode jobs in 15 minutes, no crash fixes, nothing reused from C18. The coordinator recomputed the main numbers with separate code. *Post hoc* marks what is not in the rules.
+
+### Landing: 17 sliding objects x 40 random realities
+
+Mean over 680 episodes, cm. Lost counts 1 m. The rules report the interval that resamples objects & realities together for the comparisons further down; here the two are shown separately.
+
+| planned with | open-loop | over objects | over realities | median | lost | closed-loop | median | lost |
+|---|---|---|---|---|---|---|---|---|
+| true numbers, robot uncorrected | 12.7 | [11.8, 13.7] | [11.4, 14.2] | 12.0 | 1 | 7.0 | 4.6 | 5 |
+| true numbers, today's fit | 9.1 | [7.8, 10.3] | [7.9, 10.2] | 6.5 | 7 | 4.2 | 2.1 | 8 |
+| true numbers, new fit | 5.0 | [4.3, 5.9] | [4.3, 5.7] | 2.5 | 2 | 1.8 | 0.9 | 2 |
+| **true numbers, no-surface** | **5.4** | [4.5, 6.3] | [4.6, 6.3] | 2.3 | 3 | 2.0 | 0.8 | 3 |
+| true numbers, true robot | 4.6 | [3.5, 5.8] | [3.8, 5.5] | 1.7 | 7 | 2.6 | 0.6 | 10 |
+| Part B + 5, robot uncorrected | 10.9 | [9.3, 12.7] | [9.9, 12.0] | 8.0 | 5 | 6.4 | 2.4 | 12 |
+| Part B + 5, today's fit | 8.4 | [6.7, 10.6] | [7.3, 9.7] | 4.9 | 8 | 4.7 | 1.5 | 13 |
+| Part B + 5, new fit | 6.3 | [4.6, 8.5] | [5.6, 7.2] | 2.5 | 6 | 2.9 | 0.8 | 6 |
+| **Part B + 5, no-surface** | **6.1** | [4.7, 7.9] | [5.2, 7.0] | 2.8 | 4 | 3.4 | 0.9 | 9 |
+| Part B + 5, true robot | 7.4 | [5.1, 10.2] | [6.2, 8.5] | 2.6 | 10 | 3.9 | 0.8 | 12 |
+
+First minus second, cm (positive: the second lands closer), with the interval that decides: 95%, objects & realities resampled together.
+
+| first | second | numbers | open-loop | realities closer | closed-loop | verdict (open-loop) |
+|---|---|---|---|---|---|---|
+| **main:** today's fit | new fit | true | 4.0 [2.5, 5.8] | 34 of 40 | 2.4 [1.0, 4.2] | **closer** |
+| | | Part B + 5 | 2.1 [0.5, 3.8] | 31 of 40 | 1.8 [0.5, 3.7] | |
+| today's fit | no-surface | true | 3.7 [2.0, 5.5] | 33 of 40 | 2.2 [0.8, 4.0] | **closer** |
+| | | Part B + 5 | 2.4 [0.7, 4.3] | 32 of 40 | 1.3 [-0.4, 3.3] | |
+| new fit | no-surface | true | -0.4 [-1.8, 1.1] | 17 of 40 | -0.2 [-1.6, 1.1] | not shown |
+| | | Part B + 5 | 0.3 [-1.2, 1.9] | 23 of 40 | -0.5 [-1.9, 0.6] | |
+| uncorrected | no-surface | true | 7.3 [4.9, 9.7] | 37 of 40 | 5.0 [2.9, 7.3] | closer |
+| | | Part B + 5 | 4.8 [2.9, 6.8] | 38 of 40 | 2.9 [1.0, 5.3] | |
+| no-surface | true robot | true | 0.8 [-0.9, 2.2] | 24 of 40 | -0.6 [-2.6, 0.7] | not shown |
+| | | Part B + 5 | -1.3 [-3.3, 0.3] | 14 of 40 | -0.4 [-2.5, 1.0] | |
+
+- **The main comparison is confirmed,** by the strictest interval & for both kinds of numbers. For the true numbers the gain is larger than C18's 1.7 cm because today's fit did worse here (9.1 against 5.9), as in Benchmark v2 (8.8); the new fit did a little worse too (5.0 against 4.1).
+- **No-surface against the full new fit is undecided.** The two are within 0.4 cm & the signs differ between the kinds of numbers. The rules pick no-surface because it passes on two fewer settings. C18's 0.6 cm in its favour did not repeat. Closed-loop, no-surface's gain over today's fit is not shown for Part B + 5; the full new fit's is.
+- **Lost episodes are not what decides it.** Leaving out every pair with a lost episode, the gains are 3.4 & 1.8 cm (new fit), 3.1 & 2.0 (no-surface) (*post hoc*).
+- **How often it lands well** (*post hoc*): within 2 cm in 14% of episodes with today's fit, 44% with no-surface & 56% with the true robot (true numbers); 24%, 39% & 41% for Part B + 5. Looking once in between: 48%, 78% & 86%; 60%, 75% & 79%.
+- **The remaining gap to the true robot is not shown on random realities.** That row is no floor here: it keeps C6's surface, which is wrong in every random reality, & it lost more episodes than the fits (7 & 10). Its medians are lower or about equal.
+
+### Robots that are nearly right (10 realities, 170 episodes)
+
+Pusher mass, damping & gain each within 10% of C6's, everything else C6's. Open-loop, cm:
+
+| planned with | uncorrected | today's fit | new fit | no-surface | true robot |
+|---|---|---|---|---|---|
+| true numbers | 5.8 | 5.2 | 4.5 | 3.8 | 1.1 |
+| Part B + 5 | 6.7 | 7.0 | 6.8 | 6.7 | 5.6 |
+
+Uncorrected minus each fit, both resampled together: today's 0.6 [-1.7, 3.1] & -0.3 [-3.3, 2.4]; new 1.3 [-1.0, 3.5] & -0.1 [-4.2, 3.2]; no-surface 2.1 [-0.4, 4.4] & -0.0 [-3.8, 3.4].
+
+- **Harm: "not settled" for all three fits, none shown.** With Part B + 5 the intervals reach further below 0 than the 1 cm the rules allow. **No benefit is shown either.** With Part B + 5, uncorrected & all three fits land 6.7 to 7.0 cm off.
+- **The guard kept C6's robot in 0 of 10.** That is right in the sense that the recordings do show a difference, but C18's "the calibration costs nothing where the robot was already right" holds only for a robot that equals C6's exactly. It does not carry over to real robots.
+- **A robot only up to 10% off is already expensive:** 5.8 cm against 1.1 with the true robot & true numbers, a cost of 4.7 [3.0, 6.7] (*post hoc* interval). No-surface still leaves 2.6 [1.4, 4.2] of it, though its fitted mass, damping & gain are off by only 1% in the median (the new fit's own errors, 10% at worst). In `near 3`, the worst fit (10% off), it lands 6.9 cm off against 1.8 uncorrected.
+- Closed-loop, the true numbers land 1.4 cm off uncorrected, 1.0 with no-surface & 0.6 with the true robot. Part B + 5 lands 3.3 to 4.0 cm off in every row. Lost: none with true numbers; with Part B + 5, 1 or 2 of 170 open-loop & 3 or 4 closed-loop.
+
+### The fits, & the bad ones
+
+| error of a fitted setting, median (worst) | pusher mass | damping | motor gain | pusher friction | contact softness |
+|---|---|---|---|---|---|
+| today's fit | 20% (310%) | 32% (569%) | 15% (57%) | 32%, not fitted | 41%, not fitted |
+| new fit | 4% (63%) | 3% (51%) | 3% (54%) | 1% (5%) | 30% (217%) |
+
+40 random realities, error as a factor. Turning resistance is off by 2.7 times in the median, 30 times at worst. One fit took 5.5 minutes (today's) & 3.5 (new) on this machine.
+
+**The worst case is much worse than C18's** (9% there). The new fit's pusher mass is more than 10% off in 5 of 40 realities & more than 15% in 4: 300 (34%), 301 (30%), 305 (20%) & 331 (63%). In all four, damping & gain are wrong by about the same factor & all three are too low: it is the common scale that is missed. Today's fit is more than 15% off in 25 of 40.
+
+Why, all *post hoc*:
+
+- **All four have a heavy pusher,** 0.33 to 0.37 kg; the 30 realities under 0.25 kg are at most 11% off. A heavy pusher is slowed less by the kit's objects (0.25 to 0.67 kg), so the kit probably says less about the scale; not tested. Six other realities with a heavy pusher came out within 7%.
+- **The search missed the truth; the recordings did not hide it.** Scoring the true settings on the same recordings (made again on the Mac, no fitting) gives 475 to 623 in every reality, against 556 to 2,089 for the fits. The truth explains the recordings better in 40 of 40, by 4.2 times in 331. C18 guessed this from its no-mismatch draws.
+- **A bad fit partly gives itself away.** A good fit should score about 500, which is known without knowing the truth. The three worst fits all score above 1,600 (as does the worst nearly right one, `near 3`), but so do three fits that are 1 to 5% off (318, 322, 335). Searching again when the score is high is an obvious next step; not tried.
+- **What it costs:** in those 4 realities the new fit lands 7.7 cm off with the true numbers against 4.7 in the other 36, about what today's fit does there (7.3); no-surface, the default, lands 9.1 cm off there against 5.0. With Part B + 5 no cost is visible (3.9 against 6.6), which fits the idea that calibrating the object makes up for a robot whose settings are all wrong by one factor. 4 realities are too few to be sure of either.
+
+### The default from now on
+
+`payoff.robot_id.robot_to_plan_with(sims, recorded, free)`: fit, guard, surface put back. It needs joint encoders & 4 free moves. Benchmark v2 & C18 keep their own rows & do not use it.
+
+### Limits
+
+- **New robots, not new objects:** the 17 objects are Benchmark v2's & C18's. Tipping & rolling objects were not run.
+- The realities come from the ranges the method was developed on, & share MuJoCo's equations with the fit. Encoder noise is assumed; no stiction, motor lag or drift.
+- 10 nearly right robots are too few to settle harm.
+- Two candidates had a chance to replace today's fit, with no correction for that; both passed.
+- One draw per object & reality, one machine.
+
+Reproduce (needs `data/bench_v1/meshes`, `data/bench_v1/part_b` & `data/payoff/part_b_ycb`; raw results in `data/c19/`, not committed):
+
+```
+uv run python -m payoff.bench_c18 --confirm --processes 64   # 15 min on 64 cores; picks up where it stopped
+uv run python -m payoff.bench_c18 --confirm --report         # the tables & the decision only
+```
+
+
+## C20: a better search for the robot's overall scale (2026-12-21)
+
+**The new search becomes the default for new work, as a correction only: over 40 fresh random robots a smaller scale error is not shown (0.029 against 0.034), & neither is a closer landing.** For 20 fresh robots within 10% of right the scale error does shrink (0.020 against 0.048), but by the rules that decides nothing. One random robot came out much worse than with the old search: 25% too light.
+
+Rules: `docs/c20_rules.md`, committed before any of these realities was touched. Run at `f402a6d` on one 64-core Linux ARM machine (c8g.16xlarge). **One restart:** with 64 processes the machine ran out of memory (about 2.3 GB per process) & killed 34 of them; the 52 finished fits were kept & the other 68 run with 42 processes. No code changed & every fit has its own fixed seed. The coordinator recomputed the main numbers with separate code. *Post hoc* marks what is not in the rules.
+
+**What changed in the search.** (1) The free moves were read with the pusher's mass held at 0.1 kg, so a heavy pusher with a weak motor hit the gain's lower limit; now the gain is held instead. (2) The scale was tried on a grid with each kit object fitted alone & roughly; now the scale & all objects are searched together.
+
+### Main: size of the scale error, |ln(fitted / true pusher mass)|
+
+| realities | search | mean | median | worst | more than 10% off |
+|---|---|---|---|---|---|
+| 40 random | C19's | 0.034 | 0.025 | 0.123 | 3 |
+| | **C20's** | **0.029** | 0.014 | 0.284 | 1 |
+| 20 nearly right | C19's | 0.048 | 0.033 | 0.207 | 3 |
+| | **C20's** | **0.020** | 0.016 | 0.050 | 0 |
+
+C19's minus C20's, 95% over realities: random 0.005 [-0.014, 0.020], smaller in 23 of 40; nearly right 0.028 [0.009, 0.052], smaller in 14 of 20.
+
+- **C19's search did well on this draw:** 3 of 40 over 10% off & none over 13%, against 5 of 40 & up to 63% in C19. There was little to repair.
+- **The limit (1) was never hit here** (*post hoc*): no reality had gain / mass below 3 per kg. So this run says nothing about that part of the fix; the evidence is C19's bad robots, on which it was developed.
+- **The bad one, random 400** (*post hoc*): mass, damping & gain are all about 25% too low, a missed scale again. Its score (694) looks good, so a high score is no reliable alarm. The old search was 5% off there & scored better (673).
+- **Taking the better-scoring of both searches** (*post hoc*, not adopted): 0.023 on the random robots with 1 of 40 over 10% off & 0.021 on the nearly right ones. It repairs random 400. It would need its own fresh test.
+- C20's score is lower in 33 of 40 & 16 of 20 (medians 746 against 845 & 932 against 1,101).
+- **It costs more:** 8.2 minutes per random fit in the median against 3.4, on a crowded machine, & much more memory.
+
+### Second: landing, 17 sliding objects
+
+Open-loop mean, cm (closed-loop in brackets). Lost counts 1 m.
+
+| planned with | random, true numbers | random, Part B + 5 | nearly right, true numbers | nearly right, Part B + 5 |
+|---|---|---|---|---|
+| uncorrected | 13.7 (7.7) | 10.9 (6.0) | 7.2 (1.9) | 5.7 (2.6) |
+| C19's default | 4.9 (1.7) | 6.1 (3.4) | 5.1 (1.5) | 5.8 (3.0) |
+| **new default** | **4.0 (1.8)** | **6.3 (3.5)** | **3.8 (1.1)** | **5.7 (2.6)** |
+| true robot | 4.2 (1.7) | 5.8 (2.7) | 1.1 (0.6) | 6.6 (3.7) |
+| C19's minus new, objects & realities together | 0.9 [-0.3, 2.3] | -0.2 [-2.1, 1.6] | 1.3 [-0.8, 3.5] | 0.1 [-1.9, 1.9] |
+
+- **C19's default against the new one: not shown,** in both groups, as the rules expected.
+- **Calibrating at all is confirmed once more** on fresh random robots: both defaults land closer than uncorrected, by 8.8 & 9.7 cm (true numbers) & 4.8 & 4.6 (Part B + 5).
+- **Nearly right robots:** with Part B + 5 all rows but the true robot are 5.7 to 5.8 cm off, so calibrating shows no benefit there. With true numbers the new default beats uncorrected by 3.4 [0.9, 6.3] but still leaves 2.7 [1.6, 4.4] to the true robot.
+
+### Limits
+
+As in C19: the same 17 objects, MuJoCo on both sides, ideal encoders but for noise. Adopting without proof was fixed in the rules beforehand, because the old limit is a plain fault that strikes about 1 random robot in 10.
+
+Reproduce (data as in C19; raw results in `data/c20/`, not committed):
+
+```
+uv run python -m payoff.bench_c18 --search --fits-only --processes 42   # about 2.3 GB of memory per process
+uv run python -m payoff.bench_c18 --search --processes 64               # the episodes, then the tables
+```
 
 ## A22: can the editor work on a gantry rig with a force sensor? (simulated rig) (2026-12-21)
 

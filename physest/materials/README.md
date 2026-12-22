@@ -18,8 +18,8 @@ friction_estimate("cast iron")          # default: kinetic, dry, counter-surface
 friction_estimate("cast iron", against="oak")        # that exact pair: 0.49 ± 0.171
 friction_estimate("cast iron", state="static")       # to START it moving: 0.65 ± 0.263 (0.2 to 1.1)
 friction_estimate("cardboard")          # only static rows exist: CONVERTED to kinetic, 0.40 ± 0.22
-friction_estimate("abs", against="glass")            # no such pair; rows against other hard surfaces: 0.14 ± 0.079
-friction_estimate("abs", against="cotton")           # only rows against another KIND of surface: 0.14 ± 0.122
+friction_estimate("abs", against="glass")            # no such pair; ABS's & glass's rows against other hard surfaces, mixed: 0.33 ± 0.24
+friction_estimate("abs", against="cotton")           # ABS has no row on a fabric; mixed with cotton's own rows: 0.30 ± 0.33
 friction_estimate("steel", against="steel", condition="lubricated")   # 0.0825 ± 0.025
 friction_estimate("hardboard")          # no source: derived from plywood, MDF & particleboard; source='similar_material', grade D
 friction_estimate("unobtainium")        # wide default, source='default'
@@ -100,7 +100,8 @@ Details worth knowing:
 
 - **Tier 1 sees rows the general ranges leave out.** Aluminum on aluminum (1.05 to 1.35) is kept out of aluminum's general range because aluminum is not a tabletop, but it is the right answer to `friction_estimate("aluminum", against="aluminum", state="static")`.
 - **If `against` is not in the table, or the pair has no row,** the lookup moves on & the note says so. It never guesses a pair.
-- **Lubricated & wet** rows are only ever used when that condition is asked for. Tiers 4 & 5 hold dry data only, so a lubricated lookup with no row of its own gets the default, labelled as a dry default.
+- **Swapping object & surface gives the same answer** (B37). With no row for the exact pair, both materials' own answers are found & mixed, each weighted by 1 / floor², with a std that also covers the gap between them. Tier, grade & source are the weaker side's. One asymmetry is intended: an object with no friction data (cork, a name not in the table) gets the default even when the surface has rows, because judging a pair by its surface alone is an unproven rule a caller must ask for.
+- **Lubricated & wet** rows are only ever used when that condition is asked for, or when a name says it is wet ("wet oak"). Tiers 4 & 5 hold dry data only, so a wet or lubricated lookup with no row on either side gets the dry default, with its std widened by the largest disagreement the table measures between its own rows (87% of the mean for kinetic, in quadrature) & a note that says `WET CONTACT, DRY NUMBERS`. No wet correction factor is applied: the table has too few wet-&-dry pairs to measure one.
 - **When two kinds of evidence are on offer** (say, the exact pair but in the wrong state, & the right state but other counter-surfaces), the one with the smaller std floor is used. The floors are measured, see "From a range to mean ± std".
 
 ### A kinetic question is never answered with raw static numbers
@@ -257,7 +258,7 @@ n counts different counter-surfaces (or sources, where the counter-surface is no
 
 Design-standard rows & wet or lubricated rows take no part in the measurement. If a table is too small to measure a `d` (fewer than 20 row pairs) the wider pooled value is used, & below that a fixed 0.55.
 
-Examples. Oak kinetic 0.287 to 0.52, six rows against five counter-surfaces → 0.4035 ± 0.181 (floor 45%; the range alone would give 0.059). Cast iron on oak, one row → 0.49 ± 0.171 (floor 35%). ABS, one row, asked against cotton → 0.14 ± 0.122 (floor 87%). Paper, one static value 0.20 → 0.20 ± 0.104.
+Examples. Oak kinetic 0.287 to 0.52, six rows against five counter-surfaces → 0.4035 ± 0.181 (floor 45%; the range alone would give 0.059). Cast iron on oak, one row → 0.49 ± 0.171 (floor 35%). ABS, one row, asked against cotton → 0.14 ± 0.122 (floor 87%) from ABS's side alone, before it is mixed with cotton's. Paper, one static value 0.20 → 0.20 ± 0.104.
 
 **Is the result honest?** Two checks, both imperfect. Inside the table (`selfcheck.py`): hide one source, answer from the rest, & 78% of the hidden rows fall inside 1 std & 92% inside 2 (the old rule: 52% & 80%). Against measured friction (`RESULTS.md`, "B16"): 68% & 97% over 37 cases (old: 19% & 69%). The stds are now about as wide as the truth requires. That is a statement about the width; **the means are still not shown to beat the wide default outside one dataset**, see the same section.
 
@@ -335,7 +336,7 @@ How far to trust them:
 - Unit conversions made here: the ToolBox solids table is in 10³ kg/m³ & its ceramics table gives specific gravity; both were multiplied by 1000. Nothing else was converted.
 - One density is derived rather than quoted: generic "wood" (350 to 900) is the envelope of the oak, pine, maple, beech & walnut rows, because the source has no generic wood row.
 
-What the table still cannot represent: humidity & dirt; wear; how friction changes with speed or load within one pair (only the stated test conditions are recorded, they are not used to adjust a value); & MuJoCo itself takes one sliding coefficient per contact, so static friction, though now looked up separately, is not simulated.
+What the table still cannot represent: humidity & dirt; wear; how friction changes with speed or load within one pair (only the stated test conditions are recorded, they are not used to adjust a value); & MuJoCo itself takes one sliding coefficient per contact, so static friction, though looked up & carried in the estimate as `friction_static`, is not simulated. For 8 of the 39 materials with static rows (stone, marble, granite, nylon, rubber, leather, fabric, cotton) the static answer is below the kinetic one, because the two come from different sources & counter-surfaces.
 
 ## Everyday surfaces added in B16, & the ones left out
 

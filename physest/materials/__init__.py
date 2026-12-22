@@ -43,6 +43,7 @@ from physest.materials.table import (
     load_table,
     lookup,
     normalise,
+    says_wet,
     summarise,
 )
 
@@ -67,6 +68,6 @@ __all__ = [
     "FrictionResult", "Material", "MaterialTable", "MaterialTableError", "Source",
     "default_density", "default_friction", "default_table", "density_estimate",
     "friction_estimate", "friction_lookup", "load_table", "lookup", "normalise",
-    "summarise",
+    "says_wet", "summarise",
 ]
 from physest.materials.restitution import restitution_estimate, restitution_lookup  # noqa: E402,F401  (B25: bounciness; one line on purpose, see RESTITUTION.md)

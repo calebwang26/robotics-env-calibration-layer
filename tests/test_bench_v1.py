@@ -115,6 +115,7 @@ def test_mass_run_with_fakes_and_score(tmp_path, monkeypatch):
     monkeypatch.setattr(ro.ycb_mass, "fetch_photos", lambda scan: [f"/x/{scan}/N1_0.jpg"])
 
     def fake_pipeline(query, **kw):
+        assert kw["vision"] is False     # the benchmark ran before the photo guess was the default
         est = ro.on_table({"mass": ParamEstimate(0.2, 0.05, "kg", "exact_match"),
                            "friction": ParamEstimate(0.4, 0.1, "dimensionless", "material_table")},
                           query.dimensions_m)

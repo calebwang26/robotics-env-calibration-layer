@@ -364,7 +364,12 @@ def build_joint(raw, sources=(), pdf_url=None):
         else:
             found = parse.find_angles(quote) if kind == "angle" else parse.find_distances(quote)
             value = parse.pick_matching(found, claimed)
-            about_motion = parse.mentions_swing(quote) if kind == "angle" else parse.mentions_travel(quote)
+            if kind == "angle":
+                about_motion = parse.mentions_swing(quote)
+            else:  # the travel number itself, not another length in the quote
+                travel = parse.pick_matching(parse.find_travel_distances(quote), claimed)
+                about_motion = travel is not None
+                value = travel if about_motion else value
             if value is None:
                 dropped.append(f"{label}: range {raw.get('range_value')} {raw.get('range_unit')} "
                                f"is not a number in its own quote {quote!r}")

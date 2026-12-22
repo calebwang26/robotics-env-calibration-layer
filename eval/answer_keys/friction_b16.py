@@ -43,7 +43,7 @@ B16_MAPPED = (("nerf2physics", "surface", "drawer"), ("nerf2physics", "surface",
               ("nerf2physics", "surface", "carpet"), ("smdra", "surface", "carpet"),
               ("smdra", "surface", "concrete"))
 OLD_RULES = LookupRules(convert_state=False, spread_floor=False,
-                        surface_classes=False, grade_factor=True)
+                        surface_classes=False, grade_factor=True, both_sides=False)
 
 
 def old_rows(table):
@@ -75,6 +75,8 @@ def old_mapping(mapping):
 
 def variants(table):
     """{name: (table, uses the old mapping?)}, in the order they are reported."""
+    # B16's comparison is a record of B16's rules: B37's later rule stays out.
+    table = replace(table, rules=replace(table.rules, both_sides=False))
     old = old_rows(table)
     new = table.rules
     return {

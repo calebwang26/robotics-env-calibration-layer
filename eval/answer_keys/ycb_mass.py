@@ -44,6 +44,7 @@ import urllib.request
 from eval.answer_keys import scoring
 from physest.datasets import ycb
 from physest.datasets.remote import HEADERS
+from physest.search.fuse import median_and_spread
 
 HERE = os.path.dirname(__file__)
 TABLE_PATH = os.path.join(HERE, "ycb_table2.csv")
@@ -236,7 +237,8 @@ def failure_reason(trace, mass, measured_kg):
             return f"no weight extracted from any of {len(read)} pages read"
         levels = ", ".join(t.verdict.level for t in read)
         return f"pages with a weight were all verdict 'none' (levels: {levels})"
-    if abs(mass.mean - measured_kg) > 2 * mass.std:
+    middle, spread = median_and_spread(mass)
+    if abs(middle - measured_kg) > 2 * spread:
         return "more than 2 std from the measured mass"
     return ""
 
@@ -247,7 +249,11 @@ TABLE_HEADER = ("| object | identified as (brand / model) | match level | estima
 
 
 def result_row(obj, estimate, trace):
-    """(markdown row, scoring.Case or None) for one finished object."""
+    """(markdown row, scoring.Case or None) for one finished object.
+
+    The number scored is the MEDIAN of the mass estimate: since B34 that is the
+    weight the page lists, while `.mean` sits 0.1% to 12% above it. The spread
+    is the one around that median."""
     d = trace.description
     identified = f"{d.brand or '?'} / {d.model_text or '?'}" if d else "(no description)"
     chosen = trace.candidates[trace.chosen] if trace.chosen is not None else None
@@ -256,8 +262,9 @@ def result_row(obj, estimate, trace):
     measured = obj["mass_kg"]
     case = None
     if mass is not None:
-        case = scoring.Case(obj["name"], measured, mass.mean, mass.std, {"level": level})
-        est = f"{mass.mean * 1000:.0f} ± {mass.std * 1000:.0f} g"
+        middle, spread = median_and_spread(mass)
+        case = scoring.Case(obj["name"], measured, middle, spread, {"level": level})
+        est = f"{middle * 1000:.0f} ± {spread * 1000:.0f} g"
         err = f"{case.error / measured:+.0%}"
         in1, in2 = ("yes" if case.z <= 1 else "no"), ("yes" if case.z <= 2 else "no")
     else:

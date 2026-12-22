@@ -19,6 +19,9 @@ What is fitted (ROBOT): pusher_mass, pusher_damping & force_gain, on a log
 scale over ROBOT_RANGE, starting from C6's settings. Everything else in the
 Reality stays at C6's value: contact softness, friction cone & turning
 resistance are not the robot's, & A18 found they barely matter.
+
+payoff/robot_id.py (C18) is a more accurate fit from more data & the default for new work
+(`robot_to_plan_with`, C19); this one is kept as it was.
 """
 
 import math

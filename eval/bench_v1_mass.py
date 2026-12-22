@@ -5,7 +5,7 @@ are payoff/bench_v1.py's 14. Per object:
 
     default    C3's default mass (no information)
     part_b     run_pipeline exactly as C6 called it: all 3 photos, the table's size,
-               YCB's sites blocked, search on, learned-estimator fallback. Saved as
+               YCB's sites blocked, search on, learned-estimator fallback without the photo guess. Saved as
                data/bench_v1/part_b/<scan>.json for the pushing task
     estimator  B29's estimator_answer, unchanged (first photo, measured size)
     direct     B29's ask("direct"), unchanged (Haiku, first photo, measured size)
@@ -57,7 +57,8 @@ def one_object(obj, cache, client=None, pipeline_fn=None, est_fn=None, ask_fn=No
     query = ObjectQuery(id=obj["scan"], dimensions_m=obj["dimensions_m"], image_paths=tuple(photos))
     estimate, trace = (pipeline_fn or pipeline.run_pipeline)(
         query, blocked_domains=ycb_mass.BLOCKED_DOMAINS, client=client, cache=cache,
-        estimator_checkpoints=b29.CHECKPOINTS)
+        estimator_checkpoints=b29.CHECKPOINTS,
+        vision=False)   # as measured: the photo guess (C1) became the default after this benchmark
     os.makedirs(bench_v1.ESTIMATE_DIR, exist_ok=True)
     save(estimate, os.path.join(bench_v1.ESTIMATE_DIR, obj["scan"] + ".json"))
     if pipeline_fn is None:

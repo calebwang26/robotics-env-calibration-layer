@@ -15,6 +15,7 @@ import pytest
 
 from estimates.format import ObjectEstimate, ParamEstimate
 from eval.answer_keys import ycb_mass
+from physest.search.fuse import mean_and_std
 
 
 def write(path, text):
@@ -154,11 +155,21 @@ def estimate_with(mass):
 
 
 def test_result_row_with_a_mass():
-    mass = ParamEstimate(0.453, 0.045, "kg", "exact_match")
+    mass = ParamEstimate(*mean_and_std(0.453, 0.045), "kg", "exact_match")
     row, case = ycb_mass.result_row(OBJ, estimate_with(mass), FakeTrace())
-    assert case.truth == 0.411 and case.mean == 0.453 and case.tags == {"level": "exact"}
+    assert case.truth == 0.411 and case.mean == pytest.approx(0.453) and case.tags == {"level": "exact"}
     assert ("| Cracker box | Acme / Crackers 16 oz | exact | 453 ± 45 g | 411 g | +10% | "
             "yes | yes | $0.031 | example.com |  |") == row
+
+
+def test_result_row_scores_the_median_not_the_mean():
+    # A page that lists 400 g, held with a 50% spread, is stored as a lognormal
+    # with mean 447 g; the row & the score must show the listed 400 g.
+    mass = ParamEstimate(*mean_and_std(0.400, 0.200), "kg", "near_match")
+    assert mass.mean == pytest.approx(0.447, abs=1e-3)
+    row, case = ycb_mass.result_row(OBJ, estimate_with(mass), FakeTrace())
+    assert (case.mean, case.std) == pytest.approx((0.400, 0.200))
+    assert "| 400 ± 200 g | 411 g | -3% |" in row
 
 
 def test_result_row_flags_a_far_miss():
