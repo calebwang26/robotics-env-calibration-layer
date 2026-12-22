@@ -99,6 +99,23 @@ def test_the_guard_keeps_the_default_robot_only_without_evidence(setting):
     assert c.guarded().force_gain == pytest.approx(0.8)
 
 
+def test_the_default_is_the_guarded_fit_without_its_surface(box, setting, monkeypatch):  # noqa: F811
+    small(monkeypatch)
+    sims, recorded, free = setting
+    robot = robot_id.robot_to_plan_with(sims, recorded, free, seed=b2.fit_seed("random 100"))
+    c = robot_id.RobotIdentifier(sims, recorded, free, seed=b2.fit_seed("random 100"))
+    fitted = c.fit()
+    assert fitted.contact_time != SAME.contact_time and c.guarded() == fitted  # nothing to guard here
+    assert (robot.contact_time, robot.spin_friction) == (SAME.contact_time, SAME.spin_friction)
+    for n in ("pusher_mass", "pusher_damping", "force_gain", "pusher_friction"):
+        assert getattr(robot, n) == getattr(fitted, n)
+    # The same robot as the row C19 scored.
+    row = c18.fits_by_reality([{"key": ["x", "new"], "fitted": vars(fitted), "guarded": vars(c.guarded())}])["x"]
+    assert row["new, C6's surface"] == robot
+    monkeypatch.setattr(robot_id.RobotIdentifier, "guarded", lambda self: SAME)
+    assert robot_id.robot_to_plan_with(sims, recorded, free) == SAME
+
+
 def test_every_method_fits_and_old_rows_still_run(box, monkeypatch, tmp_path):  # noqa: F811
     small(monkeypatch)
     monkeypatch.setattr(b2, "FIT", {"worlds_per_dim": 4, "restarts": 0})
