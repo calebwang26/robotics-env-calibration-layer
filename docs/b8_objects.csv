@@ -1,0 +1,601 @@
+set,id,name,familiar,nearest,similar,unrelated
+stow,run_0038ef1955,,1,0.129,asos/resealable_bags abo/B074MH2R3W abo/B07YX8FBXV asos/disposable_gloves abo/B07Y5Y7CRZ,asos/bbq_sauce abo/B07NSRHQ7K abo/B074T9M3ST asos/crackers abo/B074MG9DNL
+stow,run_00df946c75,,0,0.126,hilo/O208 abo/B07GDTZQ56 abo/B01IN2777A abo/B07QH7KYJZ abo/B00QGTMN7W,arc/epsom_salts abo/B07TTCSBZW abo/B07SFJ2WZQ abo/B0898926TX abo/B07PQHLMVW
+stow,run_0147a10c07,,1,0.098,abo/B005EOWBKE met2/444609 hilo/L012 hilo/H525 abo/B07YDJTBCS,abo/B074MFT179 met/7202 hilo/C004 asos/condensed_milk abo/B073RN9TYK
+stow,run_020db41b2c,,0,0.105,abo/B07PZVSP56 abo/B08441B3D3 hilo/H525 hilo/L008 abo/B002VPE1Z2,abo/B0842P29HK abo/B07NSDSMMH arc/colgate_toothbrush_4pk arc/balloons abo/B07RMFN5QQ
+stow,run_022c904c57,,0,0.132,abo/B078J15LC3 abo/B072F8M3B4 abo/B074MFN7FQ asos/rice_bars abo/B074MGW2VX,abo/B07FQBGMYV abo/B073P1YLCT abo/B07RFXVPBT hilo/T008 abo/B07H2LCZXH
+stow,run_0240af9642,,0,0.114,asos/glow_sticks household/screwdriver asos/toothbrush_case hilo/L224 household/safety_razer,hilo/T211 asos/tuna_can asos/bubbles arc/robots_everywhere household/box_of_soap
+stow,run_031e52c83c,,0,0.141,hilo/M009 abo/B074MFVDLB abo/B07CH9W2WP abo/B07W1RNL3B abo/B074MH2R3W,hilo/T703 abo/B074MFKYJ2 abo/B07RJYBW9L abo/B06XT54PP6 abo/B07CJXXPJJ
+stow,run_04803a7147,,0,0.117,abo/B081DDZ21V hilo/H525 abo/B07PPP1NJP hilo/T227 abo/B07TFYBHBQ,abo/B07Z11HXFW arc/robots_dvd abo/B01GKJ2RQE arc/crayons abo/B074J6X7HF
+stow,run_04e419567b,,0,0.111,hilo/O208 hilo/O206 abo/B0051U0DBU abo/B07TLYTDXF abo/B07H8FW7FB,hilo/C713 hilo/F319 abo/B08BGFQTKC abo/B074H67HFX abo/B074H8KM51
+stow,run_051bcb070f,,0,0.107,abo/B07XDZ95RP abo/B00ASEO13A abo/B081HM99G9 abo/B07CTV8PG9 abo/B07XCWKKJ8,abo/B07TTHC4ST abo/B075Y95QQM abo/B07NSDSMMH abo/B07VKFX14R abo/B07VJGWWMT
+stow,run_05581e3c9a,,0,0.103,household/disk_drive hilo/L224 abo/B07TFYBHBQ abo/B07VZ735PN hilo/H525,household/rope_bundle household/back_scratcher abo/B0886PHFB6 abo/B081FFHNT9 hilo/L412
+stow,run_06ab998aa3,,0,0.119,hilo/L008 hilo/L400 hilo/H525 abo/B07GSV9D7G met2/29298,hilo/O006 asos/rubbish_bags asos/fish_flakes abo/B07CMHGRX3 met/834009
+stow,run_06c93fdb7b,,0,0.095,hilo/L009 hilo/O304 hilo/H525 household/chip_clip abo/B00ASEO13A,household/baby_shoe hilo/C004 household/wooden_spoon household/big_elephant abo/B07QXTCBGW
+stow,run_0728d2b227,,0,0.096,hilo/O206 abo/B07D8SL3LV abo/B0051U0DBU abo/B07H8FW7FB abo/B005VTGB0S,asos/crackers abo/B07GLBGBN9 abo/B074MH16GD abo/B081S7XRZ8 abo/B07QHG5PDX
+stow,run_0b8e140758,,0,0.091,abo/B0891HQ9FY abo/B07DFRV2CJ abo/B0891F5V58 abo/B074J6TR6Q met/454691,abo/B08BLGBB2V abo/B07DRDQGLN abo/B07RFS956W abo/B07PRW219W met/452055
+stow,run_0bc3928b1c,,1,0.119,asos/resealable_bags abo/B074MH2R3W abo/B073DC7JCG asos/aluminum_foil abo/B07CH5MK47,hilo/C601 abo/B01N4TJ70O abo/B07WNSKSQF household/big_elephant abo/B07MC8X8JW
+stow,run_0bd646a142,,0,0.097,abo/B074H5J3LG hilo/O208 abo/B0879Y1J82 abo/B001TODUXA abo/B089ZD9QQR,abo/B07GLZ5YV1 hilo/C534 abo/B074MFQW1S abo/B074MBPKXB abo/B0821YFQVQ
+stow,run_0bf3829e50,,0,0.107,abo/B07RB8WNLS abo/B07FLY2V91 abo/B074MH6CFZ arc/irish_spring_soap abo/B0756X2LLH,abo/B081FDLBFT abo/B07YCZYCK7 abo/B0787D6SGT hilo/L110 abo/B07VVGKHLH
+stow,run_0de4ce7d8b,,1,0.123,hilo/C225 abo/B073P19TLD asos/aluminum_foil abo/B07YDYYNFC abo/B077RYZYGT,arc/balloons abo/B074MFZ1KL arc/black_fashion_gloves abo/B074MFVZG7 abo/B086VR52W3
+stow,run_0def9ec3e6,,0,0.088,hilo/H321 hilo/H220 hilo/T003 arc/scotch_sponges hilo/O206,asos/crisp_bread arc/poland_spring_water hilo/C004 hilo/L111 hilo/H317
+stow,run_0e8ffdc328,,0,0.134,abo/B07CZPY8X4 abo/B07NBW3XBV abo/B07ZDG1F7D abo/B011J4C1MA abo/B07ZDF6YQQ,abo/B074MH44FL abo/B07QB784H4 abo/B073P1N3GJ abo/B083YFP9C2 abo/B07W1WVWV7
+stow,run_0efc7bc48a,,1,0.123,abo/B074MFPBFL abo/B087QV5WZD asos/resealable_bags hilo/H321 abo/B074MGT34B,abo/B083ZVWHFR abo/B0898C2TFQ hilo/T008 asos/crisp_bread abo/B079PFX2SK
+stow,run_1103604064,,0,0.122,abo/B0827CR4H9 abo/B088SBXHNL abo/B07QGJG3GV abo/B08283MJH8 hilo/H600,abo/B081SD68CK abo/B075YLKDPG abo/B07GR47WWG abo/B01IAR73T0 hilo/T002
+stow,run_12512fe256,,0,0.140,asos/resealable_bags abo/B074MH2R3W abo/B074MGT363 abo/B07GXKQHT6 asos/rubbish_bags,hilo/C427 abo/B07ZP7R6F2 abo/B07GL6G724 abo/B07R19N3G3 asos/soup_box
+stow,run_12a01f7ba5,,0,0.109,abo/B074MHHQHW abo/B07QVLC2QM abo/B074MGLHDT abo/B07QXKMSJB abo/B074MGQ1LG,abo/B0898C14CJ abo/B072KLG5N9 abo/B073P13J3N abo/B07FW79ZTG abo/B074M992CN
+stow,run_13680a3c02,,1,0.099,abo/B07V83RVR1 asos/resealable_bags hilo/H321 abo/B08C38ZBR8 hilo/L007,abo/B07H3GX62T arc/poland_spring_water hilo/C602 abo/B07YBS7MH7 asos/rice_bars
+stow,run_13de289d9c,,0,0.130,abo/B074MFPBFL asos/resealable_bags abo/B07RP7WHHY abo/B07K928BX5 abo/B07YDYYNFC,abo/B083ZVL9D1 hilo/C427 abo/B07R98QGGT abo/B075HXHKTZ abo/B014X2CZEY
+stow,run_153fa9a719,,1,0.119,abo/B01DN8TK3I abo/B07FB5K31R abo/B08D9PS7F3 abo/B07TFYBHBQ hilo/L224,abo/B076VCWR74 abo/B00TDCVM4Y abo/B074H6NNY2 abo/B079PFRR7J household/kitchen_knife
+stow,run_16049fd2ca,,0,0.107,abo/B07JLGMNLZ abo/B083KNVRWV abo/B087MFDTL4 abo/B0757YLK8Z abo/B0757XXW7T,abo/B07PFKYFY3 abo/B084DVVRG7 abo/B074MGCMDH abo/B07RGQS6VT abo/B08BLGJS4K
+stow,run_174aac0f77,,0,0.094,abo/B074F2X57Q hilo/O206 hilo/H321 abo/B07ZDMFX4W asos/resealable_bags,abo/B07PHG63VG hilo/C427 hilo/C516 abo/B08988HS8R hilo/F006
+stow,run_1771ddaa0c,,1,0.114,abo/B081QPP317 abo/B07TJK1LK3 abo/B07TJK1LJZ abo/B07F45X594 abo/B07TNVLBW4,abo/B074H73B6Q abo/B074Y5H2P5 abo/B07FDNBQYX abo/B079V86H7Q abo/B073P17T67
+stow,run_17d72ee740,,1,0.103,abo/B0051U0DBU hilo/O208 arc/avery_binder abo/B07SQYV4BT abo/B07TLYTDXF,abo/B07CX7XNR9 hilo/C713 arc/pie_plates abo/B07FWMNX26 abo/B08BGJ3HQZ
+stow,run_184467af6e,,0,0.124,arc/band_aid_tape hilo/H525 hilo/L400 abo/B0739Z9YXP hilo/O409,household/wooden_spoon asos/condensed_milk arc/robots_dvd abo/B00DUF3YVE hilo/L420
+stow,run_18610009a0,,1,0.117,abo/B07PXDJM1Q abo/B07NL1XHWR hilo/L410 hilo/L607 abo/B07T2C3QNZ,abo/B074Y74C7S abo/B076V6YF53 asos/electrolyte_tablets household/kitchen_knife abo/B075B2N2F5
+stow,run_188f8d2670,,0,0.104,abo/B077115S2G abo/B077RYZYGT abo/B084417MQQ abo/B081LTFMJ7 abo/B07SRBXDH8,abo/B08BLZKGY7 abo/B07KY9JXQ8 abo/B08989CZRP abo/B073P5Y9RJ abo/B074MFDR6X
+stow,run_19b9176f11,,0,0.137,abo/B07QBD2SMM abo/B07HGC1QMJ abo/B07HGFPLRD abo/B00ASEO13A abo/B083W98H9G,abo/B07F2T46BH abo/B07QZ5XKDV abo/B079P86M82 abo/B07TTH9FWG abo/B07QWYH5PQ
+stow,run_1a2ac5b48b,,0,0.108,abo/B07QGKPZXQ abo/B074MGVXP7 abo/B079HXJGGR abo/B074F2X57Q abo/B083KP3DZ2,abo/B078JHPRYY abo/B07LD86GTM abo/B07VH118NP abo/B074H5ZHHY abo/B075Y98L4V
+stow,run_1a417fb6fd,,0,0.125,arc/scotch_sponges hilo/L012 abo/B07VYKVFJZ abo/B074F2X57Q met/30397,asos/milk asos/diced_tomatoes abo/B07YBSGXFC abo/B07N71WSK5 met2/31831
+stow,run_1a64de54c5,,0,0.107,hilo/O206 arc/composition_book hilo/O208 abo/B084HYW8Q5 met2/815449,asos/toilet_cleaner hilo/L013 hilo/O134 abo/B07CH78CYD met2/7571
+stow,run_1ae1dafa7d,,0,0.122,abo/B07YDJTBCS abo/B07QGKQ292 abo/B07QBD2SMM abo/B00JJRLYNC abo/B07HXNGWHR,abo/B07J54XPDR abo/B01MZFBQ8S abo/B07RGQT3J5 abo/B076VCNK98 abo/B074M9T81H
+stow,run_1b35ff6865,,1,0.114,abo/B0051U0DBU hilo/O223 abo/B07H8FW7FB abo/B005VTGB0S abo/B07FFXWNJV,abo/B07NJM6SRN asos/toilet_cleaner abo/B074MF89T4 abo/B074H5LTCR abo/B074MG4BF4
+stow,run_1be4d4facf,,0,0.129,abo/B07NJYR55Y abo/B0853P7RQH abo/B071NGHH6Y abo/B084417MQQ abo/B07STDW378,abo/B073P52NB5 abo/B0847T9PLX abo/B074MGTN4R abo/B07WNV4Y51 abo/B074M9BXCV
+stow,run_1e4ef8ee39,,0,0.105,abo/B08CKS7QGP abo/B08DB8V5KJ abo/B089HGNYS7 abo/B08CKRSP9C abo/B08DF1SFT1,abo/B073P1WWTL abo/B07HK3W6ZP abo/B083YFQPNQ abo/B073P1BVDZ abo/B07Q83FBR7
+stow,run_1e74262a9f,,1,0.121,asos/resealable_bags asos/disposable_gloves abo/B07Y5Y7CRZ abo/B074MHG8VK abo/B074MHRGGB,hilo/T012 hilo/T008 abo/B07NR6MVN3 abo/B074MG12FS abo/B071WYB1XW
+stow,run_1e81b16fa7,,0,0.124,abo/B07CHCJSL7 abo/B07CH8W5GG abo/B07CGY8MXF abo/B074H6M2TY abo/B074HBQZXT,abo/B07T1C3FRC abo/B0896KZBRK abo/B083M2FRSB abo/B08C3Y6ZHK abo/B07ZKZR7G1
+stow,run_1efda55c82,,1,0.103,met/326007 abo/B07H8FW7FB abo/B0051U0DBU hilo/H321 met/200197,met/204926 abo/B074H5J8ZW abo/B074MFG6M3 asos/crisp_bread met2/451741
+stow,run_2197c483e4,,0,0.116,hilo/L008 hilo/H525 abo/B07VZ735PN abo/B07YDJTBCS abo/B07VZ735Q5,arc/black_fashion_gloves arc/colgate_toothbrush_4pk abo/B07VXM5T7Y abo/B07J54XPDR abo/B076VH5PFF
+stow,run_23ebf7585d,,1,0.130,abo/B07YDJTBCS abo/B07S19R5WX abo/B071PB1G8T abo/B01DN8THN6 abo/B0877BZPKL,abo/B074M9NT8C abo/B07TTH9FWG abo/B07TZS2Y3G abo/B07GFXFM9V abo/B07DR4JRV2
+stow,run_257364f44e,,1,0.137,abo/B074MFRQ68 abo/B074MGP67Q abo/B074MH1W96 abo/B07QMW8JGR abo/B074MG7CQT,abo/B073P5MPW8 abo/B073P5L2S4 abo/B073P63RQG abo/B07Y9YCZGH abo/B073P6L988
+stow,run_262e4b943f,,1,0.095,hilo/L008 abo/B084HYW8QR abo/B08441B3D3 hilo/O206 hilo/H525,hilo/C712 abo/B074MFLXHL abo/B074H5TNPY hilo/F319 asos/fish_flakes
+stow,run_264224704d,,0,0.119,arc/hanes_socks abo/B074MFRQ68 abo/B0827CR4H9 abo/B073DC31R5 abo/B07Y612BV2,hilo/T009 abo/B08BVK19SX abo/B0876P499P abo/B073RLW63K abo/B07HQJ9F8T
+stow,run_266c533d38,,0,0.099,met2/31978 abo/B00S7Q7AOS abo/B074H7K3L4 abo/B07GFK39Z7 met/445012,met/771052 abo/B07NJM6SRN abo/B088HBRF7Y abo/B074MHK3FP met/450404
+stow,run_267e6b3307,,0,0.105,abo/B08D9PS7F3 abo/B0757Z69K9 abo/B07QCNJXL1 abo/B081568HGS abo/B07FLYS4N1,abo/B07Y8Z8TQZ abo/B084DVVRG7 abo/B08BLG8SQ2 abo/B08BLGBB2V abo/B073RLQTQ8
+stow,run_28a6b0b755,,1,0.115,asos/dishwasher_powder abo/B07CQCFQ1Q abo/B07YD5NMZ4 arc/epsom_salts abo/B074MGQ1LG,hilo/M524 abo/B07PGJR7MG abo/B073P1CJMW hilo/L006 abo/B083YF78RY
+stow,run_2ab2b69a19,,0,0.119,abo/B01DN8THN6 hilo/H525 abo/B07XDRP8BB abo/B0092ZJWHQ abo/B0739Z9YXP,abo/B073RLW633 hilo/L231 abo/B074Y5GYH5 abo/B07R19N3G3 abo/B07VYPBMWP
+stow,run_2bc7c06296,,0,0.094,abo/B07TC3P4S8 abo/B07D2PPMHJ abo/B082P6LW9C abo/B01JHDEK9C abo/B074MGT363,abo/B07QVZQN9L abo/B074H6QZ3J abo/B074MFKJHV abo/B07J54XPDR abo/B07RGQSZ7G
+stow,run_2c6a166c4b,,0,0.094,hilo/O206 arc/composition_book met2/815449 arc/scotch_sponges abo/B084HYW8QR,arc/white_facecloth asos/milk_biscuits met/2692 asos/water_crackers abo/B079PFY33T
+stow,run_2e8438d186,,0,0.093,arc/composition_book met/449132 abo/B01JHDEK9C abo/B07CTRMB4Y abo/B07D2PPMHJ,household/small_bowl met/7201 abo/B074H7NPN8 abo/B074MHLXD4 abo/B076CNCSN5
+stow,run_2ee22b822b,,0,0.097,abo/B081LTFMJ7 abo/B073HJJJL2 abo/B07Y5Y9K2Z hilo/O018 abo/B07D4LKWPC,abo/B015GK1AJI abo/B07CNTBCB8 abo/B074MHVTPR household/bottle_brush abo/B07NJMBD3H
+stow,run_31595e08a6,,0,0.088,abo/B07TJK1LJZ abo/B074B1KCWC abo/B07SQYVJ6Y abo/B001TODUXA abo/B07SM1JPQV,abo/B073NZPPP8 abo/B07PG94LHT abo/B07X8P2F74 abo/B07YCYZQVS abo/B07HK5MYHR
+stow,run_31cced3d56,,1,0.149,abo/B07CZW75GM abo/B07CZVM993 abo/B0051U0N38 abo/B07W4YYJ17 abo/B01M1L8M2A,abo/B075L9GRY1 abo/B073RM84DC abo/B074H5ZKQX abo/B076CNCGDK abo/B07Y5RHKDG
+stow,run_3257843a17,,0,0.104,abo/B074MGT363 abo/B087MG3G76 hilo/H525 abo/B07QGKQ292 abo/B01DN8THN6,abo/B074H7NPN8 abo/B07W1WV5FD household/can_opener abo/B07CMHGRX3 abo/B073RN9X4R
+stow,run_32ab99467c,,0,0.109,abo/B07YF2WCSB household/little_stapler abo/B074VM7J6B abo/B07PDSGRLX abo/B07S9G3VGF,abo/B01FI9DA4A household/wooden_train_track abo/B07D55LTJ9 abo/B01FI9C5H8 abo/B01GGKYT7M
+stow,run_32abb6f042,,1,0.116,hilo/H321 abo/B07V3T1337 hilo/O010 met2/815449 abo/B07XDRRCRN,hilo/C516 abo/B074MH2R4C arc/black_fashion_gloves met/444775 abo/B07V5RNG6Z
+stow,run_32e2e3d4d8,,0,0.097,hilo/C507 hilo/O011 hilo/O208 met/326007 met/238983,asos/cookies arc/table_cloth arc/epsom_salts met/451823 met/446906
+stow,run_339684ad37,,1,0.137,met/444749 met/444780 met/446675 hilo/M007 hilo/L008,met2/451790 met/202944 met2/31824 asos/gravy_mix hilo/T007
+stow,run_37e31dc6c0,,0,0.110,abo/B07ZL3RQDJ household/tape_measure abo/B07RB8WNLS abo/B074MGVXF5 abo/B0879XRXFC,abo/B074H7KMGP arc/robots_everywhere abo/B07QTZF3XF abo/B08511HPX9 abo/B07QNTRNGW
+stow,run_37f14b7889,,0,0.099,hilo/O206 met/3293 hilo/L008 met2/7885 met2/23115,asos/bbq_sauce met/444775 arc/balloons met/2729 met/444880
+stow,run_3810f12fdf,,1,0.095,met/806 abo/B07QGJG3GV abo/B088HCKN9Y abo/B07TD5BN58 abo/B088SBXHNL,met/823194 abo/B08BVHRRZG abo/B08FD67QC2 abo/B073RM7K9T abo/B074MFTWM7
+stow,run_3a85b5ae01,,1,0.118,abo/B083KNLJGF abo/B0787KRF9W abo/B07QGJG7ML abo/B088HCKN9Q abo/B07TLYTDXF,abo/B074MG5VWQ abo/B073P1N45G abo/B07QTSFDPV abo/B073P1KFKS abo/B0872FKRHX
+stow,run_3adcefeb2b,,0,0.120,hilo/O208 abo/B07TLYTDXF arc/avery_binder abo/B07SQYV4BT hilo/O425,hilo/H533 abo/B074M96Y6L arc/epsom_salts abo/B074H65ZZP hilo/H517
+stow,run_3bdf669526,,0,0.105,household/view_master abo/B000UW91EY hilo/H321 hilo/L008 abo/B084415L9D,asos/milk abo/B07Q13FT2N arc/plastic_wine_glass hilo/C202 abo/B07BTPYZ8V
+stow,run_3c24180b11,,1,0.132,asos/resealable_bags hilo/O018 abo/B07YDYYNFC abo/B074MFPBFL abo/B0051U0DBU,hilo/T012 hilo/H611 abo/B074MH6CL1 abo/B072N8XRRY abo/B015GK1DTU
+stow,run_3c8d86af56,,0,0.125,abo/B07Q5BSSKP abo/B07TF92DZJ abo/B07VHCZLQH abo/B07K51RSQ6 abo/B08HCDNLWW,abo/B08155X8T7 abo/B073P1GB67 abo/B07P96K1KR abo/B08GKXP1V5 abo/B06XJ9MWZ8
+stow,run_3da4e438c0,,0,0.129,hilo/L012 asos/aluminum_foil hilo/H321 abo/B07YDYYNFC abo/B07V3QLZ5Y,asos/diced_tomatoes hilo/T012 arc/plastic_wine_glass abo/B07RM4DTXG abo/B01FRGDKXU
+stow,run_3e52ca63fd,,0,0.120,household/tv_remote abo/B071PB1G8T hilo/L008 hilo/H525 abo/B00DQFGJR4,asos/milk_biscuits abo/B07VF5XW1K arc/poland_spring_water asos/rubbish_bags abo/B074H6K51N
+stow,run_3ef1502bad,,0,0.078,hilo/O208 arc/avery_binder abo/B074H5J3LG hilo/H321 abo/B07H8F9BDM,arc/pie_plates hilo/L006 abo/B071KGK7R1 arc/plastic_wine_glass abo/B074MGT2ZQ
+stow,run_3f6ead2e99,,0,0.147,abo/B072R8XTK5 abo/B071GVLYVK abo/B072MT1NBK abo/B072N8XRDW hilo/F016,abo/B07PYCNYMX abo/B075YLKB4B abo/B07B8VJBCL abo/B086WPZ3W1 hilo/C534
+stow,run_3f9de6ea2f,,0,0.110,abo/B0051U0DBU met/3303 abo/B001TODUXA household/drill hilo/O208,abo/B07B8TGC9Z met/238560 abo/B085D54HSV hilo/L005 hilo/H533
+stow,run_40191507a7,,0,0.123,abo/B07H8FW7FB abo/B07PQQJBFV abo/B07PZVSP56 abo/B07RM1LD9K abo/B0051U0DBU,abo/B086WXJX3W abo/B076Q3QGR4 abo/B07YNJ1NX1 abo/B074H51HT4 abo/B07NJQWY8W
+stow,run_421f7115e7,,0,0.124,abo/B07NQJFBDW abo/B074H73J6B abo/B07GLDXF3F abo/B00TCBG6DI abo/B07GL6C3QT,abo/B0872DS6WK abo/B073RN9X51 abo/B075HWX46N abo/B07NMKHFS1 abo/B07452H7DV
+stow,run_42c9f96cc3,,1,0.102,abo/B079YQPNJS abo/B0883KVS7F met2/31978 abo/B0883KYV97 met2/35846,abo/B015GK13QS abo/B07QTTXNBS met/204882 abo/B073P15RLT met/770984
+stow,run_4372d491e2,,0,0.096,abo/B073QVZHL1 abo/B074MFRQ68 abo/B07NBW3XBV abo/B07RP7WHHY abo/B014VBINRA,abo/B073P6L98B abo/B07KCLY2S6 abo/B07GW1RGDR abo/B07MHMJD25 abo/B075YLQTNP
+stow,run_4390b2bb96,,1,0.098,abo/B07VG9MS5X met2/22220 abo/B088RM155V abo/B07VLZV1PD hilo/H303,abo/B0721Q4PMF met2/204931 abo/B075YNL763 abo/B073P63RQ8 hilo/T002
+stow,run_44c7452693,,1,0.106,abo/B074H6M37H abo/B08D9PS7F3 abo/B074MGV1WQ abo/B0815566MT abo/B0756XDKWY,abo/B015OCP80U abo/B07N5V7W5K abo/B07QNTRNGW abo/B083PFB5K8 abo/B089BNHLX4
+stow,run_44fd147abf,,0,0.099,hilo/H321 abo/B005CGK9CQ abo/B074MG73L9 abo/B07NYQZJZY abo/B084BBT8V3,asos/toilet_cleaner abo/B074MFYGVF abo/B074M9BZW2 abo/B07YNJ1NX1 abo/B074MGFYY4
+stow,run_453e96a304,,0,0.096,abo/B076VBNRRP arc/composition_book abo/B074H5J3LG hilo/O206 household/google_cardboard,abo/B07CVW97KZ hilo/L604 abo/B074M9H72P hilo/C601 hilo/L008
+stow,run_456d634a25,,0,0.107,abo/B086QGWD28 abo/B07W6D6N1N abo/B083KNYKMN abo/B07TLYTDXF abo/B07K68KR6G,abo/B083YFKSJ2 abo/B07CJWWDT3 abo/B07ST92GKS abo/B074MG2JRB abo/B075HWX45W
+stow,run_461f0c68bc,,1,0.112,abo/B0092ZJWHQ household/disk_drive abo/B00LRK8JDC abo/B01DN8THN6 arc/hinged_ruled_index_cards,abo/B07GFXFM9V household/small_elephant abo/B0886QNFG1 abo/B076V78H19 household/rope_bundle
+stow,run_462473c2bc,,0,0.104,abo/B083KNYKMN abo/B00ASEYBO4 hilo/H321 abo/B08C38ZBR8 abo/B07H4R3SRS,abo/B07NR6MVN3 abo/B071KGK8R3 hilo/C527 abo/B07QQYXN4C abo/B07QTK6QY1
+stow,run_463a3b3aa2,,1,0.150,abo/B01KP0P1X0 abo/B07QYM7GDW abo/B002VPE1PW abo/B07NBW3XBV abo/B07VTLB396,abo/B073RM3NFW abo/B07DT6BB62 abo/B073P15SD3 abo/B07GFX9DWX abo/B07XL35L7Z
+stow,run_47047b1eb1,,1,0.112,hilo/L224 abo/B07W1BL3ST arc/flashlight abo/B007Q71Z9U met/7562,household/back_scratcher abo/B07RJYB2L7 asos/jelly abo/B07YWRB1ST met/452783
+stow,run_4763635c63,,1,0.156,abo/B07RP7WHHY abo/B074MFRQ68 abo/B07GBQ5938 abo/B074H5LW6L abo/B07814PPQD,abo/B076VCNL49 abo/B073P18X3G abo/B073P5Y9J8 abo/B07S8CHLGC abo/B078JGRLCJ
+stow,run_47a3904fea,,0,0.116,abo/B07YDJTBCS hilo/H525 abo/B07RB8WNLS abo/B00DQFGJR4 abo/B07TFYBHBQ,abo/B073RN9X4Z household/wooden_spoon abo/B071WYBJKG abo/B07RFS9B1C abo/B0886QNFG1
+stow,run_48920e805c,,0,0.100,abo/B07QB6L2CN abo/B083KNYKMN hilo/H321 hilo/L608 abo/B07CZPY8X4,abo/B07FWN12D3 abo/B073P1H6KJ asos/crisp_bread asos/rice_bars abo/B07BL6K3S1
+stow,run_48c3857312,,0,0.140,abo/B086QGWD28 abo/B07T9G2M6M abo/B0031TZQ6A abo/B07QMW8JGR abo/B089LBG4QN,abo/B08C3S2BFQ abo/B074H61RGC abo/B074MFLXK6 abo/B072K67H33 abo/B074MFKFMC
+stow,run_49892c5503,,0,0.136,asos/resealable_bags abo/B074MH2R3W hilo/O223 abo/B005VTGB0S met/30397,asos/rice_bars abo/B01FV0FBX4 asos/crisp_bread abo/B074T27XXY met/445990
+stow,run_4af7428b9c,,0,0.110,hilo/H303 met/806 abo/B07GWRZQNG abo/B07TF92DZJ abo/B074H5J3LG,arc/toilet_brush met/239015 abo/B073P1N3FT abo/B0732HNJFH abo/B07RCHP5GT
+stow,run_4b66e0d494,,1,0.116,abo/B001TODUXA abo/B07YFYCB8C abo/B07SM8PTW1 abo/B07TLYTDXF abo/B07H8F9BDM,abo/B075YL2S8V abo/B074H681NK abo/B07HB3PJ2F abo/B0883M5Z43 abo/B075YLSBHW
+stow,run_4b7ee8ccf8,,0,0.118,hilo/H321 abo/B083KNYKMN abo/B07XP2V3Z2 abo/B074MGLHDT abo/B000UW91EY,arc/plastic_wine_glass abo/B07H4NL61Z abo/B07C9VQNM2 abo/B08BLZKGY7 abo/B07CPVBKJC
+stow,run_4ccbcf7049,,1,0.123,asos/resealable_bags abo/B074Y7Z794 arc/scotch_sponges asos/aluminum_foil abo/B07Y5Y7CRZ,asos/bbq_sauce abo/B07CX28WY6 hilo/L608 hilo/T012 abo/B0721K4S3J
+stow,run_4d1036dd28,,1,0.121,asos/resealable_bags hilo/H321 asos/disposable_gloves arc/white_facecloth arc/table_cloth,arc/poland_spring_water hilo/M506 asos/toilet_cleaner hilo/T008 arc/burts_bees_baby_wipes
+stow,run_4d7464d60a,,0,0.101,hilo/H321 household/view_master hilo/T702 hilo/O206 arc/robots_dvd,hilo/M006 arc/poland_spring_water asos/disposable_gloves asos/milk household/wooden_spoon
+stow,run_4f549adb1a,,1,0.117,abo/B001TODUXA abo/B07YFYCB8C abo/B07H8F9BDM abo/B0051U0DBU abo/B07SPWR1F6,abo/B075YLPZ9V abo/B07L4TR9ST abo/B07RHV1FFV abo/B08BGGPKVH abo/B074M992HL
+stow,run_4f5badadc2,,0,0.109,abo/B081LTFMJ7 abo/B01IE5Z02A household/headphones abo/B07ZTJ5X2R abo/B07Q1D4GQL,abo/B074H6M4LD abo/B08BGH7X7Z hilo/C714 abo/B089817FH3 abo/B073P1YLCT
+stow,run_4f786ad2a4,,1,0.139,abo/B00DIHVL2I abo/B07VTLB396 abo/B002VPE1PW abo/B07NBW3XBV abo/B003LSTD2Y,abo/B074H6MBS1 abo/B074VDB4K8 abo/B071XDPWQF abo/B074MG4KBC abo/B01G61FWT0
+stow,run_5008ff9089,,0,0.129,abo/B07VZ735PN abo/B07C7Q1KH9 hilo/H525 abo/B0872QFB34 abo/B08443JQ7W,abo/B07QWYH5PQ abo/B08BLDX9JD hilo/F010 abo/B07VZQPFXP abo/B074MG7CRC
+stow,run_50a03382db,,0,0.102,met/468632 met/451377 met/452950 met2/22161 abo/B07TLYTDXF,met/771052 met2/444568 met2/29308 met/467467 abo/B07ZP82DSK
+stow,run_50e46609ef,,0,0.140,abo/B085LQDGFL abo/B07MC8XDHV abo/B07FBFKG9L abo/B07L3X92BS abo/B084HYW8QR,abo/B0842NZ7BS abo/B074MHGDGY abo/B0883PPG4H abo/B074KKLV3H abo/B07NRP8XNJ
+stow,run_51bd10f01b,,1,0.127,abo/B07WRZZDSB abo/B07NBW3XBV abo/B0051U0DBU abo/B07D4LKWPC hilo/O208,abo/B08HL3RWLC abo/B07NH8VV6N abo/B07B8PXTSY abo/B087ZLY9YD hilo/C713
+stow,run_53a0d40e71,,0,0.131,abo/B07DKFB5N5 abo/B07PRJKH9H abo/B07SNKGMVP abo/B07348JQ3L hilo/O134,abo/B081SG8FBW abo/B074H55LWR abo/B074MGZFQC abo/B07WSTR77Q hilo/C713
+stow,run_544fd98d00,,0,0.081,met2/815473 hilo/O021 met/946 household/ivans_phone abo/B081QP9GW3,met2/447439 arc/irish_spring_soap met2/770986 household/airplane_clock abo/B07NHM63T8
+stow,run_55e5b3be66,,1,0.110,hilo/L008 hilo/H321 hilo/L002 abo/B0813ZC6J3 abo/B084HYW8QR,asos/tea arc/plastic_wine_glass asos/milk abo/B074H6ZXPS abo/B074MFFYTV
+stow,run_56214e5c25,,0,0.114,abo/B07TFYBHBQ abo/B0773JG24W abo/B07PPP1NJP abo/B07PDKB4QL abo/B07VZ735PN,abo/B0886QNF22 abo/B07QTZFP88 abo/B07QNTRNGW abo/B07QWYJJ27 abo/B07GXFJW1V
+stow,run_56d55dc864,,0,0.108,abo/B0051U0DBU abo/B07H8FW7FB abo/B086QGWD28 hilo/O011 hilo/H321,abo/B076C5LP1P abo/B07S6BCC74 abo/B07X1V9XP9 hilo/C508 hilo/H317
+stow,run_5783064fc0,,1,0.117,abo/B07ZTVLP9D abo/B07XDRRCQ5 abo/B07T2D5C7X abo/B01N6CJ32X abo/B01DN8THN6,abo/B07WGV6Q45 abo/B074Y74BVD abo/B07K1W2CBS abo/B074MHN2RR abo/B074MHLX1C
+stow,run_57d411131f,,0,0.086,met2/7885 met2/815449 asos/aluminum_foil arc/composition_book met/202943,met2/24140 met2/7571 hilo/L419 hilo/F003 met/191639
+stow,run_596aaee54e,,0,0.090,abo/B07GLDXF3F abo/B074MGW29M abo/B07FN9JDJK abo/B07NQJFBDW abo/B07GBQ5938,abo/B08GKXWX44 abo/B073RLTWX5 abo/B07PG94LHT abo/B079PCJSCC abo/B073P17T6F
+stow,run_599ccbd94e,,0,0.132,abo/B00B3P15M8 abo/B07CZVM993 abo/B0874YN8B9 abo/B071PB1G8T asos/resealable_bags,abo/B07CVWYQ6S abo/B079P86M82 abo/B074H54MHX abo/B07MYJ2DTG asos/rice_bars
+stow,run_5acd351066,,0,0.085,abo/B07TD5BN58 hilo/O208 abo/B07TLYTDXF abo/B07TQWWN8L arc/avery_binder,abo/B074H6PJPT hilo/L005 abo/B0035EQKJS abo/B073P1YLPV arc/bath_sponge
+stow,run_5be443b16a,,0,0.126,abo/B074MF89WX abo/B074MHHQHW abo/B074MGQ1LG abo/B074MFPBFL hilo/O018,abo/B07W5TC5N9 abo/B075YLKB4B abo/B07T3GCVS4 abo/B0898BC5X7 arc/mesh_cup
+stow,run_5bff4b0b1f,,0,0.115,abo/B07H8FW7FB abo/B00X4RAEZC abo/B07N7JFNY2 abo/B077RYZYGT abo/B07TGD5T6S,abo/B074MFT17D abo/B01H2AYVA0 abo/B078ZMKL4C abo/B072KLG5N9 abo/B083YFP9C2
+stow,run_5e8446a740,,1,0.121,met/444780 hilo/H301 hilo/H334 hilo/H320 hilo/M532,met2/751258 arc/bath_sponge arc/white_facecloth asos/crisp_bread arc/burts_bees_baby_wipes
+stow,run_5f8e5ad903,,0,0.107,abo/B084HZ26Z4 abo/B0051U0DBU abo/B07TF92DZJ met/3303 abo/B00QGTMN7W,abo/B076C64GSM abo/B073P52NB5 abo/B07DT66Q2X met/444990 abo/B073P1TPM6
+stow,run_62825ac783,,1,0.105,arc/robots_dvd abo/B074MGT363 household/disk_drive met/449132 met2/8795,asos/soup_box abo/B07BXW4ZZ5 arc/measuring_spoons met/7202 met2/447423
+stow,run_62d26de660,,0,0.136,abo/B086QGWD28 abo/B079HXJGGR abo/B087QV5WZD abo/B07XLL3MZN abo/B077RYZYGT,abo/B072K5WM2R abo/B08CHWLNHF abo/B086B6869Z abo/B07ZVK94XL abo/B074MBP76P
+stow,run_63361ebb35,,0,0.093,household/view_master met/449132 abo/B084HYW8QR abo/B074MGLHQR arc/robots_dvd,arc/balloons met/7202 abo/B083KSD19G abo/B07TDMZHRM household/wooden_spoon
+stow,run_64496ca14c,,1,0.107,arc/composition_book abo/B01JHDEK9C abo/B003Y74AWU hilo/O206 abo/B084HYW8QR,hilo/L013 abo/B07QRZV67T abo/B07GPZZQKZ hilo/C427 abo/B079PCMSSQ
+stow,run_645df84d6c,,0,0.099,met2/32025 abo/B08DF1SFT1 abo/B07ZFP9B1N hilo/O208 abo/B074B1KCWC,met/454863 abo/B0821YZCLR abo/B073P6L98B hilo/M500 abo/B01EK87KW8
+stow,run_6604a99012,,0,0.111,abo/B07TF92DZJ met2/31975 abo/B07GDTZQ56 abo/B07T25P4J2 abo/B07TVHLY4C,abo/B07DWC6HWK met/623498 abo/B07JWXCSQ8 abo/B074Y2PYG1 abo/B07VX6BDRM
+stow,run_671055c5fb,,0,0.104,abo/B07RB8WNLS hilo/H525 abo/B07HGC1QMJ abo/B074MGT363 arc/band_aid_tape,abo/B07VXM5T7Y arc/robots_dvd abo/B071WYBJKG abo/B076VCNK98 household/wooden_spoon
+stow,run_675a9021c6,,0,0.098,abo/B07TFYBHBQ household/tape_measure hilo/L224 abo/B081DDZ21V arc/hinged_ruled_index_cards,abo/B0886PHFB6 hilo/L420 household/back_scratcher abo/B08BLG8SQ2 asos/nail_polish_remover
+stow,run_67efa9a5b2,,0,0.092,abo/B07H8F9BDM arc/avery_binder abo/B08DF12GFS hilo/O425 hilo/O208,abo/B084DW7XXH arc/bath_sponge abo/B074H64BXB hilo/M511 hilo/L006
+stow,run_68f5317f02,,0,0.115,hilo/L008 abo/B081PQGDY5 hilo/O206 household/view_master abo/B086QGWD28,hilo/H323 abo/B0898C14CJ arc/white_facecloth hilo/T008 abo/B0842H1DNH
+stow,run_68fde09cb7,,0,0.094,household/view_master hilo/L008 abo/B084HYW8QR arc/composition_book arc/mouse_traps,hilo/C427 hilo/T012 abo/B07VJGWWMT asos/hazelnut_spread arc/balloons
+stow,run_6a22b68222,,0,0.116,abo/B07PPP1NJP household/screwdriver abo/B07JF8RT6F asos/glow_sticks hilo/H525,abo/B08155CPSJ hilo/T211 abo/B074H6X4X1 hilo/L107 household/wooden_spoon
+stow,run_6b7ab2bef7,,0,0.151,abo/B07PWYBT27 abo/B005EOWBKE hilo/H525 abo/B071PB1G8T abo/B08443FJ3W,abo/B074M9T81H abo/B07ZQJWWL4 hilo/T013 abo/B07DDDS41P abo/B08155CPSJ
+stow,run_6e42138af0,,0,0.133,abo/B079X87CY1 abo/B003JBHQP4 abo/B08443JQ7W abo/B07GF54QVJ abo/B074MHYRWX,abo/B005INBZEO abo/B07YWRB1ST abo/B08B3T6MT6 abo/B076VLCB25 abo/B076V6YF53
+stow,run_6e768625ca,,0,0.136,asos/resealable_bags abo/B07KFRCB69 abo/B074MGVXP7 abo/B00ASEO13A arc/band_aid_tape,hilo/T007 abo/B074HCYKPQ abo/B074MH4331 abo/B07WPSFJKX household/lighter
+stow,run_6eaadaff66,,0,0.106,hilo/O208 hilo/O425 hilo/O016 abo/B08DF1ZT59 met/3303,hilo/M008 asos/cookies hilo/L005 abo/B071K17SWD met/450580
+stow,run_6eaadcbf58,,0,0.075,met2/451741 abo/B077RYZYGT arc/tissue_box hilo/O009 hilo/O425,met/444552 abo/B074H81M85 household/headphones asos/disinfectant_bleach_cleaner asos/dishwasher_powder
+stow,run_6fe0fbad87,,1,0.120,household/disk_drive abo/B01DN8THN6 abo/B074MGT363 abo/B07QGKQ292 abo/B074MGLHQR,arc/laugh_out_loud_jokes abo/B074MFKG58 abo/B074H5TNQL abo/B089BNHLX4 abo/B074M992CV
+stow,run_70e25d7aad,,0,0.108,abo/B07TF92DZJ abo/B07TVHLY4C abo/B07S5WBY39 abo/B07TJK1LJZ abo/B08DB9X1D9,abo/B07B4ZFF2B abo/B071K17BBQ abo/B074H7J3L5 abo/B07HPQBKN6 abo/B07XQW2DBH
+stow,run_722d9cf56b,,0,0.128,abo/B07Z11DGQ8 hilo/F012 abo/B072QS3SM3 abo/B01GKJ27YG met2/815473,abo/B085S2NW1V arc/hand_weight abo/B082Q22W9L abo/B074T15TF6 met2/771050
+stow,run_726d57cf83,,0,0.122,abo/B074MG7CQT asos/resealable_bags abo/B074MFRVG8 hilo/O018 abo/B07T3FPFZB,abo/B07SZ8PFBF asos/bbq_sauce abo/B0857NZ925 hilo/H517 abo/B07ZZ8PKXZ
+stow,run_733814c0e8,,0,0.126,hilo/O009 hilo/O206 arc/avery_binder abo/B084HYW8Q5 abo/B086QGWD28,hilo/H135 hilo/H317 hilo/O134 abo/B07SDGH5BP abo/B07NJM6SRN
+stow,run_74f9905598,,0,0.108,abo/B088SBXHNL abo/B0827CR4H9 abo/B076KRB98X abo/B07WRZZDSB abo/B07YFYCB8C,abo/B07DNY159H abo/B074MFT17F abo/B078SS2VS5 abo/B074VDNHL9 abo/B074MGP5ZC
+stow,run_759371da3a,,0,0.094,hilo/H525 hilo/L136 arc/glue_sticks abo/B07GSV9D7G met2/815457,arc/robots_dvd household/rope_bundle asos/fish_flakes abo/B07MYGX6TB met2/502962
+stow,run_7600acc020,,0,0.104,abo/B084HZCS3F abo/B07TGD5T6S abo/B07D4LKWPC abo/B07FFTG66J abo/B079LM82RD,abo/B075YL2S9V abo/B07ZQYNV4Z abo/B07PSP856Z abo/B073P1WWTL abo/B086K6GDR2
+stow,run_78720c614b,,0,0.112,abo/B071PB1G8T hilo/T704 hilo/T701 hilo/T123 abo/B07S19R5WX,abo/B07TYTL6JQ hilo/F006 arc/scotch_sponges asos/bbq_sauce abo/B074MFKYJ2
+stow,run_790c6cce86,,0,0.094,hilo/L400 household/block hilo/L008 abo/B00JJRLYNC arc/duct_tape,hilo/F010 hilo/T011 arc/mouse_traps abo/B0842NYYXC asos/milk_biscuits
+stow,run_7a0ad6f354,,0,0.125,abo/B07CM5NZRC abo/B07CZPY8X4 abo/B00X4RAEZC met/3293 abo/B07QB6L2CN,abo/B074MG12DG abo/B074MFL1ZY abo/B07DGQZ15M met2/31831 abo/B01H2AYTH0
+stow,run_7a4afafb50,,0,0.116,abo/B08BX5S1K4 abo/B07TF92DZJ abo/B07GZXPSJW abo/B086RFBDD9 abo/B010QZD6I6,abo/B07SP4QCDQ abo/B07RX7D3YS abo/B0721TVBZC abo/B07GR3RTTB abo/B07G5DKXCK
+stow,run_7b5e672a38,,0,0.125,abo/B076Q3QGR4 abo/B07CJWWDT3 abo/B07RM46V25 abo/B074H578DY abo/B07PH2K9TN,abo/B07SXC6YGJ abo/B08BS55QPS abo/B07Y9XWSNM abo/B07SXC7673 abo/B07XJBDLKS
+stow,run_7bd37ad974,,1,0.108,met/8673 household/disk_drive hilo/L224 met/7562 met/446680,met2/31356 household/pliers household/back_scratcher met/5413 met/16309
+stow,run_7c75eb83d9,,0,0.109,abo/B08DF1SFT1 arc/bath_sponge hilo/O018 abo/B07NBW3XBV met2/31978,abo/B07H3NQHKP hilo/L006 arc/windex abo/B073P1HYC7 met/444542
+stow,run_7c7e2083ea,,1,0.138,abo/B081HNDW4N abo/B086QGWD28 abo/B07CTV8PG9 abo/B074MGVXP7 abo/B07TQWWN8F,abo/B07DRDQ7JP abo/B075HXQJYC abo/B07NFT599J abo/B074MG9DNL abo/B078JHPRYY
+stow,run_7f4b434b4e,,0,0.111,abo/B084415L9D abo/B005VTGB0S hilo/L008 abo/B07QJCTKQ2 hilo/O206,abo/B07GLZ5YN6 abo/B015GJ29YE asos/water_crackers abo/B074H64QKP hilo/H414
+stow,run_81d7116067,,1,0.140,abo/B074MG9F1X abo/B07CSNXYZ9 abo/B079HXJGGR abo/B074MJ2TSD abo/B074H6QT7M,abo/B0898BC5X7 abo/B07PM8MB9H abo/B08CHYG19Y abo/B08CHWJX3M abo/B08CHVFF9K
+stow,run_81ec868732,,0,0.112,abo/B074MGT363 abo/B0879XRSV6 arc/composition_book abo/B08D4KFFGK abo/B01JHDEK9C,abo/B076VF41RN abo/B07SPX7GFY arc/colgate_toothbrush_4pk abo/B07Z5PN44F abo/B074MFKJ6F
+stow,run_828fe171a4,,0,0.098,abo/B0051U0DBU abo/B00MH4QM1S abo/B08GM8X7ZH abo/B074HBQZXT arc/tissue_box,abo/B07CX6RHBD abo/B07HFS4Z6K abo/B07Z7DY1N8 abo/B01EFMIYC4 arc/table_cloth
+stow,run_82e6657e70,,0,0.123,hilo/H413 hilo/H426 abo/B07QGKPZXQ met2/32027 hilo/H321,hilo/C431 hilo/O015 abo/B07W1BKTHF met/450937 hilo/M506
+stow,run_832fb48aea,,1,0.103,abo/B07WRZZDSB abo/B07TF92DZJ abo/B07FQJF4W5 abo/B07QGJG3GV abo/B07VQJB5M9,abo/B074H5CNBC abo/B075ZDXF5J abo/B08BVHRRZG abo/B073P1BVBW abo/B072N8XSMB
+stow,run_84a8885989,,1,0.102,abo/B07PWY8YZP abo/B08BDMXKNH asos/resealable_bags abo/B07K3GMY93 hilo/H321,abo/B07QW1GKR1 abo/B07457Z9FV asos/crackers abo/B074MFN7DG hilo/C527
+stow,run_864d5cdfb6,,0,0.124,abo/B003Y74AXE abo/B00CB9IE0Q asos/resealable_bags abo/B077RYZYGT abo/B07RL1V9SL,abo/B07H3GX62T abo/B07RM4DTV1 hilo/T012 abo/B071KGKNS9 abo/B07VKFX14R
+stow,run_86ad9f2b94,,1,0.126,arc/composition_book hilo/O206 abo/B07XBSFLXV met/30397 asos/aluminum_foil,arc/colgate_toothbrush_4pk asos/bbq_sauce abo/B07QS75JWW met2/24140 hilo/C431
+stow,run_87f5599153,,0,0.106,hilo/L008 abo/B0874YN8B9 abo/B084HYW8QR hilo/H525 met/449132,asos/gravy_mix abo/B074H6R4ZJ abo/B07TZS2Y3G arc/colgate_toothbrush_4pk met/7201
+stow,run_8a1e25b7ef,,0,0.126,abo/B07X9S25DV abo/B0883KVS7F abo/B07X9S36C1 abo/B0883KYVC7 abo/B010E6ZUVS,abo/B08C9LG1JN abo/B07GFK39Z7 abo/B086XJGSTD abo/B07QTTXNBS abo/B074M9T86T
+stow,run_8bce1a750d,,1,0.119,met/7562 household/tape_measure abo/B07TFYBHBQ met2/7364 hilo/L224,met/452783 household/gardening_shears abo/B079PFRR7J met2/31356 household/back_scratcher
+stow,run_8c73726545,,0,0.109,hilo/O018 abo/B073HJM3L4 abo/B0051U0DBU hilo/H321 abo/B0051U0MPW,hilo/C002 abo/B074H78Y68 abo/B07ZKV1DD5 hilo/H328 abo/B074M9BRYR
+stow,run_8d909ac1e9,,0,0.137,abo/B0051U0MPW abo/B0051U0EHS abo/B0773KLD71 abo/B07PVMYQN8 abo/B07YK5WRFD,abo/B074H5TMNN abo/B07Y45P8VG abo/B08BGGPKVH abo/B07N1NZ3PF abo/B015GJ29YE
+stow,run_8f2ba55b4d,,0,0.115,abo/B074MHLW8N abo/B074H5J3LG abo/B072F8M3B4 abo/B074MH18P8 abo/B074M9NTJS,abo/B07XMSJX1S abo/B08BVMGP93 abo/B01FRGDKXU abo/B076VG6LGR abo/B0872GCXF4
+stow,run_8f5744ff4e,,0,0.119,hilo/L008 hilo/L400 met2/815457 arc/band_aid_tape abo/B07GSV9D7G,hilo/T012 asos/tampons met/447461 household/big_stapler abo/B076VCS45X
+stow,run_8f7ede9bdb,,0,0.100,arc/composition_book hilo/O206 abo/B082P6LW9C arc/laugh_out_loud_jokes abo/B01JHDEK9C,hilo/L013 arc/white_facecloth abo/B074KVZ4ML household/pliers abo/B07RM4LNSJ
+stow,run_8fbeda8150,,0,0.102,abo/B0827CR4H9 abo/B074H5J3LG abo/B07ZFP9B1N abo/B076VSF235 hilo/O208,abo/B07JH51KJ2 abo/B07NRJ7LQ8 abo/B087QGBW3G abo/B07RL1VG19 hilo/O134
+stow,run_900432ddd1,,0,0.134,asos/disposable_gloves abo/B0849DY6FF abo/B0051U0DBU hilo/O018 asos/dishwasher_powder,household/hat abo/B07RJY9Y52 abo/B07ZKV1DD5 hilo/M524 hilo/M523
+stow,run_91fab3d603,,1,0.103,met/202943 abo/B07RGPHJCL met/444611 met/30397 met2/39433,met2/7571 abo/B074VBL93K met/2585 met2/31828 met/452408
+stow,run_91fd5ccb75,,0,0.097,abo/B07FB5K31R abo/B0891HQ9FY household/disk_drive abo/B08D9PS7F3 abo/B07CZNBFZ8,abo/B074MFY7FJ abo/B074VBL8R9 household/airplane_clock abo/B07GXFJW1V abo/B074H76C48
+stow,run_924df55134,,1,0.112,household/disk_drive abo/B07YDJTBCS abo/B074MGJZY5 abo/B074MGT363 hilo/H525,asos/nail_polish_remover abo/B076VF41RN abo/B076VCSYBT abo/B076VLCB23 arc/colgate_toothbrush_4pk
+stow,run_926dc33a12,,0,0.100,hilo/O009 abo/B00OABZSSE met/454003 abo/B07GSQNWNM abo/B074B1KCWC,hilo/M010 abo/B07W4L9G3J met/8363 abo/B076VF41R6 abo/B07HB3PJ2F
+stow,run_9321e1e49a,,0,0.105,abo/B088RM155V abo/B07TF92DZJ abo/B01H0QVZXC abo/B07VG8NZ22 abo/B08HBFCPQL,abo/B075HWX46K abo/B073P5SYYG abo/B0732D26B2 abo/B076C8XB51 abo/B072N8ZKKV
+stow,run_937b81877b,,0,0.118,asos/resealable_bags abo/B07TQWWN8F abo/B08691HG9T abo/B07T1CX4Z4 abo/B005CGK7HS,hilo/T012 abo/B074MFDRPC abo/B07GLYSKY8 abo/B07RWR52WN abo/B086WXRXNF
+stow,run_94b910b84e,,0,0.103,hilo/L008 hilo/L012 abo/B07S19R5WX hilo/O010 abo/B07PZVSP56,hilo/T012 household/baby_shoe abo/B07VKFX14R arc/black_fashion_gloves abo/B074MGTN6T
+stow,run_955cb36bf3,,0,0.087,hilo/H303 abo/B07TZYB3PD abo/B073Q3BSPG abo/B000SLW522 abo/B07QGJG3GV,household/toy_airplane abo/B071GD7RZK abo/B08989JK2G abo/B073P1N3B7 abo/B07MHMJD25
+stow,run_9560de4fd2,,1,0.128,abo/B07H8FW7FB abo/B07R8F911K abo/B07SPWRVZM abo/B086QGWD28 abo/B07TNLM4J2,abo/B07ZKV7XGC abo/B07QW1GKR1 abo/B074H5J9M3 abo/B07WSTR77Q abo/B074MFVZF2
+stow,run_96b9c49148,,0,0.130,hilo/L008 abo/B07PVHXZNX hilo/L002 abo/B084HYW8QR abo/B07QMR7NZP,arc/reynolds_wrap abo/B07RM2ZP4D arc/white_facecloth abo/B07XSPS669 abo/B074MFDHFP
+stow,run_9af38abe88,,1,0.105,abo/B07CZW75GM abo/B0877BZPKL abo/B07XS5CTRJ household/ivans_phone household/disk_drive,abo/B07QWYJ45S abo/B0883QFRSC abo/B0886PGVL9 household/box_of_soap arc/laugh_out_loud_jokes
+stow,run_9b1931c2bf,,1,0.154,abo/B002VPE1Z2 abo/B0768VCP76 abo/B002VPE21A abo/B07T4JG2MY abo/B0092ZJWHQ,abo/B07RNRFK6F abo/B074MG9DNL abo/B0886QNF22 abo/B084J1JWX6 abo/B07W1WV5FD
+stow,run_9b76172f97,,0,0.085,household/disk_drive abo/B07CZNBFZ8 abo/B074J6TR6Q abo/B07GXKQHT6 abo/B07DFRV2CJ,hilo/C418 abo/B085RH6P2C abo/B07F8WWBZY abo/B07Y5QGD5P abo/B01MREOH8C
+stow,run_9ccd4ff140,,0,0.112,abo/B001TOD7MY abo/B07FQJF4W5 abo/B07SPFZVB2 abo/B081QPP317 abo/B07VZNS4PV,abo/B07KRK6JD2 abo/B089HFH6M6 abo/B0746F447X abo/B07B4ZJV1V abo/B07QFB4HXV
+stow,run_9d990c2aa4,,1,0.129,asos/resealable_bags hilo/H321 arc/duct_tape asos/aluminum_foil arc/scotch_sponges,asos/milk hilo/F015 hilo/T003 asos/burger_sauce hilo/F319
+stow,run_9ea5c9ee3b,,1,0.128,hilo/O206 abo/B07HR9PVHR abo/B084HYTBML abo/B07TLYTDXF arc/composition_book,hilo/L419 abo/B074MHFTJC abo/B07NJM6SRN abo/B083J9GX7M household/small_bowl
+stow,run_a0088e5284,,0,0.111,abo/B086QGWD28 abo/B07KFRCB69 abo/B074MBP9XG abo/B074MFVDCP abo/B07YD6VTBN,abo/B087RXCZC1 abo/B074T9CRLQ abo/B07X3LN212 abo/B07S1D3YTW abo/B07QTK6QY1
+stow,run_a0543debee,,0,0.108,abo/B0051U0DBU abo/B07YFYCB8C abo/B08BX5S1K4 abo/B07QJCV5N1 abo/B07SM8PTW1,abo/B08BGFR5G9 abo/B075Y9FHMV abo/B071KJ33KW abo/B073P1JP14 abo/B0898BY79B
+stow,run_a16af72604,,0,0.089,hilo/O206 arc/composition_book hilo/C516 abo/B089BHKJFG abo/B08BVJ1N59,asos/rice_bars asos/diced_tomatoes arc/tennis_ball_container abo/B074H54MPF abo/B074MHLX1C
+stow,run_a1e89bd403,,0,0.118,abo/B07H8FW7FB hilo/O206 hilo/H321 abo/B07TGD5T6S abo/B07H3XK8SW,abo/B074MG4BF4 asos/milk arc/plastic_wine_glass abo/B07YD5BPCS abo/B074J75HYD
+stow,run_a221753bce,,0,0.127,abo/B08D9PS7F3 abo/B07YX7DQX9 abo/B0815566MT abo/B07YF2C93C abo/B07KFR8XM6,abo/B0886QY5X8 abo/B0886RCTHF abo/B074T15TF6 abo/B08BKYS3K1 abo/B07HGGCDWX
+stow,run_a2abb0cfc1,,0,0.126,abo/B07XC7HX28 hilo/O222 abo/B07XHB4W8S abo/B084LWZ63J abo/B07Y5Q54RH,abo/B074MFQNH2 hilo/T211 abo/B074MG4KCZ abo/B07QY1SJMZ abo/B07WRZFRTT
+stow,run_a2d121cdf8,,0,0.121,hilo/H413 hilo/H611 abo/B074F2X57Q hilo/L008 hilo/O001,asos/diced_tomatoes asos/crisp_bread abo/B074MH2ZJ3 hilo/T007 hilo/T012
+stow,run_a301a58055,,1,0.147,household/pliers hilo/L401 abo/B07TWFDN96 hilo/L003 abo/B07WLMV1HD,arc/crayons household/bar_of_soap abo/B072QS3SM3 hilo/T003 abo/B0886RCTHF
+stow,run_a4cbeb88ad,,0,0.114,abo/B07TF92DZJ abo/B07RP7WHHY abo/B088SBXHNL abo/B08BX5S1K4 abo/B07W8WV566,abo/B07B4YHFR3 abo/B084Q5J45H abo/B07MK2XKKV abo/B073RLY5GL abo/B07PDYW9D7
+stow,run_a4d8065cd5,,1,0.111,hilo/L136 hilo/H525 abo/B087RMJ718 hilo/L003 hilo/L400,asos/rubbish_bags arc/colgate_toothbrush_4pk abo/B07PC85T13 asos/soup_box asos/fish_flakes
+stow,run_a74d05e4aa,,1,0.112,abo/B074B184MR abo/B07TLNZVGT abo/B07YFYCB8C abo/B07TJK1LK3 abo/B08BX5S1K4,abo/B08989DL93 abo/B07RFWXBWT abo/B0732HV63N abo/B071XDR6P6 abo/B0732GQW2Q
+stow,run_a756aa2f67,,1,0.139,abo/B07VTLB396 abo/B00DIHVL2I abo/B07SPWR1KG abo/B003LSTD2Y abo/B0879Y1J82,abo/B07NRL1V92 abo/B07SFJ2WZQ abo/B074V3VTD9 abo/B071GF3QRN abo/B08BCPTXZZ
+stow,run_a7b0243f3e,,0,0.119,abo/B074MGLHDT abo/B074HBQZXT abo/B074MFKYFF abo/B074H5J3LG abo/B07WK999FG,abo/B078JHPRYY abo/B0883LWSCK abo/B073P17T6G abo/B073RLMQ2K abo/B075HWMCDF
+stow,run_a7e048897b,,0,0.124,abo/B071KGLXHR abo/B07QJ1BH66 met2/31978 abo/B074MG7CQT abo/B071XDR6NZ,abo/B07B4YY8G1 abo/B073NZT575 met/468632 abo/B07CPSJQJ8 abo/B073P1RDDN
+stow,run_a7f7d97ca5,,1,0.105,abo/B07NBW3XBV abo/B0822Q3VZT hilo/O223 abo/B086QGWD28 abo/B07W6D6N1N,abo/B074MH4JX1 abo/B074MFLSWL hilo/H518 abo/B074H5ZKP6 abo/B07GR1Y2JD
+stow,run_a86eb62e44,,1,0.100,abo/B0879XRXFC abo/B07YX7DQX9 abo/B07YF2C93C abo/B0891F5V58 abo/B079X87CY1,abo/B07WXC86M5 abo/B07Y8Z8TQZ abo/B07PFKYFY3 abo/B074VBL8R9 abo/B08HJ3RG47
+stow,run_a931597022,,0,0.107,hilo/H525 household/lighter abo/B081DDZ21V abo/B001TH7GSW met2/815473,asos/condensed_milk household/rope_bundle abo/B07DQYXJY9 abo/B07PB5XTWZ met/453244
+stow,run_aaafb58838,,0,0.106,abo/B07YDJTBCS abo/B07PWYBT27 hilo/H525 abo/B01DN8THN6 abo/B01JHDEK9C,abo/B073RM84DC abo/B07ZDPLGL3 household/wooden_spoon abo/B07RGQSZ7G abo/B076V9ZHCH
+stow,run_ab453033c0,,0,0.098,hilo/O208 abo/B073P117FZ arc/avery_binder met/3303 abo/B073P1HY6W,hilo/C534 abo/B072KDGQJD arc/bath_sponge met/444574 abo/B074Y2PYG1
+stow,run_abf9b36c5d,,1,0.103,hilo/H321 abo/B07TQWWN8F asos/resealable_bags met/30397 abo/B087QV5WZD,asos/toilet_cleaner abo/B074MHLW81 hilo/T007 met/236508 abo/B072MTFN1R
+stow,run_acad7054e0,,0,0.112,hilo/F315 abo/B074MGLHDT abo/B074XXNFM5 abo/B074MFLSZT abo/B07FW76RH6,arc/mesh_cup abo/B083YFQPPM abo/B07PHG63VG abo/B072K5WM2R abo/B07ZP84QLM
+stow,run_ada327d8b1,,0,0.124,hilo/H525 abo/B01DN8THN6 household/ivans_phone abo/B002VPE1NO hilo/O222,asos/condensed_milk abo/B07NSD3HWM household/airplane_clock abo/B073RM7KB1 hilo/L711
+stow,run_adc53b4762,,0,0.105,abo/B001TODUXA abo/B07YFYCB8C abo/B07TD5BN58 abo/B0879Y1J82 abo/B0051U0DBU,abo/B07CWX1S2P abo/B0853P7JWV abo/B07H3LNYWW abo/B0898BY79B abo/B08331JYZQ
+stow,run_adde96e593,,1,0.111,met/3293 abo/B07RM1LD9K met/326007 hilo/O206 abo/B000UW91EY,met/191639 abo/B07NR7BGWJ met/451823 asos/crackers abo/B081QSR8G3
+stow,run_adf2a708ae,,1,0.131,abo/B07TLYTDXF abo/B07YFYCB8C abo/B07SM8PTW1 abo/B07TQWWN8L abo/B0879Y1J82,abo/B07X2M4FW3 abo/B075YM2V8Y abo/B084P8J2G6 abo/B0876NNRG6 abo/B07F2C56GV
+stow,run_ae8730b59d,,0,0.107,abo/B07TFYBHBQ abo/B08D9PS7F3 abo/B01DN8THN6 hilo/L224 hilo/H525,abo/B074KWB22R abo/B07FFHHG2C abo/B0756JK1NX household/back_scratcher household/wooden_spoon
+stow,run_aed62383c4,,0,0.097,abo/B0051U0DBU abo/B08BX5S1K4 abo/B07TD5BN58 abo/B089ZD9QQR abo/B07YFYCB8C,abo/B074H78Y68 abo/B074MFTWM7 abo/B07KQMSLG8 abo/B07KCSKC33 abo/B075YLKDPG
+stow,run_aeffa22fe2,,0,0.086,abo/B084HYW8QR hilo/H525 hilo/L008 met2/31835 met/449132,abo/B07FWN39N4 asos/rubbish_bags arc/balloons met2/770943 met/834009
+stow,run_af56923438,,0,0.103,hilo/T703 hilo/T702 household/view_master hilo/T123 hilo/H321,arc/tissue_box hilo/F006 household/big_elephant arc/poland_spring_water asos/crisp_bread
+stow,run_af829d42a5,,1,0.105,abo/B07RM32DNJ abo/B07PVHXZNX household/google_cardboard hilo/L012 met2/444609,abo/B074J5KFHG abo/B07DRGBPNS arc/balloons household/small_bowl met2/31830
+stow,run_b0992d9f8c,,0,0.085,abo/B005VTGB0S abo/B06ZYLTNF9 hilo/H321 abo/B07NWWHK1J hilo/O206,abo/B086WXPXKV abo/B07Z8LLJ8V asos/crisp_bread abo/B07WNSKSQF hilo/L419
+stow,run_b3777b46ca,,0,0.094,abo/B074B184MR abo/B07SDFXTS8 abo/B07F848R5S abo/B001TOD7MY met/446652,abo/B073P1GB6N abo/B074J68549 abo/B074M9T86T abo/B0753MMRN7 met/8412
+stow,run_b3fd43e4a9,,0,0.077,abo/B00OABZTJ2 abo/B07SYL86Z4 household/neck_pillow abo/B07TF92DZJ abo/B07VWF1TZ5,abo/B089QNGKHQ abo/B073NZS56X hilo/T014 abo/B07GR3XDSX abo/B08BVNDMCP
+stow,run_b434686a6b,,1,0.110,abo/B07RGPH9BY abo/B087MG3G76 abo/B0792LX8P5 abo/B07GSV9D7G met/449132,abo/B074H7VR65 abo/B079C73K47 abo/B074H7NPN8 abo/B074MH4QLB met/7201
+stow,run_b4949fd8c4,,0,0.106,hilo/L008 hilo/H525 arc/composition_book hilo/T005 abo/B01JHDEK9C,household/big_elephant household/wooden_spoon asos/intimate_wash asos/soup_box abo/B076VCSYBT
+stow,run_b808f72bf9,,0,0.129,abo/B07KFSLXRM asos/resealable_bags abo/B07YX8FBXV abo/B073DC7JCG abo/B07YK5WRFD,abo/B074VDHXHK hilo/O007 abo/B07YBSGXFC abo/B07WFVRNX5 abo/B08988HS8R
+stow,run_b925e9bfed,,0,0.160,abo/B07RB8WNLS abo/B07PKXR89W abo/B07PJV2Y37 asos/sunscreen_roll_on abo/B07CJQBDHJ,abo/B07VYPBMWR abo/B07GF5F9CM abo/B07GF58DQK arc/ticonderoga_pencils abo/B07GF5FMJM
+stow,run_ba5e061099,,0,0.102,hilo/O018 abo/B073HJJJL2 abo/B0773KLD71 abo/B083KNLJGF abo/B07NWWHK1J,hilo/C714 abo/B07CKWPBNH abo/B07ZKTX3JP abo/B073RLY5GS abo/B07CLCGSTB
+stow,run_bac3582dba,,0,0.149,arc/table_cloth abo/B07Y6234MK abo/B07Y6281Y7 abo/B07Y5Y6VPL abo/B075XR7X5R,hilo/M521 abo/B07H4171SZ abo/B07HB3PJ2F abo/B073RLMQ2D abo/B0828FCWRW
+stow,run_be2743f9e8,,0,0.110,abo/B07S19R5WX abo/B074F2X57Q abo/B07H8FW7FB abo/B0874YN8B9 abo/B07QBD2SMM,abo/B07FWCVP68 abo/B074H67HV8 abo/B074627WXW abo/B07CN8JW1P abo/B07PNRWKLF
+stow,run_bfce49fe1a,,0,0.110,abo/B0787G1YFG abo/B08HKNDJ4V abo/B07TD5BN58 abo/B081LTFMJ7 abo/B07NBW3XBV,abo/B07WSTZ95G abo/B073P13Q5Z abo/B07NJP2PZD abo/B07CPKL3JT abo/B07TV62C7B
+stow,run_c0277d8884,,0,0.105,met/468632 met/446937 met2/31978 met2/22161 met/451847,met/444574 met/623442 met/5821 met/448671 met/444593
+stow,run_c1bf7eea12,,0,0.132,asos/resealable_bags hilo/H321 met/30397 abo/B074MH2R3W asos/aluminum_foil,hilo/H414 hilo/M504 met/444880 abo/B074J76XG2 asos/rice_bars
+stow,run_c310d5f049,,0,0.117,abo/B081DDZ21V hilo/L224 household/tape_measure abo/B08D9PS7F3 hilo/H525,abo/B085S4BFJZ asos/tuna_can asos/electrolyte_tablets abo/B07QNTRNGW asos/condensed_milk
+stow,run_c3e3be1802,,1,0.098,hilo/L410 abo/B07PD75Q5N abo/B087MG3G76 household/hose_splitter asos/glow_sticks,arc/robots_everywhere abo/B07VXM5T7Y abo/B076CNCGDK hilo/T211 household/box_of_soap
+stow,run_c42ee0ee45,,0,0.107,arc/bath_sponge abo/B08CCC2TMB abo/B08155X8T7 abo/B083KPCMRG abo/B08156JN9J,hilo/M008 abo/B073P5C7M6 abo/B07B4YS1QP abo/B073P1BKT1 abo/B073RLQTQG
+stow,run_c47ca426e0,,0,0.114,hilo/L224 abo/B081DDZ21V abo/B07W1BL3ST abo/B07FB5K31R abo/B0891F5V58,household/back_scratcher abo/B074KL48W6 abo/B074MGDPWT abo/B074MFY7FJ abo/B08BLG8SQ2
+stow,run_c57eeb2e2d,,0,0.125,abo/B074MFL23C abo/B074MFPB5H abo/B074MH22T6 abo/B074MHHRVM abo/B084RGHC83,abo/B07BG7FJNH abo/B07ZL1RPHP abo/B07Y9XWSNM abo/B086B4Z4GT abo/B07MC8X8JW
+stow,run_c5c56fd5d3,,1,0.116,abo/B07HXGWRNH abo/B07YDJTBCS abo/B07HGFPLRD abo/B083KNWNMF abo/B07HXNGWHR,abo/B07RL83812 abo/B076VF41RN abo/B07QVZR98C abo/B01MZFBQ8S abo/B07ZDPY37L
+stow,run_c606697ce8,,1,0.123,abo/B07GSV9D7G asos/resealable_bags abo/B01DN8THN6 abo/B07CZVM993 abo/B07QDBKKQJ,abo/B074MF89P2 hilo/M011 abo/B0756JK1NX abo/B00NFSDNCQ abo/B074MF89MV
+stow,run_c790df1011,,1,0.136,abo/B073DC31R5 abo/B076VSF235 abo/B07YX7TCJP abo/B07NBW3XBV abo/B0827CR4H9,abo/B07Q8QK19L abo/B074MFKY97 abo/B074H577W3 abo/B0857NKT8W abo/B075YNL763
+stow,run_c8de6881ea,,1,0.153,abo/B07RM1LD9K abo/B079LNFJQX abo/B079L7YGH3 abo/B07RKKBR1R abo/B07QJCTKQ2,abo/B07YD5BPCS abo/B07VGLYKTQ abo/B07B1QHD6R abo/B074H6GRTG abo/B081QSR8G3
+stow,run_cb33ee3300,,1,0.092,hilo/O208 hilo/O009 met/236192 met2/31978 abo/B0051U0DBU,arc/pie_plates hilo/H533 met2/29307 met/5821 abo/B074H7K3TR
+stow,run_cc07ce0b81,,1,0.109,abo/B07CH5MK47 abo/B000UW91EY abo/B079LNFJQX abo/B079L7YGH3 abo/B07QB6L2CN,abo/B08CHY97SM abo/B084J1JWX6 abo/B07R49PG8T abo/B074H6X7KC abo/B074MG5VLR
+stow,run_cee1bb09f6,,1,0.117,asos/resealable_bags abo/B07XCPL25X abo/B07ZKZYNYC abo/B087MKMLV6 abo/B074MH2R3W,asos/milk abo/B073ZTRP9L abo/B073V7SG39 abo/B074MGFZ4X abo/B07YBSGXFC
+stow,run_d1e674c45f,,0,0.110,hilo/L008 abo/B084411CGP hilo/O007 hilo/L002 abo/B000UW91EY,asos/burger_sauce abo/B07YNJK6SD asos/noodle_cup hilo/T008 abo/B07FWN12LP
+stow,run_d2cf49ed5d,,0,0.115,hilo/O316 met/446675 met/448354 hilo/L008 met/444749,household/big_stapler met2/236944 met/946 hilo/H413 met2/451790
+stow,run_d37fee5ef7,,0,0.100,abo/B073RLQTQG abo/B076VC96TD abo/B0827CR4H9 abo/B076V78HHH abo/B076VBNRR6,abo/B07TV62C7B abo/B07W7Y1LK8 abo/B07MHMJD25 abo/B075YLMBXK abo/B07YNLKTXC
+stow,run_d5f5f58575,,0,0.129,abo/B07G28NF3L abo/B0874YN8B9 hilo/O017 abo/B07CM5NZRC abo/B005EOWBKE,abo/B073ZTRP9L abo/B07RM3ZX5T asos/tampons abo/B06XTFJ5CL abo/B07GPFB6FJ
+stow,run_d618fce8ac,,0,0.122,hilo/L008 hilo/H525 asos/tampons abo/B074MGLHQR abo/B07GSV9D7G,household/big_elephant household/tv_remote hilo/C528 abo/B074H7NPN8 abo/B0883QCQ2W
+stow,run_d65ec4a434,,1,0.123,abo/B07GJKFS6J hilo/H525 met/4771 arc/measuring_spoons hilo/C431,abo/B074MF89MV household/big_stapler met2/502630 arc/hinged_ruled_index_cards arc/mouse_traps
+stow,run_d70a8ba312,,1,0.121,asos/resealable_bags asos/aluminum_foil met/5512 met/449132 met2/8795,asos/rice_bars arc/black_fashion_gloves met/7202 met/447674 met/449569
+stow,run_ddfdccb808,,0,0.083,abo/B07XBSFLXV abo/B07XCWKC3Q abo/B07XDZ8X8G abo/B07MHGJSGH hilo/H525,abo/B07J4TXJC5 abo/B07JVNQ71V abo/B074MHK48C abo/B07MYGX6TB arc/robots_dvd
+stow,run_de179cdb15,,0,0.093,abo/B07YM4HKSK abo/B074H6VQMS hilo/C216 abo/B078K4JDV2 met/200197,abo/B073Q94MGL abo/B07F32D5Z9 asos/dishwasher_powder abo/B07RJY94V3 met/770918
+stow,run_debd43f4e3,,1,0.111,met/456075 hilo/L224 household/green_lego_brick arc/flashlight met/4988,met2/465394 household/back_scratcher arc/fiskars_scissors asos/ibuprofen met2/444942
+stow,run_e0405cdf3e,,0,0.143,abo/B07HPM7M4S abo/B07HPM7M42 hilo/O208 met/7999 hilo/L005,abo/B073P5QJ5D abo/B073P1D93F hilo/L006 met2/502280 arc/pie_plates
+stow,run_e080154c98,,0,0.109,abo/B07YDYYNFC abo/B073P1N45G met/326007 abo/B086QGWD28 met/236192,abo/B0842H1DNH abo/B074H6MBS1 met/444473 abo/B07CX6RHBD met/240150
+stow,run_e0f2feb3bd,,1,0.124,abo/B07RFXD4WR abo/B06XG14MLV abo/B076VSF235 abo/B07D4LKWPC abo/B07NBW3XBV,abo/B0883NPY55 abo/B07W1WVWV7 abo/B07GR1Y2JD abo/B083NZQ4B4 abo/B074H5Y42J
+stow,run_e109c5fe25,,0,0.101,abo/B074MG6VHH hilo/O206 abo/B074H5J3LG hilo/O208 met/326007,abo/B07RJY91L8 hilo/T704 abo/B07457Z9FT hilo/M008 met/451823
+stow,run_e1ead99155,,1,0.118,abo/B074B184MR met2/31978 abo/B07Y612BV2 abo/B07QFDDF93 met2/35846,abo/B07K3H7Y39 met/771052 abo/B073P1BJKC abo/B07C5CVKWK met/453454
+stow,run_e32476afeb,,0,0.114,hilo/O011 abo/B07QVLC2QM met2/32027 abo/B079PFQNPW abo/B07CH3B97X,arc/mesh_cup abo/B08989CZS2 met/7204 abo/B074MGTNHF abo/B071KHGN2N
+stow,run_e380b755bd,,0,0.115,household/view_master met/770990 met/449132 abo/B000G0F3CY met/2726,arc/balloons met/5790 met2/464390 abo/B0721BDXZL met2/31828
+stow,run_e432feae31,,0,0.127,abo/B07CZVM993 abo/B07MC81KYG abo/B0792LX8P5 abo/B01M1L8M2A abo/B081TD1Y3X,abo/B081FDZBSZ abo/B07Z11PK9K abo/B084RSXPPM abo/B07R19N3G9 abo/B074KKHCYZ
+stow,run_e4d5a74985,,0,0.120,hilo/O208 arc/avery_binder hilo/O016 abo/B0872DPMZM met2/29308,arc/bath_sponge hilo/C713 hilo/L005 abo/B078JGYJTH met/771073
+stow,run_e558549b1c,,0,0.111,arc/composition_book hilo/O206 hilo/H525 met/449132 abo/B01JHDEK9C,hilo/L010 hilo/L608 asos/condensed_milk met2/31830 abo/B07GDWV4PM
+stow,run_e5d660e3b9,,0,0.114,abo/B07H8FW7FB abo/B07H3XK8SW abo/B0051U0DYW abo/B074MFVDCP abo/B07CZPY8X4,abo/B07CX44MXL abo/B07H42M3HR abo/B073P1LM6H abo/B074H5LWKL abo/B074MG9F5K
+stow,run_e76be9becc,,1,0.123,abo/B07H8FW7FB abo/B0051U0EHS abo/B07N7JFNY2 hilo/H321 abo/B074MFVDCP,abo/B078ZMHD6Q abo/B075HWDSFH abo/B07WZPWKK8 hilo/F015 abo/B079PCMQXF
+stow,run_e78ffa0121,,0,0.120,abo/B07YFYWBQD hilo/O206 abo/B084HZ7C4H abo/B07TLYTDXF hilo/O208,abo/B074J9RGXY asos/milk abo/B074MH6H1Q abo/B074H73GCK arc/pie_plates
+stow,run_e7c07f3a11,,1,0.120,arc/epsom_salts asos/dishwasher_powder abo/B07YD563LT abo/B081KBKRX1 abo/B074MGVX4H,hilo/M529 hilo/M523 abo/B07ZP89DCB abo/B073P15SD2 abo/B07RM32DSH
+stow,run_e829969470,,0,0.099,household/view_master abo/B00ASEO13A hilo/L008 hilo/H321 met/449132,asos/rice_bars abo/B074MFT14M arc/poland_spring_water asos/crisp_bread met/7201
+stow,run_e909cb1e20,,0,0.120,abo/B074KGVBC7 abo/B0827CR4H9 abo/B074B184MR abo/B08H1MM4ND abo/B014VBHGNM,abo/B075YLKDMG abo/B07RL1TZP8 abo/B07QB8L3L5 abo/B07FW2SDLY abo/B075YLVFLN
+stow,run_e911bcc00a,,1,0.130,abo/B074B184MR abo/B07RP7WHHY abo/B0753QRL18 abo/B07T25P4J2 abo/B07WRZZDSB,abo/B073RM3F6H abo/B073P1BJ9G abo/B073P1J9G1 abo/B073NZPP4V abo/B089MX431C
+stow,run_e9f965dd6c,,1,0.103,arc/band_aid_tape abo/B07YDJTBCS hilo/T227 abo/B07CZW75GM hilo/L136,arc/laugh_out_loud_jokes abo/B07CJSRSJ8 hilo/T211 abo/B079P86M82 arc/hinged_ruled_index_cards
+stow,run_ea167a9ae0,,0,0.106,abo/B08BX5S1K4 abo/B07TJK1LK3 abo/B074B184MR abo/B07X25VZJS abo/B0051U0DBU,abo/B073P1HZPF abo/B071GF3QRN abo/B08C39TTZK abo/B089MW1JD3 abo/B08BGKRYG9
+stow,run_ea7427f814,,0,0.105,hilo/H303 abo/B088RM155V abo/B07VM19MD8 abo/B08BX5S1K4 hilo/H503,arc/toilet_brush abo/B08C3D7Z1J abo/B07B8MTV4L abo/B08F7X5LZ1 hilo/M003
+stow,run_ead232803e,,0,0.099,household/view_master met/449132 asos/resealable_bags met/30397 hilo/O206,hilo/T012 met2/447423 asos/crackers met2/24140 asos/toilet_cleaner
+stow,run_ecec75a351,,0,0.124,abo/B07GQJ51K4 hilo/F315 hilo/H321 household/chip_clip met/444988,abo/B01NAL0NKU arc/plastic_wine_glass hilo/M506 household/big_elephant met/771051
+stow,run_ed5ddb022a,,0,0.097,hilo/H321 hilo/O206 abo/B074F2X57Q asos/resealable_bags household/google_cardboard,asos/bathroom_cleaner hilo/T008 abo/B07QKCPY4Q hilo/L007 hilo/T012
+stow,run_ee7450b4e3,,1,0.115,abo/B07X25PYYQ abo/B07SPWRVZM asos/resealable_bags abo/B0051U0DBU abo/B07TLYTDXF,abo/B08989RSXY abo/B074MH16GD asos/noodle_cup abo/B073P1S8VQ abo/B074M992K3
+stow,run_ee80755988,,0,0.103,hilo/H321 hilo/M505 hilo/M535 abo/B084415L9D asos/tea,asos/bathroom_cleaner hilo/C601 household/headphones abo/B074T9CRLQ hilo/T012
+stow,run_f02c676027,,0,0.131,abo/B087MG3G76 abo/B07YF2C93C abo/B07FB5K31R abo/B07GSV9D7G hilo/O409,abo/B081FDPVG6 abo/B0886QNFG1 abo/B07DR4JRV2 abo/B07ZDQF16D household/back_scratcher
+stow,run_f0768ab71d,,0,0.099,hilo/H321 asos/resealable_bags abo/B07ZKRBD6X abo/B06ZZC7BYW abo/B074MGLHDT,hilo/M006 hilo/F319 abo/B07H3CH1SK abo/B074MFQVMW abo/B073P1H6KJ
+stow,run_f1185a7e3d,,0,0.121,abo/B07W3BHNCM abo/B081DDZ21V hilo/L224 abo/B07TFYBHBQ abo/B08441QDQD,abo/B07Z11DGQ8 abo/B08BLFCRPV household/back_scratcher abo/B07WXC86M5 abo/B07NRK948N
+stow,run_f2efc3f6b3,,0,0.105,hilo/L002 abo/B07PVHXZNX hilo/L008 abo/B084411CGP abo/B07CH5MK47,hilo/F319 abo/B075Y8WCVH asos/dishwashing_liquid abo/B07DGTN7ZX abo/B075HWMC6S
+stow,run_f300a6ecdf,,0,0.118,abo/B083KQ3QT3 abo/B07NYQZJZY abo/B083KP3CGT abo/B00ASEO13A abo/B07QBD2SMM,abo/B07XFWWS4J abo/B076VCNK9Q abo/B075Y98L4V abo/B074H7LF99 abo/B074H6X5WK
+stow,run_f426c5a943,,1,0.107,met/444611 abo/B077RYZYGT hilo/L008 met/30397 abo/B00ASEYBO4,met/2585 abo/B07CFLDV18 asos/water_crackers met2/31828 abo/B08989RSXY
+stow,run_f473a13357,,1,0.111,met/449132 hilo/H525 household/ivans_phone abo/B074MGT363 arc/duct_tape,met/7201 arc/colgate_toothbrush_4pk hilo/C418 abo/B074H6R39N asos/hazelnut_spread
+stow,run_f4cceee270,,0,0.098,abo/B07B8PXJJW met2/710313 abo/B0051U0DBU hilo/O208 met/468632,abo/B0821YFQVQ met/448235 abo/B07T2DFWLK hilo/H407 met/444574
+stow,run_f7d78f46cd,,0,0.093,asos/medistrips abo/B07YF2Q7YX hilo/T100 abo/B07YX7DQX9 hilo/L224,hilo/T211 abo/B074VBL8R9 household/kitchen_knife abo/B07QNTRNGW household/wooden_train_track
+stow,run_f7fa3bc2c8,,0,0.087,abo/B074MGT363 abo/B084HYW8QR met/449132 met2/815474 household/disk_drive,abo/B07RGQSZ7G abo/B082Q1ZKD3 met2/464390 met/449569 arc/measuring_spoons
+stow,run_f8d56cbb92,,0,0.117,hilo/M333 abo/B083KP221C hilo/H321 abo/B074H5J3LG met2/502538,hilo/H414 abo/B071KGK7R1 asos/stacked_chips abo/B0812LPCBK met2/22316
+stow,run_f9261b0ba9,,1,0.116,abo/B083KNYKMN abo/B083KNLJGF abo/B086QGWD28 abo/B0051U0DBU abo/B08GM8X7ZH,abo/B0898926RR abo/B073P63RQG abo/B074MGT7GY abo/B073P14CBH abo/B07PSP856Z
+stow,run_f935e17486,,0,0.118,abo/B07YFYCB8C abo/B0051U0DBU hilo/O208 abo/B001TODUXA abo/B07TNVLZRQ,abo/B078JMXRGC abo/B07GVVF8RC hilo/H533 abo/B08155X8T7 abo/B07YCYZQVS
+stow,run_fd8e2d4074,,0,0.096,abo/B083KNYKMN abo/B07YK5WRFD abo/B07NWWHK1J abo/B073ZF736S abo/B077RYZYGT,abo/B074H577W3 abo/B08989CZS2 abo/B086B57L4X abo/B073P1H6KJ abo/B074MHFNHF
+stow,run_fdcae11aca,,0,0.107,hilo/L008 hilo/H525 abo/B07D574SSQ met2/23192 abo/B08441B3D3,household/big_elephant asos/condensed_milk abo/B073RN9X54 met/7201 abo/B074MFFYTV
+stow,run_fe28c4bf56,,0,0.119,hilo/L224 met/7562 met2/7364 household/disk_drive household/tape_measure,household/back_scratcher met/5413 met2/31356 household/small_elephant asos/electrolyte_tablets
+stow,run_fe3716db9f,,0,0.096,abo/B07H8FW7FB met/17796 hilo/H321 met2/39433 abo/B01MCY00G6,abo/B07Y9YCZGH met/447130 hilo/L004 met/452408 abo/B07DGQZ15M
+stow,run_ff7c18efb6,,1,0.116,abo/B0827CR4H9 abo/B088SBXHNL abo/B07WRZZDSB abo/B07VZNPXK3 abo/B001TODUXA,abo/B01IAR6VAM abo/B07SCNS94J abo/B071GKY7HW abo/B073P1JP14 abo/B01MRBH6IK
+met2,1030,buckle,0,0.147,met2/465204 met2/446256 met2/468364 met2/891662 met2/444851,met2/453507 met/448366 met2/446051 met2/451899 met/445351
+met2,1031,buckle,0,0.146,met2/465204 met2/468364 met2/446256 met2/891662 met2/446158,met2/453507 met2/446054 met2/446056 met2/447344 met/448362
+met2,189792,faucet,0,0.178,met/471287 met/189759 met/468632 met2/33986 met2/464390,met2/24159 met/200197 met2/23100 met2/751258 met2/31927
+met2,192028,mask,1,0.106,met2/32035 met2/31978 met/448175 met/451636 met/447240,met/20425 met/236192 met/8376 met/204984 met/8419
+met2,193578,standing cup,0,0.198,met/204926 met/204933 met2/238311 met/232222 met/202942,met2/23106 met2/25389 met/453364 met/451847 met2/24166
+met2,199771,mantel clock,0,0.104,met2/204013 met/6802 abo/B073G947WP met/1029 met/186490,met2/27128 met2/27588 abo/B071ZJ6CD5 met/239363 met2/24678
+met2,202950,pincushion,0,0.176,met/202943 met/447621 met/205035 met/444549 met2/444609,met/444775 met2/25000 met/453304 met/770918 met2/447423
+met2,202952,snuffers tray,0,0.152,met2/7571 met/5790 met/205035 met/202943 met/834009,met/444780 met/444749 met/447610 met2/31828 met2/502962
+met2,203377,perfume vase,0,0.183,met/203612 met/232706 met2/771034 met/623468 met/204933,met2/31821 met2/27104 met2/27123 met2/26521 met2/464602
+met2,203386,groupt,0,0.134,met/205296 met/203612 met/623468 met2/771034 met2/446647,met2/25400 met2/24828 met2/26456 met/2150 met2/27126
+met2,204923,communion cup,0,0.133,met/7199 met/447962 met/444543 met/444535 met2/204931,met2/23178 met2/31978 met/909626 met2/23166 met2/23163
+met2,204936,wine cistern,1,0.163,met/6802 met/186608 met/200583 met/1029 abo/B073GBFBS8,met2/25387 met/239363 met2/26448 met2/27591 abo/B07HJW2PYQ
+met2,21974,helmet all'antica,0,0.179,met2/24997 met2/32054 met2/22775 met2/26456 met2/24996,met/239362 met/2150 met/3573 met/623468 met/364
+met2,21977,turban helmet,0,0.178,met2/24997 met2/26603 met2/21987 met2/24996 met2/23227,met/8793 met/236749 met/239356 met2/26831 met2/464602
+met2,21980,reinforce for a helmet (gupfe),0,0.142,met/236593 met/770917 met/204933 met/202942 met/451882,met2/32066 met2/24146 met2/659126 met/7999 met/9783
+met2,21985,jousting helm,1,0.183,met2/21989 met2/24997 met2/27128 met2/685229 met2/24996,met2/203344 met/728079 met2/204013 met/239362 met/200583
+met2,21988,bascinet,0,0.187,met2/27636 met2/25099 met2/27656 met2/24069 met2/23227,met/8427 met/623498 met/455068 met/9774 met/8414
+met2,22080,mask (sōmen),1,0.163,met2/24175 met2/32036 met2/32035 met2/31978 met2/24163,met/795 met2/22220 met/3303 met/450404 met/444574
+met2,22181,gorget,1,0.153,met2/26597 met2/22775 met2/27636 met2/26563 met/236593,met/2152 met/8793 met/15660 met/8428 met/2056
+met2,22235,cabasset,0,0.145,met2/21987 met2/24069 met2/26505 met2/26597 met2/32136,met/469949 met/446652 met/770916 met/471291 met2/208910
+met2,22238,morion,1,0.156,met2/24996 met2/24997 met2/26597 met2/32054 met2/22231,met/200583 met/8793 met/623475 met/232706 met/236756
+met2,22293,breastplate,1,0.163,met2/24796 met2/22775 met2/22318 met2/25120 met2/22774,met/239362 met/912990 met/623478 met/623470 met/771027
+met2,22302,left pauldron (shoulder defense),1,0.154,met2/22775 met2/26597 met2/23087 met2/24809 met2/35691,met/239362 met2/464602 met/8793 met/912990 met/771027
+met2,22313,codpiece,0,0.160,met2/23095 met2/33986 met/204926 met2/23275 met/451714,met/451821 met2/25000 met/444783 met/444990 met/444770
+met2,22317,breastplate,1,0.163,met2/23145 met2/22775 met2/26456 met2/623095 met2/34271,met/623469 met2/189637 met/239355 met2/31821 met2/197225
+met2,22348,left gauntlet,0,0.180,met2/23275 met2/23276 met2/35846 met2/662438 met/444479,met/447184 met/449504 met/7999 met/446906 met/770991
+met2,22457,helmet (shokakutsuki kabuto),1,0.161,met2/32054 met2/26505 met2/25390 met2/21987 met2/26597,met/463419 met/239356 met/771027 met/239357 met/236593
+met2,22458,cuirass of a tankō,0,0.181,met2/21989 met2/35691 met2/35826 met2/685229 met2/23145,met2/203344 met/770916 met/728080 met/3573 met/623468
+met2,22460,mask (sōmen),0,0.159,met2/31971 met2/31979 met2/31978 met2/32027 met2/24176,met/8383 met/447077 met/7101 met/447950 met/770958
+met2,22655,"bell, probably for a horse harness",0,0.129,met/452061 met2/29294 met/453402 met/453284 met/834009,met2/236944 met/7201 met/770990 met/946 met/5512
+met2,22709,helmet (shokakutsuki kabuto),1,0.171,met2/26603 met2/684492 met2/27638 met2/21987 met2/24997,met/8416 met2/6820 met/658719 met/2056 met/239362
+met2,22739,mask,0,0.153,met2/32030 met2/32020 met2/24176 met2/32036 met2/26563,met2/22217 met/487474 met2/23168 met/2537 met/8416
+met2,22843,breastplate,1,0.184,met2/35691 met2/23144 met2/22775 met2/34261 met2/24809,met2/464602 met/8793 met2/189637 met/200583 met2/31806
+met2,22847,breastplate,0,0.157,met2/23145 met2/22775 met2/22318 met2/26456 met2/35691,met/203612 met/239362 met2/203344 met/239358 met/202194
+met2,22859,burgonet,1,0.165,met2/35826 met2/26602 met2/685229 met2/32053 met2/26429,met/8793 met/200583 met/236756 met/448264 met/364
+met2,22860,sallet,1,0.138,met2/24997 met2/26597 met/468633 met2/26563 met/204933,met2/34269 met/15660 met2/27077 met/9782 met2/27149
+met2,22901,armet,1,0.154,met2/22775 met2/23087 met2/24809 met2/34261 met2/24997,met2/189637 met/239362 met/204937 met/200583 met/8793
+met2,22998,breastplate,1,0.180,met2/24796 met2/25120 met2/22775 met2/26456 met2/27103,met/239362 met/239355 met/912990 met/623468 met/823195
+met2,23054,close helmet,1,0.169,met2/35826 met2/26456 met2/23087 met2/24997 met2/685229,met/8793 met/236756 met/239362 met/3573 met/239355
+met2,23092,war hat,1,0.163,met2/22775 met2/34261 met2/22885 met2/27116 met2/24997,met/8793 met/239362 met/200583 met/198948 met/204937
+met2,23098,defense for the left forearm (vambrace),1,0.219,met2/23275 met2/23256 met2/35846 met2/23106 met2/23163,met/453364 met/909626 met/452922 met/449680 met/453363
+met2,23107,forearm defense (vambrace),1,0.155,met2/23275 met2/23115 met2/35846 met2/29305 hilo/M532,met/909626 met2/31831 met2/24163 met2/502538 household/keyboard
+met2,23128,upper arm defense (rerebrace),1,0.208,met2/23275 met2/35846 met2/23256 met2/23113 met2/27649,met/451181 met/8406 met/444766 met/444802 met/909626
+met2,23158,gauntlet for the right hand,0,0.167,met2/32362 met/453198 met2/23275 met/447962 met2/35846,met/795 met/4398 met/7968 met2/204931 met/5821
+met2,23172,elbow defense (couter),1,0.170,met2/23275 met2/23095 met2/23109 met2/35846 met2/27649,met/445243 met/487350 met/771045 met/444766 met/454003
+met2,23173,elbow defense (couter),1,0.168,met2/23275 met2/35846 met2/23256 met2/23095 met2/27649,met2/502280 met/451377 met/452082 met/487350 met2/32044
+met2,23183,elbow defense (couter),0,0.153,met2/35846 met2/23095 met2/23256 met2/32022 met2/27649,met/445243 met/447075 met/447749 met/449504 met/444877
+met2,23216,helm for the joust of peace (stechhelm),1,0.174,met2/27128 met2/35826 met2/27103 met2/623095 met2/34276,met2/197225 met/8793 met/623474 met/623469 met/239355
+met2,23232,armet,1,0.179,met2/24997 met2/35826 met2/35691 met2/26597 met2/26445,met/239362 met2/31806 met/9478 met2/771034 met2/241947
+met2,23281,right knee defense (poleyn),0,0.158,met2/27638 met2/27648 met2/23275 met2/27650 met2/35846,met/8416 met2/24174 met/771006 met/1535 met/444990
+met2,238821,shield,0,0.124,met2/22318 met/6802 met2/31811 met2/24996 met2/26831,met2/22158 met2/27588 met/623478 met2/26457 met2/34323
+met2,238970,potpourri vase,0,0.215,met/203612 met/727155 met2/771034 met/623470 met/205296,met2/26509 met2/25394 met2/26545 met2/25120 met2/24678
+met2,239491,jardinière,0,0.153,met/206832 met/451336 met/727155 met/448253 met/481003,met2/27657 met2/32048 met2/23239 met2/24173 met2/22217
+met2,24021,helmet,0,0.167,met2/26603 met2/24996 met2/21987 met2/25591 met2/24997,met2/24146 met/239362 met/15660 met/8414 met2/27081
+met2,24040,helmet,0,0.148,met2/32054 met2/21987 met2/23227 met2/22247 met2/684492,met/232706 met/15660 met/623475 met/204937 met/9782
+met2,24043,helmet,0,0.147,met2/22158 met2/26456 met2/22775 met2/26602 met2/685229,met/623477 met/236756 met/204937 met/3573 met2/31813
+met2,24076,helmet,0,0.137,met2/21987 met2/26563 met2/26597 met2/25591 met/204933,met/2791 met/237750 met/2150 met/468634 met/2152
+met2,24144,mask (sōmen) with gorget,1,0.180,met2/24168 met2/24176 met2/24158 met2/31975 met2/24069,met/3303 met/471287 met/9774 met/658719 met/8428
+met2,24145,mask,1,0.171,met2/24158 met2/24168 met2/31975 met2/24163 met2/24069,met/5876 met/771033 met/451822 met/451766 met/8412
+met2,24148,mask (sōmen) with gorget,1,0.186,met2/32035 met2/32036 met2/31976 met2/24176 met2/24159,met/8377 met2/238311 met/8412 met/770913 met/2537
+met2,24149,mask (ho-ate) with gorget,1,0.170,met2/32035 met2/32036 met2/24142 met2/31976 met2/24159,met/8407 met/5821 met/7999 met/8397 met/8406
+met2,24154,half mask (menpō),0,0.175,met2/24167 met2/24142 met/447962 met2/31978 met2/31980,met/771052 met/487563 met/444802 met/7101 met/771007
+met2,24156,half mask (menpō),1,0.170,met2/32028 met2/24142 met2/32035 met2/27648 met2/32027,met/770968 met/2730 met/8374 met/8419 met2/502538
+met2,24157,chin mask (ho-ate) with gorget,0,0.166,met2/23095 met2/32024 met2/33986 met/448729 met2/35846,met/452522 met/444545 met2/7571 met/455080 met/4397
+met2,24160,half mask (menpō),0,0.166,met2/24167 met2/32362 met2/31978 met2/35846 met/453198,met/2719 met/771073 met/236192 met/4397 met/453651
+met2,24172,half mask (menpō) with gorget,0,0.171,met2/32036 met2/32035 met2/24142 met2/31976 met2/22469,met/7999 met/8377 met/205677 met/8373 met2/444568
+met2,24177,half mask (menpō) with mail gorget,0,0.181,met2/32035 met2/32036 met2/24142 met2/31976 met2/31975,met/451377 met/454863 met2/238311 met/8398 met/8423
+met2,242128,banquet scene,0,0.139,met2/241947 met2/446647 met/448264 met2/241873 met/236756,met2/22213 met/232706 met/8421 met/770913 met2/26843
+met2,242229,"footstool, votive",0,0.145,met2/241947 met2/446647 met/444892 met/447240 met/201633,met2/22774 met/204985 met/727155 met2/22469 met2/22213
+met2,242238,model of a chariot,0,0.110,met/444879 met/447240 met/468384 met/451636 met/770981,met/823190 met/239014 met/770958 met2/32045 met/194885
+met2,242251,"hand, right, holding libation bowl",1,0.131,met/453204 met/447241 met/451358 met/453198 met/447225,met/787 met/8359 met/205677 met/8383 met/795
+met2,242257,"hand, left",0,0.134,met/444479 met/451714 met/452408 met/448729 met2/451741,met/2722 met/2585 met/7377 met/770918 met/238983
+met2,24245,neck guard (nodowa),0,0.106,met/451942 met/446908 met/448017 met/447241 met/447463,met2/23130 met2/662438 met/447950 met/823193 met2/23127
+met2,243607,ring with scarab,0,0.182,met2/243577 met2/444818 met2/446256 met2/468363 met2/453655,met/448362 met/449531 met/200405 met2/3087 met/448359
+met2,244029,lamp enclosed in shrine,1,0.156,met2/446647 met2/241873 met2/241947 met/448264 met/447240,met/771027 met2/27650 met2/26506 met/770914 met/8419
+met2,24579,war hat,0,0.158,met2/24996 met2/21987 met2/33562 met2/32054 met2/26563,met2/27115 met/2056 met/3573 met2/24795 met/8794
+met2,24685,helmet (spangenhelm),1,0.178,met2/26597 met2/24997 met2/24996 met/444892 met2/24069,met/2135 met2/27119 met2/26457 met/8333 met/8412
+met2,24692,barbute,1,0.172,met2/23236 met2/24686 met2/34259 met2/27116 met2/26455,met/468634 met/201633 met/204937 met/198948 met/232706
+met2,24698,hungarian-style shield,0,0.096,met/623479 met/239363 met2/27128 met/500001 met/205296,met/203878 met/186608 met2/22999 met/186490 met2/203344
+met2,24900,helmet (sallet),1,0.185,met2/26563 met2/26597 met2/24997 met2/27636 met2/23227,met/658676 met/660597 met/8793 met/451822 met2/464602
+met2,24963,helmet,1,0.180,met2/23227 met2/26597 met2/27656 met2/32054 met2/27636,met/2150 met/2135 met/451882 met/239356 met2/208910
+met2,24993,electrotype,1,0.170,met2/22775 met2/24997 met2/32054 met2/22885 met2/23087,met2/189637 met/239362 met/232706 met/236756 met/202194
+met2,25007,dagger (kard),1,0.156,met2/34077 household/kitchen_knife met2/32261 hilo/C433 met/31605,met2/29274 hilo/L107 met/444962 hilo/L109 met/7201
+met2,25097,war hat,1,0.167,met2/24997 met2/24996 met2/21983 met2/26508 met2/26602,met/204937 met/728079 met/239362 met/8793 met/3573
+met2,25369,saber,0,0.142,met2/33986 met2/31835 met/452673 met2/634496 met2/464390,met/444780 met2/502962 met2/7885 met/7202 met/454698
+met2,25376,pate defense,1,0.167,met2/27636 met2/32053 met2/32054 met2/27656 met2/23227,met/444763 met/623475 met/463419 met/236749 met/9603
+met2,25401,saddle,0,0.139,met/203878 met2/33657 abo/B0896H1V8T met/6802 met2/27114,met/6779 met/200583 abo/B07QBQF5CM met2/623500 met2/23091
+met2,25402,saddle,0,0.080,met2/22285 met/203878 abo/B0896H1V8T abo/B073GBFBS8 abo/B0719STLRW,met/6779 met/239363 abo/B0824F3ZXK abo/B07HSH22K8 abo/B0824DZTZF
+met2,25590,vajracarya priest's crown,1,0.180,met2/26563 met2/32054 met2/26597 met2/24997 met2/21987,met/8421 met2/23142 met/239487 met/8793 met/239356
+met2,25824,helmet (hachi),1,0.164,met2/21987 met2/24997 met2/32054 met2/26597 met2/26505,met/239356 met/239362 met/2150 met/770916 met/239357
+met2,26434,burgonet,1,0.185,met2/24997 met2/22775 met2/26602 met2/32054 met2/26597,met/239362 met2/31806 met/3573 met/232706 met/2150
+met2,26447,helmet,0,0.189,met2/35691 met2/24997 met2/26603 met2/24996 met2/32054,met/15660 met/8793 met/451882 met2/33657 met/771027
+met2,26449,helmet crest,0,0.120,met/447962 met/471287 met/468632 met/447087 met/444543,met2/23166 met2/27649 met2/23161 met2/23168 met2/23174
+met2,26450,comb morion,1,0.150,met2/26521 met2/22885 met2/27162 met2/33562 met2/24997,met/239362 met/364 met2/189637 met/236756 met2/241947
+met2,26452,sallet,0,0.162,met2/21987 met2/26603 met2/26505 met2/24997 met2/32054,met/236593 met2/208910 met2/771034 met/8793 met/468633
+met2,26453,sallet,0,0.157,met2/21983 met2/21987 met2/24997 met2/26602 met2/22775,met/8793 met2/464602 met/912990 met/728080 met/204937
+met2,26504,armet with mask visor,1,0.161,met2/35826 met2/24997 met2/32054 met2/27092 met2/22885,met/239362 met2/31806 met/239356 met2/189637 met/8793
+met2,26514,comb morion,1,0.154,met2/26443 met2/27825 met2/24997 met2/26521 met2/33562,met/203612 met/239362 met2/26831 met/364 met/3573
+met2,26516,comb morion,1,0.173,met2/24997 met2/24996 met2/35826 met2/26597 met2/24686,met/728080 met/3573 met2/31806 met/2135 met/2150
+met2,26540,cabasset in late 16th century style,1,0.155,met2/32053 met2/23227 met2/21987 met2/24069 met2/32054,met/660597 met2/23142 met/239359 met/240160 met/771027
+met2,26543,barbute in 15th century style,1,0.172,met2/32053 met2/32054 met2/24069 met2/27638 met2/26638,met/15660 met/202194 met/209417 met/445346 met/8333
+met2,26550,collar plate for a helmet,0,0.149,met2/444568 met2/24673 met/202942 met2/32035 met2/32362,met/448970 met/471291 met/239510 met/449128 met/449125
+met2,26575,breastplate,1,0.132,met2/27098 met2/21984 met2/23145 met2/26456 met2/26521,met/623469 met/236756 met/239355 met2/31821 met2/31783
+met2,26628,helmet (rmog),0,0.159,met/444593 met/451946 met2/26603 met/444543 met/446268,met/1535 met2/27650 met2/751402 met2/29308 met2/23161
+met2,26630,stirrup,0,0.207,met2/29294 met2/29297 met/7087 met2/29304 met/834009,met2/447441 met2/815450 met2/447436 met/451941 met/2655
+met2,26830,shield (targone),0,0.140,met2/31813 met2/446647 met2/31783 met2/24996 met2/189637,met2/26511 met2/22223 met2/26517 met/3573 met2/27105
+met2,26832,mace or club (mazzacorto),0,0.111,met/451942 met/453204 hilo/C516 met2/31499 met/447463,met/770918 met/7968 hilo/H406 met2/23275 met/205066
+met2,26917,helmet,1,0.169,met/444593 met2/24069 met2/32054 met2/26597 met2/23227,met2/27657 met/8364 met2/241947 met/2152 met/2150
+met2,26922,cantle plate of a saddle,0,0.161,met2/35691 met2/32054 met2/24673 met2/24686 met2/24997,met/2150 met/9603 met/2152 met/770916 met2/27105
+met2,27019,shield for the field or tournament (targe),0,0.155,met2/446647 met/448264 met/451882 met/201633 met/455068,met/236594 met/468634 met2/6820 met2/27104 met/8412
+met2,27080,siege helmet,1,0.157,met2/22775 met2/685229 met2/35890 met2/26602 met2/26443,met/8793 met/623468 met/236756 met/728080 met/239355
+met2,27084,siege helmet,1,0.158,met2/23087 met2/22885 met2/34261 met2/26428 met2/27116,met/8793 met/728079 met/200583 met/198948 met/728080
+met2,27090,lobster-tail burgonet,1,0.164,met2/26443 met2/21989 met2/34261 met2/26521 met2/27116,met/236756 met/623471 met/200583 met/198948 met2/31806
+met2,27095,morion,1,0.145,met2/22885 met2/35826 met2/26441 met2/23087 met2/21983,met/8793 met/3573 met/236756 met/204937 met/364
+met2,27102,closed burgonet,1,0.172,met2/35826 met2/27128 met2/22885 met2/26456 met2/23087,met/8793 met2/203344 met/239362 met/203612 met2/189637
+met2,27122,sallet,1,0.165,met2/34275 met2/25390 met2/26443 met2/27116 met2/32054,met/232706 met/202194 met2/31813 met/239362 met/912990
+met2,27306,wheellock pistol,1,0.119,met/186490 met/6802 abo/B073G947WP met2/34271 met2/21972,met/500001 met2/197225 abo/B07V466VBH met2/27128 met2/27126
+met2,27336,shield boss,1,0.135,met/444543 met/806 met2/444568 abo/B00GAXLLXQ met/447240,met/770924 met/445241 met2/32045 abo/B07NR3LF25 met2/32026
+met2,27399,helmet,1,0.173,met2/27636 met2/23227 met2/21987 met2/32053 met2/27656,met/209417 met2/241947 met/201633 met/623476 met2/208910
+met2,2748,cruet stand,1,0.165,met2/2747 met/2059 met/8794 met/7999 met2/6820,met/455068 met/487563 met/448971 met2/32035 met2/23239
+met2,2749,cruet stand,1,0.173,met2/2747 met/8794 met/9603 met/2059 met2/444568,met2/31972 met2/444623 met2/34277 met2/32071 met/444888
+met2,27585,helmet (suji-kabuto),0,0.132,met2/22158 met2/26456 met2/27825 met2/35890 met2/26602,met2/203344 met/203612 met/728080 met/236756 met/239362
+met2,27589,helmet bowl,0,0.146,met2/24069 met2/684492 met2/21987 met2/27648 met2/26563,met/8416 met/8364 met/2056 met/771007 met/445346
+met2,27593,war hat (jingasa),0,0.112,met2/26597 met2/21987 met2/26505 met2/32054 met2/684492,met2/27636 met/8414 met2/34277 met/912990 met2/663054
+met2,27594,war hat (jingasa),0,0.119,met2/21987 met2/25099 met2/24069 met2/23227 met2/32053,met2/24849 met/209417 met/8364 met/770916 met2/22223
+met2,27637,lower plate of a bascinet,1,0.180,met2/23275 met2/35846 met2/21987 met2/27656 met2/23227,met/205677 met2/823192 met2/27587 met/444763 met2/27120
+met2,27651,visor,1,0.191,met2/27638 met2/27648 met2/24168 met2/24176 met2/35846,met/451882 met/448265 met/444877 met/446268 met/771033
+met2,27724,powder flask,0,0.143,met2/31830 met2/34077 met/31605 met2/29294 met2/770943,met2/447436 met2/447450 met/2724 met/7202 met/447674
+met2,27805,helmet,1,0.158,met2/21987 met/236593 met2/24996 met2/23227 met2/32054,met/623476 met/2791 met2/34800 met2/241947 met2/34259
+met2,27807,helmet,1,0.176,met2/26603 met2/32054 met2/26505 met2/21987 met2/24997,met/236749 met/771027 met/8426 met/471291 met2/26831
+met2,29278,stirrup,0,0.158,met2/634496 met2/23192 met2/29284 met2/33986 met2/29300,met2/451790 met/2729 met/449127 met/487350 met/770990
+met2,29286,stirrup,0,0.141,met2/444648 met/8809 met2/29274 abo/B00EPBAKLO met2/445358,met2/31824 met/454692 met/454693 abo/B074MFT2M1 met/454691
+met2,29292,stirrup,0,0.157,met2/444648 met2/634496 met2/23192 met2/29275 met2/33986,met2/447460 met2/31830 met2/447163 met2/502630 met/2585
+met2,29296,stirrup,0,0.149,met2/23115 met2/634496 met2/33986 met/452673 met2/29288,met/444880 met2/31830 met/487350 met2/31831 met2/453654
+met2,29299,stirrup,0,0.183,met2/634496 met2/29276 met2/33986 met2/29289 met2/23192,met/444749 met2/770943 met/4396 met/454758 met/2724
+met2,29301,stirrup,0,0.169,met2/29294 met2/23115 met2/29297 met2/310687 met2/444648,met/770990 met2/815450 met2/31826 met/31605 met2/31824
+met2,29309,stirrup,0,0.140,met/468632 met/447087 met2/32362 met2/35846 met/448235,met2/27649 met/795 met/451181 met/7999 met/449504
+met2,29311,stirrup,0,0.162,met2/29294 met2/29276 met2/29298 met/7086 met/834009,met2/451790 met/31605 met2/447460 met2/464390 met2/447423
+met2,29558,stirrup,1,0.194,met2/32362 met2/21987 met2/32054 met2/26563 met2/26597,met/7199 met/8414 met2/34275 met2/751402 met/660597
+met2,30160,tiger's claw (bagh nakh),0,0.115,met2/445358 met/454692 hilo/L410 met2/29277 hilo/L003,met/446086 met/448357 arc/ticonderoga_pencils met2/447439 asos/condensed_milk
+met2,30162,tiger's claw (bagh nakh),0,0.130,met2/445358 hilo/L432 met/454690 met/8750 met2/25008,met2/447434 hilo/L109 met/448357 met2/29421 met2/452732
+met2,30769,spearhead,1,0.131,met2/31927 met2/31835 met2/31746 hilo/C516 met/31605,met/770990 met2/770943 met2/447442 hilo/M506 met/5790
+met2,30808,axe,1,0.125,met2/35846 hilo/L423 met2/23100 met2/31497 met2/23126,met/453364 asos/crisp_bread met/451700 met/8391 met/446192
+met2,31410,guarded dagger (katar),1,0.142,met2/31497 met2/26563 met2/35846 met2/837724 met2/444568,met/444888 met/8364 met/447818 met/922608 met/448970
+met2,31474,dagger (katar),0,0.144,met2/23115 met2/31927 met2/29297 met2/29294 met2/23131,met/202944 met2/451790 met2/31831 met/2729 met2/31828
+met2,31475,dagger (katar),1,0.149,met2/31499 met2/31414 met2/27660 met2/25000 met2/33619,met/444480 met/451358 met/771051 met2/7571 met/446904
+met2,31477,dagger (katar),1,0.135,met2/30159 met2/29294 met2/445358 met2/31927 met2/31746,met/448354 met/770990 met/453244 met/444880 met/7202
+met2,31501,dagger (katar),0,0.119,met2/31414 met2/29307 met2/29308 met2/23179 met2/32362,met/453305 met/444535 met/451768 met/451636 met/451378
+met2,31521,dagger (katar),0,0.113,met2/21987 met2/26563 met2/33677 met2/23227 met2/25099,met/2791 met/451822 met/623475 met/770916 met/8385
+met2,31524,dagger (katar),0,0.138,met2/33986 met/31605 met/189759 met2/31830 met2/23115,met/692623 met/447674 met/2722 met/449127 met2/815450
+met2,31722,dagger (bichuwa),1,0.157,met2/31746 met2/31835 met2/30159 met2/23132 met2/31927,met2/447442 met2/447423 met2/770986 met2/447429 met/453182
+met2,31730,dagger (katar),1,0.148,met2/25000 met2/31499 met2/23184 met2/23115 met2/31414,met2/205039 met/446262 met/770918 met/444749 met/451379
+met2,31735,dagger (katar),1,0.143,met2/31497 met2/31414 met2/26563 met2/35846 met2/23275,met/447184 met/451752 met/2138 met2/502537 met/771006
+met2,317801,nose ornament,0,0.131,met2/23192 met2/444648 met2/29421 met/446005 hilo/C418,met/444749 met/2683 met/446086 met2/771049 arc/irish_spring_soap
+met2,317811,nose ornament,0,0.155,met/446680 met/2067 met2/451004 met2/29421 met/451704,met/448359 met/449531 met2/7364 met2/771049 met2/31356
+met2,31789,shield,0,0.120,met2/31813 met2/23144 met2/27114 met2/26831 met2/31811,met/728079 met2/22234 met2/25416 met2/27111 met2/34271
+met2,31796,shield,0,0.118,met/201633 met2/189637 met2/24673 met/9603 met2/446647,met/236594 met2/23947 met/468634 met2/27079 met2/464602
+met2,31797,shield,0,0.132,met2/31813 met2/31783 met2/26831 met2/31809 met2/31821,met/200583 met/364 met2/27142 met2/25400 met2/34276
+met2,31807,shield (dhàl),0,0.112,met2/24673 met2/26505 met2/23142 met2/31813 met2/21987,met2/771034 met/202194 met/204985 met/239355 met/623475
+met2,31808,shield,1,0.124,met2/32021 met2/32020 met2/26602 abo/B0813HYLXK met2/26505,met/771008 met/623442 met2/35826 abo/B0735THVKG met2/27124
+met2,31810,shield,1,0.130,met/9603 met/201633 met2/31783 met2/26831 met2/189637,met2/24810 met2/23235 met/728080 met2/27117 met2/22239
+met2,31815,shield,1,0.111,met/236756 met2/31783 met2/26831 met2/189637 met2/24828,met/200583 met/198948 met/728079 met2/24849 met2/35782
+met2,31816,shield,0,0.102,met2/31809 met2/27103 met2/22999 met2/26831 met2/31783,met2/25400 met2/204013 met/205296 met2/27791 met2/25386
+met2,31818,shield,0,0.145,met2/31809 met2/31783 met2/26831 met2/27114 met2/444623,met2/203344 met/239355 met2/23201 met/728079 met/8424
+met2,31836,dagger,1,0.166,met2/31746 met2/34077 met2/31824 met2/31510 met2/31831,met2/502962 met2/447447 met/7202 met2/751258 met/452673
+met2,31880,stirrup,1,0.202,met2/29294 met2/29297 met2/29304 met2/29308 met2/29312,met2/770943 met/30397 met/447316 met/452950 met/446195
+met2,31914,shield (dhàl),0,0.144,met2/24997 met2/446647 met2/32054 met/455068 met2/26505,met2/23091 met/770916 met2/24701 met2/6820 met2/24849
+met2,31974,half mask (menpō),1,0.186,met2/24155 met2/32035 met2/24142 met2/24164 met2/24174,met/451181 met/7212 met/3303 met/451709 met/771001
+met2,31986,cuirass,0,0.167,met2/32054 met2/27103 met/6802 met2/26456 met2/24997,met/202194 met/623473 met2/204013 met/623470 met/239362
+met2,32023,half mask (menpō),0,0.163,met2/31979 met2/31971 met2/31978 met2/24142 met2/24163,met/7101 met/770977 met/451752 met/3303 met2/823192
+met2,32033,half mask (menpō),1,0.182,met2/31979 met2/24175 met2/32041 met2/31978 met2/24151,met/449504 met/3303 met2/823192 met/8359 met/770968
+met2,32034,half mask (menpō),1,0.157,met2/25099 met2/24673 met2/31980 met2/24069 met2/24147,met/8424 met/771027 met/8419 met/18818 met/8428
+met2,32037,half mask (menpō),1,0.189,met2/31979 met2/24176 met2/31978 met2/32027 met2/31980,met/7931 met/8407 met/771052 met/4399 met/823194
+met2,32055,helmet,1,0.128,met2/21987 met2/25591 met2/26603 met2/24996 met/204933,met/239356 met/770916 met/445346 met2/31806 met/9603
+met2,32056,helmet,0,0.162,met/204933 met2/21987 met2/771034 met2/204931 met2/25591,met2/25390 met2/24849 met2/27079 met/236192 met/15660
+met2,32060,helmet,1,0.188,met2/32054 met2/24997 met2/26505 met2/26597 met2/27126,met2/464602 met/912990 met/9478 met/471291 met/463419
+met2,32063,helmet,1,0.171,met2/26563 met2/444568 met/202942 met2/35846 met2/32054,met/4581 met/447147 met/449128 met/823191 met/232706
+met2,32078,helmet,0,0.145,met2/26603 met2/23227 met2/21987 met2/32054 met/236593,met/9783 met/468634 met2/446647 met/239356 met2/24146
+met2,32123,helmet,0,0.165,met2/25099 met2/27648 met2/27638 met2/32053 met2/27749,met/623498 met/8398 met/9783 met/2138 met/467467
+met2,32131,helmet,1,0.159,met2/27650 met2/27638 met2/24069 met2/27648 met2/26563,met/206832 met/237750 met/727155 met/8398 met/9782
+met2,32133,helmet,1,0.164,met2/25099 met2/27638 met2/27650 met2/24069 met2/27648,met/4407 met/467468 met/8419 met/481003 met/448175
+met2,321343,labret,0,0.115,met2/202951 met/453284 met/446005 met/453185 abo/B008HAN5B6,met/448371 met2/447443 met2/447440 met2/771050 abo/B07QVZR947
+met2,32221,saddle,0,0.169,met2/33657 met2/27825 met2/26456 met2/623095 met2/33562,met/8793 met2/27081 met/239355 met/623468 met2/23091
+met2,32259,dagger,0,0.160,met2/34077 met2/31746 met2/31835 met2/31824 met2/30159,met2/447434 met2/29279 met2/29282 met/7202 met2/447429
+met2,327400,vessel,1,0.136,met/468384 met/451711 met/194885 met/7212 met/447962,met/449128 met/446205 met/823194 met/449493 met/770924
+met2,32776,stirrup,1,0.165,met/447962 met/8264 met2/444568 met/823193 met/202942,met/447077 met/453304 met2/27649 met/457759 met2/32026
+met2,32811,frontal plate from a tilting heaume,0,0.200,met2/35691 met2/27656 met2/27113 met2/23144 met2/35826,met/8426 met/8421 met/468633 met/239362 met2/31806
+met2,33675,horse muzzle,0,0.129,met2/21987 met2/26597 met2/32054 met2/23227 met2/25591,met2/464602 met/2150 met/239356 met/239359 met/9603
+met2,33788,powder flask,0,0.167,met/452673 met2/33986 met2/23095 met/444545 met/447962,met2/31826 met/447074 met/770918 met/207539 met/771052
+met2,33791,powder flask,0,0.181,met/444543 met/236593 met/447962 met/450404 met/238576,met2/32040 met2/23236 met2/23170 met2/23178 met2/241873
+met2,34034,armet,1,0.165,met2/23087 met2/26456 met2/26443 met2/27128 met2/22775,met/8793 met/239358 met/623468 met/823195 met2/31806
+met2,34119,visor,1,0.188,met2/27649 met2/27638 met2/27648 met2/23275 met2/24168,met/454003 met/8373 met/444593 met/240150 met/451377
+met2,34186,stirrup,0,0.165,met2/32362 met/447962 met2/35846 met/468632 met/189759,met/445243 met/7968 met/5821 met2/27649 met/451823
+met2,34278,morion,1,0.170,met2/32054 met2/22885 met2/24997 met2/21984 met2/26456,met/463419 met/3573 met/912990 met/8793 met/623468
+met2,35770,helmet (hoshi kabuto),1,0.134,met2/27591 met2/26456 met2/34271 met2/35890 met2/22775,met/1029 met/239358 met2/197225 met/239362 met/8793
+met2,35825,mask visor,0,0.149,met2/24997 met2/32054 met2/26597 met2/22775 met2/24996,met2/31806 met/239359 met2/464602 met/8793 met2/31813
+met2,35953,close-helmet,0,0.188,met2/35826 met2/26428 met2/22885 met2/27128 met2/23087,met2/31813 met/364 met/239362 met/623474 met2/31806
+met2,444596,candlestick base,0,0.175,met2/32054 met2/444568 met2/25591 met2/26597 met2/26563,met2/26457 met2/32041 met/660597 met/468634 met2/208910
+met2,444644,girdle clasp,0,0.149,met/202943 met2/23192 met2/29294 met/456313 met/7087,met/1340 met/770990 met2/447441 met/31605 met/444749
+met2,444650,anklet,1,0.148,met/446680 met/453185 met/453617 met2/451004 met2/448020,met/444838 met2/771050 met/452055 met/446005 met/8750
+met2,444692,ring,0,0.158,met2/446256 met2/468364 met2/446073 met2/465204 met2/446240,met/448362 met/449531 met/444752 met2/3087 met/448359
+met2,444758,sprinkler,0,0.167,met/236593 met/727155 met/660597 met/2056 met/204937,met2/25591 met/206832 met2/208910 met2/23238 met2/23088
+met2,444853,cross,0,0.113,met2/446056 met2/444851 met2/468364 met2/446256 met2/446073,met/916 met/8672 met/5414 met/200405 met/5413
+met2,444871,amulet,0,0.165,met2/446073 met2/468364 met2/444851 met2/446256 met2/465204,met/5414 met/7562 met/444752 met/5413 met/444627
+met2,444943,bracelet,0,0.110,met2/446256 met2/468364 met2/446019 met2/446056 met2/446240,met/5414 met/200405 met/444752 met/5413 met/16309
+met2,445368,vessel stamp,0,0.106,met2/444851 met2/446240 met2/465204 met2/444819 met2/446256,met/447346 met/449531 met/444627 met2/32261 met/455542
+met2,446015,bracelets,0,0.136,met2/446035 met2/444944 abo/B00D87M8YS met/445227 met2/468383,met/456075 met2/447344 abo/B087D51WJX met/5414 met/452783
+met2,446017,bracelet,0,0.119,met2/446038 abo/B00D87M8YS met2/448021 met/445227 met2/444944,met/456075 abo/B06XJBJC51 met/5414 met2/447344 met2/891662
+met2,446027,bracelet,0,0.128,met2/446020 abo/B00D87M8YS met2/446073 met/445227 met2/504532,met/452783 abo/B07QWBL3YX met/448362 met/5414 met/7562
+met2,446029,bracelet,0,0.143,met2/446038 abo/B00D87M8YS met2/468383 met2/444944 met2/448021,met2/447344 abo/B06XJBJC51 met/452783 met/5414 met2/446053
+met2,446037,bracelet,0,0.141,met2/446043 abo/B00D87M8YS met/445227 met2/468383 met2/444944,met/5414 abo/B087D51WJX met/452783 met/449531 met/200405
+met2,446042,bracelet,0,0.139,met2/446073 met2/446012 met2/448021 abo/B00D87M8YS met2/444944,met/448362 met/5414 met/7562 abo/B07VX9RBXC met/5413
+met2,446057,cross,0,0.110,met2/468364 met2/446256 met2/444818 met2/444851 met2/446240,met2/244144 met/916 met/5414 met/449531 met/7562
+met2,446087,measuring cup,0,0.151,met2/452732 met/447461 met2/448020 met/448357 met/452055,met2/25008 met/4771 met/8750 met/454693 met2/857709
+met2,446097,salt cellar,1,0.124,met2/448021 met/447026 met2/446679 met/449407 met/445227,met2/468383 met/444627 met2/32261 met/8750 met2/465394
+met2,446193,slab,0,0.157,met/444886 met/447240 met2/241947 met/451700 met/451636,met/204984 met/467467 met/204937 met/2537 met/8407
+met2,446206,footed bowl,0,0.183,met/444504 met/447149 met/451702 met/447316 met/447463,met2/23184 met2/23130 met2/23133 met2/29302 met2/24164
+met2,446239,earring,0,0.131,met2/465204 met2/446073 met2/446158 met2/468364 met/452783,met2/244144 met/7562 met/444752 met2/31356 met/453244
+met2,446241,pendant,0,0.091,met2/444818 met2/453655 met2/446058 met/445351 met2/468363,met2/465394 met/444752 met/444627 met2/32261 met2/31356
+met2,446252,ring,0,0.120,met2/446240 met2/468364 met2/453655 met2/446056 met2/448021,met/5414 met/200405 met/444752 met/5413 met/444627
+met2,446621,censer,1,0.193,met/452061 met/453284 met/191639 met/447962 met/452507,met2/29281 met2/29291 met2/29302 met/771073 met2/29312
+met2,446979,necklace,0,0.110,abo/B00V6BBIHQ met/8808 met2/202951 met2/451004 met2/444648,abo/B07XHB6N9C met2/447459 met2/447434 met/448359 met/2683
+met2,447023,pin,0,0.119,met2/465204 met2/891662 met2/446158 met/445227 met2/446019,met2/244144 met/444752 met2/504532 met2/771049 met2/771050
+met2,447347,spindle whorl or gaming piece or ornament,1,0.154,met2/446073 met/452811 met/452783 met2/448021 met2/504532,met2/446034 met2/446020 met/7562 met/444752 met/444627
+met2,447426,water filter,0,0.143,met/451655 met2/447442 met/453284 met/452061 met/451481,met/5511 met/9983 met/946 met/447461 met2/31746
+met2,447431,water filter,1,0.159,met/453617 met/451481 met2/448020 met/453284 met/454758,met2/202951 met2/236944 met/446005 met/5511 met/5790
+met2,447448,water filter,0,0.137,met2/448020 met2/504532 met2/447428 met/444962 met/445018,met/8750 met2/3087 met2/25008 met2/32261 met/444627
+met2,447455,water filter,0,0.142,met/444962 met2/448021 met2/504532 met/445018 met/448700,met2/32261 met2/468383 met/444627 met2/3087 met2/25008
+met2,447620,bracelet,0,0.135,met2/451004 met2/444648 met/446680 met2/446157 met2/29294,met2/7364 met2/502962 met/448359 met/5414 met/236508
+met2,447705,tripod,1,0.120,met/444962 met2/815473 met2/504532 met2/448021 met2/447428,met/444838 met/5511 met2/3087 met/5414 met/8673
+met2,447829,spindle,1,0.125,met2/504532 hilo/L432 met/445018 met2/31356 met2/445358,met/444752 arc/fiskars_scissors met2/3087 met2/771049 met/453244
+met2,447964,rim,0,0.141,met2/32362 met2/23095 met2/35846 met2/23111 met/205035,met/7931 met/452522 met2/32044 met/771051 met/9359
+met2,448019,seal,1,0.120,met/444962 met/445018 met2/451004 met/448700 met/446680,met2/3087 met2/32261 met/8673 met/16309 met/444627
+met2,448022,seal,1,0.120,met/446680 met/444962 met2/815473 met/448700 met2/504532,met2/3087 met2/32261 met/5511 met/16309 met/444627
+met2,448869,handle,0,0.139,met2/31356 met2/448020 met2/34077 met/445018 met/444962,met/8807 met/8673 met/946 met/16309 met2/3087
+met2,449192,pin,1,0.111,met2/446050 met2/446240 met2/446256 met2/244144 met2/446073,met2/243577 met/916 met2/465204 met2/891662 met/8672
+met2,450708,jewelry mold,0,0.145,met/4988 met/2067 met2/446158 met2/448021 met2/891662,met/448362 met2/32261 met2/31356 met2/25008 met/8750
+met2,451454,clog,1,0.171,met2/33986 met/452673 met2/23095 met2/634496 met2/35846,met/2721 met/236508 met/238983 met/31605 met/8406
+met2,451850,figural vessel,0,0.163,met/471287 met2/451741 met/468632 met/444877 met/448969,met/8377 met/7377 met2/23174 met/205677 met/787
+met2,452062,bath scraper,0,0.128,met2/448020 met/448700 met/444962 met2/25008 met/446680,met/8750 met/8673 met2/3087 met2/29421 met2/32261
+met2,452099,necklace,0,0.115,met2/465204 met2/444851 met2/446256 met2/468364 met/452811,met/5414 met2/244144 met/448358 met/7562 met/444752
+met2,452414,necklace,0,0.137,met2/444648 abo/B00V6BBIHQ met2/451004 met/8809 met2/310687,met2/447458 abo/B07YX8FBYR met2/452732 met/446086 met/444749
+met2,452503,foot of a vessel,0,0.133,met/452783 met2/448021 met2/446157 met/452811 met/445360,met2/446030 met/447345 met/449531 met2/446018 met2/446021
+met2,452549,kendi,0,0.151,met/446908 met/447130 met/451622 met/451709 met/449498,met2/27660 met2/29304 met2/23109 met/457759 met2/23111
+met2,452676,bookbinding,1,0.147,met/202943 met/7087 met/454698 met2/634496 met/834009,met/444780 met/7201 met/9983 met/5790 met2/7884
+met2,452727,mold for jewelry,0,0.175,met2/465204 met2/446158 met2/446073 met/452811 met2/891662,met/444752 met/712494 met/448357 met/453244 met2/771050
+met2,452820,ornament,0,0.152,met/452673 met/452061 met/452507 met/445990 met/191639,met2/7885 met2/23132 met/447074 met2/31828 met/444780
+met2,452840,flint striker,1,0.147,met2/445358 met2/451004 met/445018 met2/31356 household/back_scratcher,met/453244 met/8673 met/444752 met2/7364 asos/medistrips
+met2,452862,bead,1,0.154,met2/446073 met2/448021 met2/504532 met/445018 met/452811,met/200405 met/444752 met/444627 met2/32261 met2/3087
+met2,453011,ring,0,0.159,met2/243577 met2/446256 met2/468364 met2/446054 met2/444851,met2/453655 met/456075 met/447346 met/448362 met/5414
+met2,453187,ring,0,0.124,met2/446056 met2/468364 met2/465204 met/446007 met2/444818,met/448362 met/449531 met/444752 met2/3087 met/448359
+met2,453205,seal,0,0.155,met2/465204 met2/446073 met2/448021 met2/446158 met2/891662,met2/465394 met2/444944 met2/446679 met/448362 met/7562
+met2,453206,ring,0,0.137,met2/446256 met2/243577 met2/468364 met/445227 met2/444851,met/444752 met2/31356 met/454689 met/454697 met2/25008
+met2,453247,standard,0,0.150,met2/444568 met2/35846 met/447962 met2/23275 met/444543,met/770958 met/823191 met/770924 met2/32036 met2/32022
+met2,453327,possibly a lid,1,0.146,met/504986 met2/32362 met/451183 met/452673 met2/710313,met/200197 met/770924 met/447077 met/770990 met/4398
+met2,453505,vessel stamp,0,0.106,met2/446025 met2/446240 met/445227 met2/444851 met2/446073,met/446007 met/449531 met/447345 met/200405 met/444627
+met2,453561,vessel stamp,0,0.112,met2/444851 met2/446256 met2/468364 met2/446019 met2/446073,met/449531 met/444627 met2/32261 met2/3087 met2/25008
+met2,456305,ring,0,0.134,met2/446256 met2/243577 met2/465204 met2/468364 abo/B013WW3Y3C,met/448366 met/445351 met2/453507 met/456075 abo/B074MFKJJ6
+met2,464075,bracelet,0,0.133,met2/451004 met2/444648 met2/446157 met/453284 met2/464390,met/449407 met2/236944 met2/446679 met/448371 met/444749
+met2,464965,umbo,0,0.146,met/452061 met/452673 met2/464390 met/453185 met/453284,met/447461 met2/31831 met2/31835 met2/770986 met2/30159
+met2,465171,earring,0,0.130,met2/444942 met/452811 met2/468364 met/452783 met2/446158,met/448362 met/5414 met2/454117 met/447389 met/449531
+met2,465201,mount,0,0.150,met2/446073 met2/446256 met2/446158 met/452811 met2/444942,met/456075 met2/446050 met/448362 met/449531 met/447345
+met2,465202,spear-shaft,1,0.123,met2/446055 met2/444818 met2/446256 met2/468363 met/445351,met2/243577 met2/454117 met/448366 met/448362 met2/446679
+met2,465327,bracelet,1,0.146,met2/468383 met2/444942 met2/446020 abo/B00D87M8YS met/452783,met/5414 met/448362 met/5413 abo/B07VWB92RB met2/504532
+met2,465331,bracelet,0,0.119,met2/468383 met2/446022 met2/446157 abo/B00D87M8YS met/452783,met/5414 met/449531 met/200405 abo/B087D51WJX met/448362
+met2,465392,earring,0,0.125,met2/465172 met2/468383 met2/446240 met2/444942 met2/446158,met/448362 met/444752 met2/444819 met2/454117 met/454696
+met2,465845,torc,0,0.126,met2/444648 met2/29294 met2/310687 met/453402 met/450759,met2/8795 met/7201 met/770990 met/5790 met2/447434
+met2,466062,corbel,1,0.118,met2/446647 met2/32054 met2/241947 met2/26597 met2/24996,met/623475 met2/22213 met2/27587 met/2152 met/239362
+met2,466359,torc,1,0.138,met2/444648 met2/468383 met2/451004 met/8808 met/451704,met/4771 met/448362 met2/7364 met2/447459 met2/771049
+met2,472550,brooch,0,0.177,met/452783 met/5414 met/452811 met2/446073 met2/446157,met2/446030 met/447345 met2/446038 met2/446013 met2/446020
+met2,472629,buckle tongue,0,0.122,met2/446240 met/452811 met2/465204 met2/468364 met2/446256,met/447346 met/447389 met/449531 met/447345 met/7562
+met2,473637,ingot,0,0.140,met2/444819 met2/448021 met2/446256 met2/446056 met2/465204,met/5414 met/5413 met/444627 met2/32261 met/16309
+met2,474766,ostrakon,0,0.116,met2/815449 met2/23115 met/444479 met/447132 met/452673,met/444780 met2/3061 met/7200 met/452522 met/18815
+met2,476552,neck ring; torque,0,0.134,met2/444648 met2/29294 abo/B008HAN5B6 met2/464390 abo/B00BNG7YO0,met2/236944 met2/447436 abo/B074MG1GGR met/7201 abo/B07QWYH5H6
+met2,479001,corpus,1,0.157,met/834009 met/446287 met/445990 met2/446053 met2/634496,met2/502962 met2/447423 met/7201 met/444752 met2/447436
+met2,482526,cabinet,1,0.122,abo/B08521344S abo/B08521CGTB met/203878 abo/B0851ZXS46 abo/B07PZN19XB,abo/B07MJL66BL abo/B07J2R9Y7F met2/27190 abo/B07B4MKBPY abo/B08568VZZR
+met2,482541,armchair,1,0.112,abo/B07HPC5SQ2 abo/B072FVHNXK abo/B004C046XG abo/B07K7P3PL8 abo/B0896H1V8T,abo/B07PYKPBY9 abo/B07PYKLXGB abo/B087QLXGDW abo/B07K6H2C7D abo/B07CWPV21N
+met2,502279,whistling jar,0,0.158,met/445241 met/471290 met/453454 met/770981 met/451711,met/239151 met2/27657 met2/27653 met2/24176 met2/32042
+met2,502283,pocketbook-shaped rattle,1,0.139,met2/634496 met2/29285 met2/29298 met2/502962 arc/hand_weight,met/12990 met2/31824 met/449127 met2/7884 hilo/O324
+met2,639897,backplate,1,0.172,met2/22996 met2/22318 met2/25120 met2/22775 met2/26456,met/200583 met/239358 met/364 met/912990 met/623468
+met2,647197,powder flask,0,0.179,met2/34077 met2/30427 met2/23095 met/444479 met2/770943,met/453244 met/451823 met/2722 met/449498 met/7202
+met2,663121,forearm defense (vambrace) with elbow defense (couter),0,0.195,met2/23275 met2/27638 met2/27648 met2/35846 met2/23256,met2/204931 met/452837 met2/483825 met2/24163 met/451444
+met2,667458,breastplate,1,0.168,met2/23144 met2/22775 met2/25120 met2/22774 met2/27116,met/364 met/239362 met/623469 met/912990 met/8793
+met2,678912,stirrup,0,0.214,met2/29294 met2/29279 met2/29304 met2/29308 met2/23192,met2/31830 met/5512 met/2720 met/771073 met2/447441
+met2,732192,close-helmet,1,0.159,met2/22775 met2/26456 met2/23201 met2/32053 met2/26602,met/204937 met/236756 met/3573 met/8414 met/239362
+met2,7570,snuffer stand,0,0.157,met/444574 met/447962 met/7999 met2/444568 met2/7571,met/444888 met/448973 met2/31973 met2/27652 met2/751258
+met2,770938,lidded vase,0,0.175,met/203612 met/205296 met/623468 met/239355 met/204933,met2/26509 met2/31809 met2/26456 met2/24796 met2/21982
+met2,770944,vessel on triangular stand,0,0.171,met2/771050 met/2729 met2/770986 met/771045 met/447120,met2/30159 met2/31927 met/4771 met2/23096 met2/29312
+met2,771048,miniature vase,0,0.152,met2/770943 met2/770986 met/451481 household/small_bowl met/451714,met2/31826 met2/30159 met2/23132 hilo/H308 met2/23124
+met2,771068,miniature orb vase,0,0.173,met2/770986 met2/770943 met2/771050 met/770990 met/771045,met2/30159 met2/310687 met2/29291 met2/23131 met2/23111
+met2,815453,biface,1,0.113,met/449132 met/453185 met2/31835 met/451481 met/449569,met/454698 met/5511 met/7202 met2/236944 met/5512
+met2,815472,biface,0,0.130,met2/34077 met/451655 met2/448020 met2/815448 met2/770943,met2/30159 met/4771 met/446005 met/444780 met2/31826
+met2,8250,taper winder,0,0.147,met/207539 met/7200 met/204926 hilo/C507 met2/7571,met2/23106 met2/23111 met2/24164 asos/dishwasher_powder met/448976
+met2,829989,pot,0,0.150,met/2729 met2/770943 met2/771050 met/452735 met/449127,met2/29297 met2/29282 met2/30159 met2/31824 met/9983
+met2,832566,biface,1,0.155,met2/815448 met/444479 met2/39433 hilo/L423 met2/23095,met/444780 met/7214 met/443173 asos/toilet_cleaner met/204926
+met2,834053,candelabrum perfume burner,0,0.153,met/236756 met/198948 met/6802 met/205296 met/203612,met2/26521 met2/26843 met2/27128 met2/25395 met2/27101
+met2,841932,powder flask,0,0.172,met/771045 met/771073 met2/30427 met2/770943 met/189759,met/447103 met/205677 met/2720 met/2655 met/444770
+met2,857715,askos,1,0.153,met/447130 met/444479 met/448976 met2/910531 met/446908,met2/23123 met/205066 met/17796 met2/23125 met2/29306
+met2,912985,spice container,0,0.123,met/468632 met/7200 met/189759 met/238983 met/504986,met/449504 met/450937 met2/23127 met/451941 met/455080
+met2,972397,powder flask,0,0.159,met2/770943 met2/31830 met2/34077 met/2729 met2/464390,met/2655 met2/447436 met2/29274 met2/447441 met/770990
