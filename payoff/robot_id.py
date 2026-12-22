@@ -77,6 +77,7 @@ class Recipe:
     free: bool = True            # free moves, seen by the encoders
     settings: tuple = SETTINGS   # which of SETTINGS are fitted; the rest stay at C6's values
     starts: int = 4              # first-stage robots refined further
+    free_mass: bool = False      # C20: read the free moves at gain 1 instead of mass 0.1, see `robots`
 
 
 @dataclass(frozen=True)
@@ -353,16 +354,23 @@ class RobotIdentifier:
 
     def robots(self, rng):
         """[w, settings]: the robots tried first. With free moves gain / mass & damping / mass are
-        known, so only the scale is open: MASSES. Without them all three are drawn."""
+        known, so only the scale is open: MASSES. Without them all three are drawn.
+
+        The free moves are fitted with one of the three held still. Until C19 that was the mass, at
+        C6's 0.1 kg; a pusher of 0.35 kg with gain 0.9 then needs gain 0.26, below RANGE's 0.3, so
+        the fit stopped at the limit with wrong ratios & no scale could be right (C20). Holding the
+        gain at 1 (free_mass) keeps mass & damping well inside their ranges."""
         x = self.position(replace(mismatch.SAME, spin_friction=1e-3), [(0.4, (0.0, 0.0))] * len(self.recorded))
         if self.free is None:
             out = np.tile(x[:self.n], (RANDOM_ROBOTS, 1))
             for s in SCALE:
                 out[1:, self.names.index(s)] = rng.uniform(*np.log(START_RANGE[s]), RANDOM_ROBOTS - 1)
             return out
+        fitted = SCALE[:2] if self.recipe.free_mass else SCALE[1:]
         for self.free_slack in FREE_SLACK:
-            x, _ = self.descend(x, [self.names.index(s) for s in SCALE[1:]], self.free_residuals)
-        return self.scaled(x, MASSES / mismatch.SAME.pusher_mass)
+            x, _ = self.descend(x, [self.names.index(s) for s in fitted], self.free_residuals)
+        at = self.reality(x).pusher_mass if self.recipe.free_mass else mismatch.SAME.pusher_mass
+        return self.scaled(x, MASSES / at)
 
     def fit(self):
         """1. Robots tried on their own, each with its best objects. 2. Again on finer grids of
