@@ -26,7 +26,6 @@ import argparse
 import multiprocessing
 import os
 import platform
-import resource
 import time
 from dataclasses import replace
 
@@ -44,6 +43,11 @@ from payoff.env import LOST_DISTANCE
 from payoff.mismatch import SAME
 from payoff.planner import execute, plan
 from payoff.scan_world import ScanSim, true_numbers
+
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 
 FOLDER = os.path.join("data", "c22")
 SHARED_FITS = os.path.join("data", "c21", "fits.jsonl")  # C21 uses the same fresh robots
@@ -171,10 +175,15 @@ def play(job):
                              "distance2": float(away @ np.linalg.solve(spread[1] + 1e-12 * np.eye(4), away)),
                              "correlation": float(spread[1][0, 1] / (std[0] * std[1] + 1e-15))}}
         return {"key": [obj["scan"], name], "episodes": [episode], "seconds": time.perf_counter() - began,
-                "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024}
+                "peak_mb": peak_mb()}
     finally:
         sim.close()
         real_sim.close()
+
+
+def peak_mb():
+    """Most memory this process has used, MB on Linux; not measured on Windows."""
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 if resource else float("nan")
 
 
 def cover(job):
