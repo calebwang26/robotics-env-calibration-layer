@@ -165,6 +165,7 @@ def test_summary_and_case_tables_render():
     text = fr.summary_table(scored)
     assert all(w in text for w in fr.WAYS) and "| 1 |" in text
     assert "0 | -" in fr.summary_table(scored, keep=lambda p: False)
-    assert "| recognised vs unknown | 0 | 0 | 1 |" in fr.closer_table(scored)   # ABS never moves
+    # ABS has one row, but the towel's own rows count too (B37), so it moves closer.
+    assert "| recognised vs unknown | 1 | 0 | 0 |" in fr.closer_table(scored)
     table = fr.case_table(scored, {("idpp", "clip"): answer})
     assert "fabric 0.90" in table and "another object" in table
