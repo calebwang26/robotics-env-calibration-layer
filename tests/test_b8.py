@@ -217,6 +217,16 @@ def test_the_cap_holds_even_with_many_threads_and_the_dearest_answers(tmp_path, 
         b8.ask("B", obj, cache, b8.Meter(tmp_path / "c", cap, client), repeat=9999)
 
 
+def test_the_ledger_loses_no_line_when_threads_write_together(tmp_path):
+    def work():
+        for _ in range(100):
+            ledger.record(tmp_path, "t", b29.MODEL, {"input_tokens": 1})
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(ledger.read(tmp_path)) == 800
+
+
 class Refused(Exception):
     def __init__(self, status):
         self.status_code = status
@@ -230,6 +240,7 @@ def test_a_refusal_is_free_and_retried_a_lost_answer_is_counted_in_full(tmp_path
     lost = b8.Meter(tmp_path / "c", 1, Client([TimeoutError()]), pause=0)
     lost.create(**req)
     assert lost.spent == pytest.approx(meter.spent + b8.Meter.most(req))
+    assert b8.Meter(tmp_path / "c", 1).spent == pytest.approx(b8.Meter.most(req))    # & a restart remembers it
     bad = Client([Refused(400)])
     with pytest.raises(Refused):
         b8.Meter(tmp_path / "c", 1, bad, pause=0).create(**req)

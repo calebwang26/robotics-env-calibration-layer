@@ -334,18 +334,21 @@ class Meter:
     this do not fit under the cap, the call is not made. Afterwards the real usage replaces it. What earlier runs
     spent is read from the ledger, so stopping & restarting does not reset the cap. The SDK's own silent retries
     are off: a refused request (429, 5xx) is free & tried again here; one that broke off without an answer is counted
-    at its full reserve, since it may have been billed."""
+    at its full reserve, since it may have been billed, & written to the ledger as step "b8_lost"."""
 
     def __init__(self, cache_dir, cap=CAP_USD, client=None, tries=4, pause=2.0):
         self.messages, self.cap, self.tries, self.pause = self, cap, tries, pause
-        self.client, self.lock = client, threading.Lock()
+        self.client, self.lock, self.cache_dir = client, threading.Lock(), cache_dir
         self.spent, self.held = ledger.total(cache_dir)["cost_usd"], 0.0
 
     @staticmethod
-    def most(req):
-        price = ledger.PRICES[req["model"]]
+    def most_usage(req):
         text = "".join(b.get("text", "") for b in req["messages"][0]["content"])
-        return ((2600 + 600 + len(text) / 2) * price["input"] + req["max_tokens"] * price["output"]) / 1e6
+        return dict(input_tokens=2600 + 600 + math.ceil(len(text) / 2), output_tokens=req["max_tokens"])
+
+    @classmethod
+    def most(cls, req):
+        return ledger.cost_usd(req["model"], ledger.usage_fields(cls.most_usage(req)))
 
     def _api(self):
         with self.lock:
@@ -372,6 +375,8 @@ class Meter:
                 status = getattr(e, "status_code", None)
                 if status is not None:
                     cost = 0.0
+                else:
+                    ledger.record(self.cache_dir, "b8_lost", req["model"], self.most_usage(req))
                 if attempt == self.tries - 1 or (status is not None and status != 429 and status < 500):
                     raise
             finally:

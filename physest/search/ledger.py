@@ -16,10 +16,12 @@ To update: edit PRICES / WEB_SEARCH_USD_PER_SEARCH & the date above.
 
 import json
 import os
+import threading
 
 from physest.search.cache import now_iso
 
 LEDGER_NAME = "usage.jsonl"
+_WRITING = threading.Lock()     # one line at a time: on Windows, threads appending together can lose a line
 
 # US dollars per million tokens. "cache_write" is the 5-minute prompt-cache
 # write price & "cache_read" the cache-hit price (prompt caching is an API
@@ -86,7 +88,7 @@ def record(cache_dir, step, model, usage, key=""):
     entry = {"time": now_iso(), "step": step, "model": model, "key": key}
     entry.update(usage_fields(usage))
     os.makedirs(str(cache_dir), exist_ok=True)
-    with open(ledger_path(cache_dir), "a", encoding="utf-8") as f:
+    with _WRITING, open(ledger_path(cache_dir), "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
     return entry
 

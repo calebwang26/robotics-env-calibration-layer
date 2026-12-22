@@ -162,7 +162,8 @@ B36's own ledger agrees: $0.135 for 380 answers = $0.000355 each.
 The smaller option needs `PER_SET = 150` & a new list, committed before the run.
 
 **Hard cap.** Before each call the most it could cost is set aside; if spent + set aside would pass $2.00, the call is not
-made. Earlier runs count (own ledger in `data/b8/api_cache`), so restarting does not reset it. The SDK's hidden retries are
+made. Earlier runs count (own ledger in `data/b8/api_cache`), so restarting does not reset it. A call that broke off without an answer
+is booked at its full reserve, since it may have been billed. The SDK's hidden retries are
 off. Answers are cached as they arrive: a stopped run resumes without paying twice.
 
 ## 7. Limits known in advance
