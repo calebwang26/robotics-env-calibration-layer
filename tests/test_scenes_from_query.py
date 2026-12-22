@@ -114,6 +114,26 @@ def test_the_real_pipeline_over_fakes_gets_the_mesh_size_and_the_surface(tmp_pat
     build_scene(SceneDescription(objects=[ready.object]), mode="median")
 
 
+@pytest.mark.parametrize("against, passed_on", [
+    ("wet wood", "wet wood"), ("wet wood table", "wet wood"), ("damp wood floor", "wet wood"),
+    ("wood table", "wood")])
+def test_a_stated_wet_surface_stays_wet(against, passed_on):
+    stand_in = StandIn(names=("pvc",))
+    ready = object_from_query(ObjectQuery("club", (), SIZE), against=against, pipeline=stand_in)
+    assert stand_in.calls[0][1] == passed_on
+    condition = "wet" if passed_on.startswith("wet") else "dry"
+    want = materials.friction_lookup("pvc", against="wood", condition=condition)
+    assert want.match == "pair" and ready.estimate.params["friction"] == want.estimate
+    assert any(f"support surface: {passed_on}, as stated" in n for n in ready.notes)
+
+
+def test_a_stated_wet_surface_the_table_lacks_is_wet_and_unknown():
+    ready = object_from_query(ObjectQuery("club", (), SIZE), against="wet lino",
+                              pipeline=StandIn(names=("glass",)))
+    assert any("unknown & wet" in n for n in ready.notes)
+    assert "WET CONTACT" in ready.estimate.params["friction"].note
+
+
 # --- size ---------------------------------------------------------------------
 
 def test_a_measured_size_wins_and_the_mesh_follows_it(mesh):

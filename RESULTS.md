@@ -3413,6 +3413,8 @@ Kinetic, dry answers that changed, counting both orders (3,025 = 55 × 55):
 
 Largest: paper on rubber 0.16 → 0.59, silk on rubber 0.19 → 0.60, polyethylene or ABS on polyurethane 0.14 → 0.49. All are slippery materials on grippy ones, where only the slippery side used to count.
 
+**Scenes built with a stated or recognised surface change too** (`scenes/from_query.py`, `--against` or `--detect-surface`), because that surface reaches the table. ABS on oak goes from 0.14 ± 0.08 to 0.29 ± 0.21, so in `median` mode the simulated friction goes from 0.12 to 0.24. A stated wet surface ("wet oak table") is now passed on as wet. Scenes with no surface given keep their friction.
+
 Regression check only: these measured values have been used several times & say nothing new about accuracy.
 
 | | before | after |

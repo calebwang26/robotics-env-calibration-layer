@@ -411,6 +411,13 @@ def _condition(name, against, surface):
     return "wet" if any(materials.says_wet(t) for t in texts) else "dry"
 
 
+def _wet_surface(against):
+    """"wet oak table" -> "oak"; anything not described as wet is returned as
+    it is. The table itself reads "wet oak" but not the extra words."""
+    row = resolve_material(against) if materials.says_wet(against) else None
+    return row.name if row is not None else against
+
+
 def _named_as(names, material):
     """The first of `names` that the table reads as `material`, or None."""
     return next((n for n in names if (row := resolve_material(n)) and row.name == material), None)
@@ -452,7 +459,7 @@ def friction_from_materials(names, against=None, surface=None, surface_alone=Fal
     for name in names:
         row = resolve_material(name)
         if row is not None:
-            result = materials.friction_lookup(row.name, against=against,
+            result = materials.friction_lookup(row.name, against=_wet_surface(against),
                                                condition=_condition(name, against, surface))
             if result.estimate.source != "default":
                 return (result.estimate, row.name,
@@ -507,7 +514,7 @@ def static_friction_from_materials(names, material, against=None, surface=None):
     if surface is not None and against is None:
         from physest.surface.friction import static_with_surface
         return static_with_surface(material, surface, condition)
-    result = materials.friction_lookup(material, against=against, state="static",
+    result = materials.friction_lookup(material, against=_wet_surface(against), state="static",
                                        condition=condition)
     published = result.estimate.source == "material_table" and not result.converted
     return result.estimate if published else None

@@ -569,7 +569,8 @@ def test_a_wet_surface_is_not_answered_as_dry(tmp_path, photo):
     from physest.surface import SurfaceCandidate, SurfaceEstimate
 
     lookup = pipeline.friction_from_materials
-    assert lookup(["pvc"], against="wet wood")[0].mean == pytest.approx(0.324)
+    for against in ("wet wood", "wet wood table"):    # the second needs resolve_material
+        assert lookup(["pvc"], against=against)[0].mean == pytest.approx(0.324)
     dry, wet = lookup(["glass"])[0], lookup(["wet glass"])[0]
     assert wet.std > dry.std and "WET CONTACT" in wet.note
     floor = SurfaceEstimate(candidates=(SurfaceCandidate("ceramic", "hard", 0.9),),
