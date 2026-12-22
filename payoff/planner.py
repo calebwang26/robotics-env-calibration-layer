@@ -68,12 +68,15 @@ class Belief:
                several models with numbers sampled from the estimate, & a
                plan's score is its average cost over them.
     weight, friction   the central mass * g & friction, used to scale forces.
+    worst      the share of the worlds a plan is scored on, taken where it does worst
+               (C22). 1 = all of them, the average.
     """
 
     reference: object
     models: tuple
     weight: float
     friction: float
+    worst: float = 1.0
 
 
 def wrap_angle(a):
@@ -135,7 +138,10 @@ def evaluate(sim, belief, state, target_xy, target_yaw, plans, config):
         return cost, commands
     cost = cost_of(worlds, target_xy, target_yaw, config.yaw_weight, sim.size,
                        getattr(sim, "error", None))
-    return cost.reshape(n_worlds, n).mean(axis=0), commands
+    cost = cost.reshape(n_worlds, n)
+    if belief.worst < 1:
+        cost = np.sort(cost, axis=0)[-max(1, round(belief.worst * n_worlds)):]
+    return cost.mean(axis=0), commands
 
 
 def plan(sim, belief, state, target_xy, target_yaw, config, rng, n_pushes=None):
