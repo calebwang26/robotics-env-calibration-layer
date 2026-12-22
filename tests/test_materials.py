@@ -20,7 +20,7 @@ from physest.materials import (CONDITIONS, DENSITY_MIN_REL_STD, DENSITY_UNITS,
                                RANGE_Z, SOURCE_TYPES, STATES, MaterialTableError,
                                default_density, default_friction, default_table,
                                density_estimate, friction_estimate, friction_lookup,
-                               load_table, lookup, normalise, summarise,
+                               load_table, lookup, normalise, says_wet, summarise,
                                FALLBACK_D, FALLBACK_KINETIC_OVER_STATIC, SPREAD_KINDS,
                                SPREAD_MIN_PAIRS, SURFACE_CLASSES, LookupRules,
                                measure_spread)
@@ -35,6 +35,13 @@ FILES = ("sources.csv", "friction_pairs.csv", "materials.csv", "families.csv",
 def table():
     """The shipped table, loaded (& so validated) once for this file."""
     return default_table()
+
+
+@pytest.fixture(scope="module")
+def one_side(table):
+    """The table answering from the first material's rows only, to test the
+    rules that pick those rows apart from the mix of both sides (B37)."""
+    return replace(table, rules=replace(table.rules, both_sides=False))
 
 
 def broken_copy(tmp_path, filename, match, column, value):
@@ -289,8 +296,8 @@ def test_exact_pair_uses_rows_kept_out_of_the_general_ranges():
     assert lookup("aluminum").friction_high < 1.05
 
 
-def test_exact_pair_missing_falls_to_tier_2_and_says_so():
-    r = friction_lookup("cast iron", against="glass")
+def test_exact_pair_missing_falls_to_tier_2_and_says_so(one_side):
+    r = friction_lookup("cast iron", against="glass", table=one_side)
     assert r.tier == 2 and r.against == "glass"
     assert "no dry row for cast_iron against glass" in r.note
     assert r.note in r.estimate.note
@@ -571,12 +578,12 @@ def test_exact_pair_gets_the_smallest_floor(table):
         table.spread.value("kinetic", "pair")[0] / math.sqrt(2) * math.sqrt(1 + 1 / len(pair.pairs)))
 
 
-def test_counter_surface_of_another_class_widens_the_answer():
+def test_counter_surface_of_another_class_widens_the_answer(one_side):
     """ABS has one row, against stainless steel. Asked about ABS on a hard
     surface that row is reasonable evidence; asked about ABS on a fabric it
     is not, & the std must say so."""
-    hard = friction_lookup("abs", against="glass")
-    soft = friction_lookup("abs", against="cotton")
+    hard = friction_lookup("abs", against="glass", table=one_side)
+    soft = friction_lookup("abs", against="cotton", table=one_side)
     unknown = friction_lookup("abs")
     assert (hard.match, soft.match, unknown.match) == ("same_class", "cross_class", "any")
     assert hard.estimate.mean == soft.estimate.mean == unknown.estimate.mean
@@ -584,6 +591,80 @@ def test_counter_surface_of_another_class_widens_the_answer():
     assert soft.estimate.std > 1.5 * hard.estimate.std
     assert "no row against a fibrous surface" in soft.estimate.note
     assert "std is widened" in soft.estimate.note
+
+
+# ---------- B37: the same answer both ways round, & wet surfaces ----------
+# The entries with no friction data of their own or from a family.
+NO_FRICTION = {"cork", "foam_rubber", "polyurethane_foam"}
+
+
+@pytest.mark.parametrize("condition", ["dry", "wet", "lubricated"])
+@pytest.mark.parametrize("state", ["kinetic", "static"])
+def test_swapping_object_and_surface_gives_the_same_friction(table, state, condition):
+    names = sorted(set(table.materials) - NO_FRICTION)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            x = friction_lookup(a, against=b, state=state, condition=condition)
+            y = friction_lookup(b, against=a, state=state, condition=condition)
+            assert x.estimate.mean == pytest.approx(y.estimate.mean), (a, b)
+            assert x.estimate.std == pytest.approx(y.estimate.std), (a, b)
+            assert (x.material, x.against, y.material, y.against) == (a, b, b, a)
+
+
+def test_mix_of_both_sides_covers_both(one_side):
+    a = friction_lookup("abs", against="rubber", table=one_side)
+    b = friction_lookup("rubber", against="abs", table=one_side)
+    both = friction_lookup("abs", against="rubber")
+    w = b.floor_rel ** 2 / (a.floor_rel ** 2 + b.floor_rel ** 2)
+    mean = w * a.estimate.mean + (1 - w) * b.estimate.mean
+    var = (w * (a.estimate.std ** 2 + a.estimate.mean ** 2)
+           + (1 - w) * (b.estimate.std ** 2 + b.estimate.mean ** 2) - mean ** 2)
+    assert both.estimate.mean == pytest.approx(mean)
+    assert both.estimate.std == pytest.approx(math.sqrt(var))
+    assert set(both.pairs) == set(a.pairs) | set(b.pairs)
+    assert "abs's own rows" in both.estimate.note and "rubber's own rows" in both.estimate.note
+    # An exact pair still answers alone, & the labels are the weaker side's.
+    assert friction_lookup("cast iron", against="oak").match == "pair"
+    derived = friction_lookup("oak", against="silicone")
+    assert (derived.tier, derived.grade, derived.estimate.source) == (4, "D", "similar_material")
+
+
+def test_an_object_without_friction_data_is_not_judged_by_its_surface():
+    """The one intended asymmetry (see friction_lookup's docstring)."""
+    assert friction_lookup("cork", against="oak").tier == 5
+    assert friction_lookup("oak", against="cork").tier == 2
+    assert friction_lookup("unobtainium", against="oak").tier == 5
+
+
+def test_wet_without_a_wet_row_is_wider_than_dry_and_flagged(table):
+    for state in ("kinetic", "static", "combined"):
+        dry, wet = default_friction(state=state), default_friction(state=state, condition="wet")
+        assert wet.mean == dry.mean                    # no made-up correction
+        rel = table.spread.value(state, "cross_class")[0]
+        assert wet.std == pytest.approx(math.hypot(dry.std, rel * dry.mean))
+        assert "WET CONTACT, DRY NUMBERS" in wet.note and "WET" not in dry.note
+    r = friction_lookup("silicone", condition="wet")
+    assert r.estimate.std == default_friction(condition="wet").std
+
+
+def test_a_name_that_says_wet_is_looked_up_wet():
+    assert (friction_lookup("PVC", against="wet wood").estimate
+            == friction_lookup("PVC", against="wood", condition="wet").estimate)
+    assert friction_lookup("PVC", against="wet wood").low == 0.324    # a sourced wet row
+    assert friction_lookup("wet cardboard").condition == "wet"
+    assert friction_lookup("glass", against="wet lino").estimate.std > default_friction().std
+    for text in ("wet oak", "a damp kitchen floor", "floor with puddles"):
+        assert says_wet(text), text
+    for text in ("oak", "not wet", "wet-look tile", "wet bar counter", "no puddles", "sweater",
+                 "", None):
+        assert not says_wet(text), text
+
+
+def test_wet_rows_of_the_surface_serve_an_object_with_dry_data_only():
+    # Glass has no wet row; wood has some against hard surfaces.
+    r = friction_lookup("glass", against="wood", condition="wet")
+    assert r.tier < 5 and all(p.condition == "wet" for p in r.pairs)
+    assert friction_lookup("cork", against="wood", condition="wet").tier == 5
 
 
 def test_a_kinetic_question_is_never_answered_with_raw_static_rows(table):
@@ -649,7 +730,7 @@ def test_the_grade_no_longer_multiplies_the_friction_std(table):
 
 def test_old_rules_can_be_switched_back_on_for_audits(table):
     """LookupRules exists so each rule's effect can be measured."""
-    old = replace(table, rules=LookupRules(convert_state=False, spread_floor=False,
+    old = replace(table, rules=LookupRules(both_sides=False, convert_state=False, spread_floor=False,
                                            surface_classes=False, grade_factor=True))
     r = friction_lookup("cardboard", table=old)
     m = lookup("cardboard")

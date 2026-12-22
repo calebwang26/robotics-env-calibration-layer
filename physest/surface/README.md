@@ -63,6 +63,7 @@ Written down on 2026-12-20 before anything was scored, & not to be tuned on the 
 - **R2 Mixture.** Otherwise mix table lookups with weights that add up to 1: each named candidate with its confidence (`friction_lookup(object, against=candidate)`); each class's leftover confidence shared equally between every table entry of that class; the unknown share as `friction_lookup(object, against=None)`.
 - **R3 Mean & std.** mean = Σ wᵢ·meanᵢ; variance = Σ wᵢ·(stdᵢ² + meanᵢ²) − mean². The std therefore covers each lookup's own std & the disagreement between the candidate surfaces.
 - **R4 Object not in the table.** Each candidate surface is looked up on its own instead (a known surface under an unknown object is still information about the pair); the unknown share is the table's wide default. **The search pipeline does not use this rule unless asked** (`surface_alone=True`, since C17): it falls back to the wide default instead. On the 18 pairs it applies to, the evidence is mixed: a smaller mean error (0.173 against 0.196), nearly all of it from the 6 felt-pad points, but closer 8 times & farther 7, with a larger bias (+0.105 against +0.089).
+- **Wet surfaces** (B37). If the surface's description says it is wet, or the caller passes `condition="wet"`, the same lookups are made for wet friction.
 - **R5** No constant was fitted to a measurement. 0.5 is a round number chosen in advance.
 
 `surface_friction(...)` returns the same estimate together with every lookup that went into it.
@@ -105,4 +106,4 @@ Full tables in RESULTS.md, "B24". In short (one run, 2026-12-20, 236 photos, abo
 - The table's vocabulary has gaps (no generic "metal" or "plastic", no vinyl flooring, no felt, no sand or grass). The model must pick the closest entry or say unknown.
 - "Leftover class confidence shared equally between members" treats cast iron & laminate as equally likely hard surfaces. It only changes the answer when the object has an exact-pair row against some member.
 - Mixing Gaussians & reporting one mean ± std hides a two-peaked answer (0.2 on glass or 0.6 on a towel); the shared estimate format has no way to say that.
-- Dry surfaces only; dust, wetness & finish are not judged.
+- Dust & finish are not judged. Wetness is not asked about either: only a surface the model itself calls wet in `what_it_is` ("wet tiled floor") is looked up as wet. Asking outright means changing the prompt & paying to check it.

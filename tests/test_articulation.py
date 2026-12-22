@@ -170,6 +170,32 @@ def test_motion_words():
     assert not parse.mentions_swing("wash at 40°")
 
 
+@pytest.mark.parametrize("quote,travel", [
+    ("Drawer opening width 40 cm, pull-out 27 cm", [0.27]),
+    ("Drawer pull-out 27 cm, opening width 40 cm", [0.27]),
+    ("40 cm opening width, 27 cm pull-out", [0.27]),
+    ("Drawer pull-out 27 cm, 40 cm opening width", [0.27]),
+    ("Opening (W x H): 40 x 12 cm, pull-out: 27 cm", [0.27]),
+    ("Opening width 40 cm pull-out 27 cm", [0.27]),
+    ("Depth 43 cm. Drawer pull-out 27 cm", [0.27]),
+    ("The drawer extends 27 cm and has an opening width of 40 cm", [0.27]),
+    ("Drawer pull-out: 27 cm (10 5/8 in)", [0.27, 0.269875]),   # one length, two units
+    ("fully extending drawers, 40 cm", [0.4]),
+    ("Depth of drawer (inside) 43 cm", []),
+])
+def test_travel_is_the_number_with_the_travel_words(quote, travel):
+    assert parse.find_travel_distances(quote) == pytest.approx(travel)
+
+
+def test_an_opening_width_next_to_a_pull_out_is_not_the_travel():
+    quote = "Drawer opening width 40 cm, pull-out 27 cm"
+    page = [(CHEST_URL, "Smooth running drawers with pull-out stop. " + quote)]
+    joint, dropped = build_joint(raw_joint(range_value=40, range_quote=quote), sources=page)
+    assert joint.range_max is None and any("not about movement" in d for d in dropped)
+    joint, dropped = build_joint(raw_joint(range_quote=quote), sources=page)
+    assert dropped == [] and joint.range_max.value == pytest.approx(0.27)
+
+
 # ---------- record validation: build_joint ----------
 
 def test_build_joint_accepts_checked_drawer(chest):

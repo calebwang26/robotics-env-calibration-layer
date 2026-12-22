@@ -243,6 +243,35 @@ def test_package_dimensions_are_not_accepted_as_the_products_size():
     assert extract.extract_specs(KETTLE, complete=fake(package)).dimensions_m is None
 
 
+@pytest.mark.parametrize("quote,sides,unit,kept", [
+    # The size's own label says package, although "item" or "product" is there too.
+    ("Item Package Dimensions L x W x H 11 x 10 x 9 inches", (11, 10, 9), "inches", False),
+    ("Item Package Dimensions\n11 x 10 x 9 inches", (11, 10, 9), "inches", False),
+    ("Product Dimensions (packaged): 11 x 10 x 9 inches", (11, 10, 9), "inches", False),
+    ("Product size: 11 x 10 x 9 inches (package dimensions)", (11, 10, 9), "inches", False),
+    ("Product Dimensions 9 x 8 x 7 in; Package Dimensions 11 x 10 x 9 in", (11, 10, 9), "in", False),
+    ("Item Package Length 11 in, Width 10 in, Height 9 in", (11, 10, 9), "in", False),
+    ("Item model K2 | Package Width 10 in | Package Height 9 in | Package Length 11 in",
+     (11, 10, 9), "in", False),
+    # The item's own size, with a package mentioned next to it.
+    ("Product Dimensions 9 x 8 x 7 in; Package Dimensions 11 x 10 x 9 in", (9, 8, 7), "in", True),
+    ("Package Dimensions 11 x 10 x 9 in; Product Dimensions 9 x 8 x 7 in", (9, 8, 7), "in", True),
+    ("Item Dimensions 9 x 8 x 7 in, Package Weight 2 lb", (9, 8, 7), "in", True),
+    ("Package Quantity: 1 Item Dimensions: 9 x 8 x 7 in", (9, 8, 7), "in", True),
+    ("Product Dimensions without packaging: 9 x 8 x 7 in", (9, 8, 7), "in", True),
+    ("Product Dimensions 9 x 8 x 7 in | Package Dimensions 9 x 8 x 7 in", (9, 8, 7), "in", True),
+    ("Item Length 9 in | Item Width 8 in | Item Height 7 in | Package Width 8 in",
+     (9, 8, 7), "in", True),
+])
+def test_only_the_sizes_own_label_decides_item_or_package(quote, sides, unit, kept):
+    page = Candidate(url="u", title="t", page_text=quote)
+    specs, dropped = extract.specs_from_answer(
+        answer(dimensions=[{"value": v, "unit": unit, "quote": quote} for v in sides]), page)
+    assert (specs.dimensions_m is not None) == kept, dropped
+    if kept:
+        assert specs.dimensions_m == pytest.approx([v * IN for v in sides])
+
+
 def test_dimensions_with_one_shared_unit_and_separate_quotes():
     shared = answer(dimensions=[
         {"value": 45, "unit": "cm", "quote": "Dimensions (H x W x D): 45 x 15 x 15 cm"},

@@ -98,19 +98,24 @@ def _clean(text):
     return unicodedata.normalize("NFKC", text.translate(_TYPOGRAPHY)).translate(_TYPOGRAPHY)
 
 
-def find_distances(text):
-    """Every length in `text`, in metres, in order of appearance."""
+def _distance_spans(text):
+    """Every length in cleaned text as (start, end, metres)."""
     out = []
-    for m in _LENGTH_RE.finditer(_clean(text)):
+    for m in _LENGTH_RE.finditer(text):
         value = _number_value(m)
         if value is None:
             continue
         unit = m.group("unit").lower()
         for pattern, metres in _LENGTH_UNITS:
             if re.fullmatch(pattern, unit, re.IGNORECASE):
-                out.append(value * metres)
+                out.append((m.start(), m.end(), value * metres))
                 break
     return out
+
+
+def find_distances(text):
+    """Every length in `text`, in metres, in order of appearance."""
+    return [metres for _, _, metres in _distance_spans(_clean(text))]
 
 
 def find_angles(text):
@@ -164,6 +169,49 @@ _SWING_WORDS = re.compile(
 
 def mentions_travel(quote):
     return bool(_TRAVEL_WORDS.search(_OPENING_SIZE.sub(" ", quote or "")))
+
+
+# Words that make a length the size of something, & where one field ends & the
+# next begins.
+_SIZE_WORDS = re.compile(rf"\b(?:{_SIZE}|length|depth|thickness)\b", re.IGNORECASE)
+_FIELD_BREAK = re.compile(r"[,;|()\n/&]|\.\s|\band\b", re.IGNORECASE)
+
+
+def _is_travel_label(words):
+    """True if the words name a movement, False if a size, None if neither."""
+    if mentions_travel(words):
+        return True
+    return False if _SIZE_WORDS.search(words) or _OPENING_SIZE.search(words) else None
+
+
+def find_travel_distances(quote):
+    """The lengths in `quote` that say how far something moves, in metres.
+
+    A quote may hold several lengths ("Drawer opening width 40 cm, pull-out
+    27 cm"), so each one is judged by its own words: those just before it in
+    the same field, else those just after it ("27 cm pull-out"), else anything
+    since the length before. With no words of its own ("27 cm (10 5/8 in)") it
+    goes with the length before it; the first one, with the whole quote.
+    """
+    text = _clean(quote)
+    spans = _distance_spans(text)
+    out, verdict, free_from = [], mentions_travel(text), 0
+    for i, (start, end, metres) in enumerate(spans):
+        gap = text[free_from:start]
+        later = text[end:spans[i + 1][0] if i + 1 < len(spans) else len(text)]
+        after = _FIELD_BREAK.split(later)[0]
+        free_from = end
+        own = _is_travel_label(_FIELD_BREAK.split(gap)[-1])
+        if own is None:
+            own = _is_travel_label(after)
+            if own is not None:
+                free_from = end + len(after)  # these words are taken
+            else:
+                own = _is_travel_label(gap)
+        verdict = verdict if own is None else own
+        if verdict:
+            out.append(metres)
+    return out
 
 
 def mentions_swing(quote):

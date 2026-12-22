@@ -34,6 +34,7 @@ import numpy as np
 from estimates.format import ObjectEstimate
 from physest.geometry import (GeometryError, MassProperties, MeshError, mass_properties,
                               read_mesh)
+from physest.materials import says_wet
 from physest.search.cache import DEFAULT_CACHE_DIR, Cache, CacheMiss
 from physest.search.pipeline import PipelineTrace, resolve_material, run_pipeline
 from physest.search.search import AMAZON_DOMAINS
@@ -95,10 +96,12 @@ def _surface_for_friction(query, against, surface, detect, options):
     beats detected, & no vision call is made when the answer is already there."""
     if against is not None:
         row = resolve_material(against)    # "oak table" -> oak
+        wet = "wet " if says_wet(against) else ""    # "wet oak table" -> wet oak
         if row is None:
             return against, None, (f"support surface: {against!r} as stated, but it is not in "
-                                   f"the material table, so friction treats it as unknown")
-        return row.name, None, f"support surface: {row.name}, as stated ({against!r})"
+                                   f"the material table, so friction treats it as unknown"
+                                   + (" & wet" if wet else ""))
+        return wet + row.name, None, f"support surface: {wet}{row.name}, as stated ({against!r})"
     if surface is None and detect:
         try:
             surface = identify_surface(query.image_paths, cache=options.get("cache"),

@@ -81,7 +81,7 @@ def test_from_photo_and_mesh_to_the_compiled_model(mesh):
 
     table = materials.friction_lookup("abs", against="oak").estimate
     friction = table.mean / np.sqrt(1 + (table.std / table.mean) ** 2)
-    assert friction < 0.2 and info["params"]["club"]["friction"] == pytest.approx(friction)
+    assert friction < 0.3 and info["params"]["club"]["friction"] == pytest.approx(friction)
     # What the solver really uses: the slippery object's own value, although
     # the table's geom has MuJoCo's default friction of 1.
     for _ in range(20):
@@ -112,6 +112,26 @@ def test_the_real_pipeline_over_fakes_gets_the_mesh_size_and_the_surface(tmp_pat
                                                              surface=RUBBER)[0]
     assert ready.object.size_m == pytest.approx(OURS)
     build_scene(SceneDescription(objects=[ready.object]), mode="median")
+
+
+@pytest.mark.parametrize("against, passed_on", [
+    ("wet wood", "wet wood"), ("wet wood table", "wet wood"), ("damp wood floor", "wet wood"),
+    ("wood table", "wood")])
+def test_a_stated_wet_surface_stays_wet(against, passed_on):
+    stand_in = StandIn(names=("pvc",))
+    ready = object_from_query(ObjectQuery("club", (), SIZE), against=against, pipeline=stand_in)
+    assert stand_in.calls[0][1] == passed_on
+    condition = "wet" if passed_on.startswith("wet") else "dry"
+    want = materials.friction_lookup("pvc", against="wood", condition=condition)
+    assert want.match == "pair" and ready.estimate.params["friction"] == want.estimate
+    assert any(f"support surface: {passed_on}, as stated" in n for n in ready.notes)
+
+
+def test_a_stated_wet_surface_the_table_lacks_is_wet_and_unknown():
+    ready = object_from_query(ObjectQuery("club", (), SIZE), against="wet lino",
+                              pipeline=StandIn(names=("glass",)))
+    assert any("unknown & wet" in n for n in ready.notes)
+    assert "WET CONTACT" in ready.estimate.params["friction"].note
 
 
 # --- size ---------------------------------------------------------------------

@@ -538,6 +538,7 @@ def test_to_estimate_takes_a_package_kind_and_an_optional_surface():
                            classes=(("hard", 0.9),), unknown=0.1)
     on_wood = to_estimate.to_estimate("jar", exact, specs, surface=wood)
     assert on_wood.params["friction"] == friction_with_surface("glass", wood)
+    assert on_wood.params["friction_static"] == friction_with_surface("glass", wood, "static")
     assert on_wood.params["mass"] == plain.params["mass"]
     assert est_format.from_dict(est_format.to_dict(on_wood)) == on_wood   # still a valid record
 
