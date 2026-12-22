@@ -1,18 +1,20 @@
 """A more accurate robot calibration (tracker item C18).
 
 payoff/robot_cal.py (A19) fits the robot from films of the kit alone, by CMA-ES on a score
-that is very rough near its minimum. Three things change here, each of which can be switched
-off (`Recipe`) to see what it is worth:
+that is very rough near its minimum. Three things change here (`Recipe` switches the first
+off, & picks the settings). Results: RESULTS.md, C18.
 
     more data      the robot's own hand position (joint encoders) during the kit pushes, & a
                    few FREE MOVES: the same motors with nothing in the way. Free moves give
                    gain / mass & damping / mass; pushing objects of known mass gives the scale
     more settings  the pusher's friction against the object, & the surface's two (contact
                    softness, turning resistance), which A19 left at C6's values
-    better search  the recording's misfit in units of the sensors' stated noise, with the
-                   camera's per-push offset accounted for, minimized by a damped Gauss-Newton
-                   (Levenberg-Marquardt) from many starts. Its slopes are taken over steps
-                   that start wide, so the roughness averages out, & then shrink
+    better search  the misfit in units of the sensors' stated noise, inflated at first
+                   (`noise`) so that the score is smooth; the one scale free moves leave open
+                   on shrinking grids, each kit object fitted on its own; then a joint
+                   refinement (`descend`) of the best few
+
+`guarded` gives C6's robot instead when the recordings do not speak against it.
 
 The calibrator is told: the commands, the kit's shapes & masses, both recordings & the stated
 sensor noise. It is never told the kit's friction or center of mass.
@@ -36,8 +38,8 @@ HAND_JITTER, HAND_OFFSET = 0.0005, 0.0005
 # FREE_TRAVEL m, at most MAX_FREE_FORCE.
 FREE_FORCE, FREE_TRAVEL, MAX_FREE_FORCE = 0.3, 0.25, 5.0
 FREE_WAYS = np.array([[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]])
-TRAVEL, HARDER = (0.05, 0.30), 1.4  # m: how far a kit push should move its object
-FREE_XY = 5.0  # m: far from any object
+FREE_XY = 5.0                       # m: far from any object
+TRAVEL, HARDER = (0.05, 0.30), 1.4  # m: how far a kit push should move its object; the force's step
 
 SETTINGS = ("pusher_mass", "pusher_damping", "force_gain", "pusher_friction", "contact_time", "spin_friction")
 RANGE = {**robot_cal.ROBOT_RANGE, "pusher_friction": (0.05, 1.2), "contact_time": (0.01, 0.1),
@@ -60,7 +62,6 @@ DAMPING = 10.0 ** np.arange(-4, 3)
 STEPS = (0.03, 0.01, 0.003)     # slope steps, in log units (3%, ...)
 COM_STEP = 0.1                  # a center of mass moves this share of a half side per log unit
 MAX_ITERATIONS = 40
-
 
 # The guard: half chi-square (2 settings, 99%) & score ratio below which C6's robot is kept.
 GUARD_FREE, GUARD_KIT = 4.6, 1.2
@@ -149,7 +150,7 @@ class RobotIdentifier:
         self.sims, self.recorded, self.recipe, self.seed = sims, recorded, recipe, seed
         self.free = free if recipe.free else None
         self.camera_mm = camera_mm
-        self.slack = 0.0     # mm added to every sensor's per-frame noise, see `noise`
+        self.slack = 0.0       # mm added to every sensor's per-frame noise, see `noise`
         self.names = recipe.settings
         self.n = len(self.names)
         self.low = np.log([RANGE[s][0] for s in self.names])
@@ -159,8 +160,7 @@ class RobotIdentifier:
             self.low = np.append(self.low, [math.log(0.05), -com, -com])
             self.high = np.append(self.high, [math.log(1.5), com, com])
         self.free_slack = 0.0  # the same for the free moves: only to find their fit, they are smooth
-        self.horizon = None  # compare only this many first frames
-        self.runs = 0        # simulated pushes
+        self.runs = 0          # simulated pushes
 
     # --- positions ---
     def reality(self, x):
@@ -204,13 +204,9 @@ class RobotIdentifier:
 
     def _groups(self, sim, models, seen):
         w, k = len(models), len(seen.force_xy)
-        whole = sim.n_total
-        if self.horizon:
-            sim.n_total = OBSERVE_EVERY * self.horizon  # no need to simulate what is not compared
         path = sim.push([m for m in models for _ in range(k)], np.tile(sim.start, (w * k, 1)),
                         np.tile(seen.pusher_xy, (w, 1)), np.tile(seen.force_xy, (w, 1)),
                         whole_path=True)[:, OBSERVE_EVERY - 1::OBSERVE_EVERY]
-        sim.n_total = whole
         path = path.reshape(w, k, *path.shape[1:])
         self.runs += w * k
         out = []
@@ -220,14 +216,14 @@ class RobotIdentifier:
         for i in range(k):
             parts = []
             if seen.seen is not None:
-                film = seen.seen[i, :self.horizon]
+                film = seen.seen[i]
                 ok = np.isfinite(film[:, 0])
                 if ok.any():
                     parts.append(whiten(path[:, i, ok][..., BOX_XY] - film[ok, :2], xy, xy_all))
                     yaw = wrap_angle(yaw_of(path[:, i, ok][..., BOX_QUAT]) - film[ok, 2])
                     parts.append(whiten(yaw[..., None], turn, turn_all))
             if self.recipe.hand and seen.hand is not None or seen.seen is None:
-                parts.append(whiten(path[:, i][..., PUSHER_XY] - seen.hand[i, :self.horizon], hand, HAND_OFFSET))
+                parts.append(whiten(path[:, i][..., PUSHER_XY] - seen.hand[i], hand, HAND_OFFSET))
             flat = np.concatenate([p.reshape(w, -1) for p in parts], axis=1)
             out.append(np.clip(np.nan_to_num(flat, nan=CAP, posinf=CAP, neginf=-CAP), -CAP, CAP))
         return out
@@ -242,9 +238,10 @@ class RobotIdentifier:
     # --- search ---
     def fit_objects(self, robots, rng, around=None, narrow=1.0, own=True):
         """For each robot [w, settings] on its own, each object's friction, center of mass & (where
-        fitted) pusher friction & surface, by the cross-entropy method. Letting every object have its own
-        of the last here keeps the objects independent; their medians start the joint
-        fit. Returns (positions [w, all], scores [w])."""
+        fitted) pusher friction & surface, by the cross-entropy method. Letting every object have
+        its own of the last keeps the objects independent; their medians start the joint fit.
+        own=False: all keep the robot's. around: a position to start from, with `narrow` of the
+        spread. Returns (positions [w, all], scores [w])."""
         w, slots = len(robots), [i for i, n in enumerate(self.names) if own and n in OWN_START]
         out = np.concatenate([robots, np.zeros((w, 3 * len(self.recorded)))], axis=1)
         total, owns = np.zeros(w), []
@@ -292,7 +289,7 @@ class RobotIdentifier:
                 b += weight * d @ g[0]
             scale = np.diag(a) + 1e-9 * np.trace(a) + 1e-12
             tries = np.tile(x, (len(DAMPING), 1))
-            for t, lam in zip(tries, DAMPING):
+            for t, lam in zip(tries, DAMPING):  # bold to careful steps
                 t[free] -= np.clip(np.linalg.solve(a + lam * np.diag(scale), b), -1, 1)
             tries = np.clip(tries, self.low, self.high)
             got = residuals(tries)
