@@ -5496,3 +5496,145 @@ Can the object coast (acceleration above friction x g)? At 3 m/s^2, median error
 1. **Test the faults one at a time** (spring, scale, delay), under new rules, to learn which one the real rig must measure & how closely.
 2. **On the real rig, measure the spring's stiffness & the delay between force & camera first,** & put both in the simulator (A19's lesson: fix the robot's settings before calibrating objects). Whether that restores the accuracy is not tested.
 3. Use the highest acceleration the engraver allows, & keep 320 readings a second if the amplifier is already bought.
+
+## A23: which rig fault breaks the force-reading editor, & how closely must it be known? (simulated rig) (2026-12-22)
+
+**The force clock's delay does it. Force & camera must agree in time to about 2 ms; the spring barely matters & the scale needs to be good to about 3%.** A 10 ms delay alone puts the 80-a-second editor's friction 24 to 30% & mass 20 to 25% off, about as bad as all three of A22's faults together. With the delay taken out & the other two left in, it is back within 10% at every acceleration (5 to 8% off). Everything here is simulated, without a contact gap; no rig exists yet.
+
+Rules: `docs/a23_rules.md` (commit 1a25f72, before any code or scoring). Code: `payoff/bench_a23.py`, `tests/test_a23.py` (commit ed4921e, before the run). A22's rig, trained editors, 500 objects & random streams, unchanged; no training. One run, 67.7 min on 22 processes, no crashes or fixes, no pushes redrawn. The 9,000 answers A22 also has came out identical.
+
+```
+uv run python -m payoff.bench_a23 score    # needs checkpoints/a22_*.pt
+```
+
+### Results (columns: editor, acceleration in m/s^2)
+
+The editor's simulator always has a 5,000 N/m spring, scale 1 & no delay, except in "told", where it has the rig's true three values. "All" is 2,500 N/m, 1.03 & 10 ms. Delay in ms, positive when the force clock runs behind the camera's. Median error, %, friction / mass (bold: both at most 10%):
+
+| condition | E80, 0.5 | E80, 1 | E80, 3 | E320, 0.5 | E320, 1 | E320, 3 |
+|---|---|---|---|---|---|---|
+| same | **3.2 / 3.7** | **2.5 / 2.5** | **2.5 / 2.5** | **2.2 / 2.3** | **1.5 / 1.6** | **1.5 / 1.5** |
+| spring 2500 | **7.8 / 8.4** | **5.3 / 5.6** | **5.5 / 4.9** | **6.6 / 7.6** | **4.4 / 4.7** | **3.6 / 3.7** |
+| spring 3500 | **5.5 / 5.6** | **3.3 / 3.7** | **4.1 / 3.9** | **3.7 / 4.4** | **3.0 / 3.2** | **2.5 / 2.3** |
+| spring 4250 | **4.1 / 4.5** | **3.1 / 2.9** | **3.1 / 2.9** | **2.7 / 3.3** | **1.9 / 2.1** | **1.8 / 1.9** |
+| spring 5750 | **3.6 / 3.9** | **3.2 / 3.2** | **3.3 / 3.1** | **2.6 / 2.7** | **1.8 / 1.8** | **1.9 / 2.0** |
+| spring 7500 | **5.0 / 4.9** | **4.2 / 4.1** | **4.5 / 4.5** | **3.4 / 4.0** | **2.8 / 3.5** | **2.6 / 2.8** |
+| spring 10000 | **6.4 / 6.4** | **6.0 / 5.8** | **6.1 / 5.8** | **5.9 / 6.5** | **5.0 / 5.8** | **3.3 / 3.9** |
+| scale 0.90 | 4.4 / 11.7 | 3.3 / 11.0 | 3.3 / 10.6 | 3.4 / 12.1 | 2.8 / 11.6 | 2.4 / 10.8 |
+| scale 0.97 | **3.6 / 5.2** | **2.7 / 3.9** | **2.7 / 3.8** | **2.5 / 4.4** | **1.7 / 3.6** | **1.5 / 3.3** |
+| scale 1.03 | **3.2 / 4.3** | **2.5 / 3.5** | **2.6 / 3.9** | **2.3 / 3.8** | **1.6 / 3.8** | **1.7 / 3.8** |
+| scale 1.10 | 3.2 / 10.5 | 2.9 / 10.6 | 3.3 / 10.6 | 2.7 / 12.0 | 2.2 / 12.2 | 2.2 / 11.8 |
+| delay -10 | 16.5 / 19.1 | 12.8 / 13.9 | 15.6 / 16.0 | 24.0 / 29.7 | 19.2 / 22.4 | 11.8 / 11.9 |
+| delay -5 | 10.9 / 11.5 | **8.9 / 8.7** | **8.5 / 8.7** | 13.9 / 15.1 | 12.8 / 13.9 | **7.7 / 7.1** |
+| delay -2 | **5.2 / 5.4** | **4.8 / 4.6** | **5.2 / 4.7** | **5.9 / 5.8** | **5.6 / 5.4** | **4.4 / 4.1** |
+| delay 2 | **7.4 / 7.0** | **5.9 / 5.1** | **4.3 / 4.3** | **7.5 / 6.3** | **6.8 / 5.5** | **5.4 / 4.2** |
+| delay 5 | 16.5 / 14.6 | 13.7 / 11.9 | **9.5 / 8.8** | 17.4 / 14.2 | 17.1 / 13.1 | 13.7 / 11.2 |
+| delay 10 | 29.5 / 24.8 | 28.4 / 22.7 | 24.1 / 19.8 | 35.5 / 24.8 | 34.4 / 23.3 | 25.8 / 19.6 |
+| all but spring | 28.5 / 21.8 | 28.7 / 20.1 | 24.6 / 17.6 | 34.2 / 22.0 | 33.4 / 20.3 | 25.8 / 16.8 |
+| all but scale | 29.2 / 26.8 | 26.9 / 23.4 | 27.1 / 21.6 | 34.4 / 27.1 | 29.0 / 21.6 | 21.3 / 17.7 |
+| all but delay | **7.6 / 7.6** | **5.3 / 5.6** | **5.3 / 6.9** | **6.0 / 6.2** | **3.9 / 4.3** | **3.2 / 5.0** |
+| all | 29.6 / 24.6 | 26.9 / 21.0 | 25.9 / 19.5 | 33.7 / 24.6 | 29.5 / 19.6 | 21.2 / 15.6 |
+| told | 9.1 / 10.3 | **7.7 / 8.5** | **5.5 / 5.8** | **6.3 / 6.8** | **4.3 / 5.2** | **3.4 / 3.4** |
+
+Worst tenth, %, friction / mass:
+
+| condition | E80, 0.5 | E80, 1 | E80, 3 | E320, 0.5 | E320, 1 | E320, 3 |
+|---|---|---|---|---|---|---|
+| same | 11.9 / 12.1 | 10.6 / 9.8 | 10.5 / 9.7 | 8.8 / 9.1 | 6.2 / 6.2 | 5.9 / 5.4 |
+| spring 2500 | 22.8 / 23.6 | 16.4 / 16.5 | 16.8 / 17.1 | 23.4 / 20.5 | 13.1 / 13.7 | 11.1 / 11.3 |
+| spring 3500 | 16.1 / 17.0 | 11.3 / 11.8 | 13.3 / 13.0 | 13.0 / 12.4 | 9.0 / 9.1 | 8.1 / 8.0 |
+| spring 4250 | 13.7 / 13.0 | 11.0 / 10.6 | 10.3 / 9.7 | 10.6 / 10.1 | 7.0 / 7.0 | 6.9 / 6.8 |
+| spring 5750 | 11.1 / 11.3 | 12.3 / 11.0 | 12.1 / 11.6 | 8.1 / 8.6 | 6.5 / 7.0 | 7.1 / 7.5 |
+| spring 7500 | 15.4 / 14.9 | 13.0 / 13.2 | 17.4 / 15.1 | 11.1 / 12.2 | 8.6 / 8.9 | 9.2 / 10.0 |
+| spring 10000 | 21.0 / 19.8 | 21.3 / 19.0 | 23.4 / 19.7 | 14.2 / 16.7 | 12.9 / 13.8 | 10.8 / 11.9 |
+| scale 0.90 | 14.5 / 19.8 | 11.6 / 17.4 | 12.1 / 16.6 | 11.8 / 18.9 | 8.4 / 17.1 | 7.5 / 15.7 |
+| scale 0.97 | 13.0 / 13.1 | 10.9 / 11.0 | 10.4 / 11.2 | 9.3 / 10.3 | 6.3 / 7.8 | 6.1 / 7.0 |
+| scale 1.03 | 11.5 / 12.5 | 10.0 / 10.6 | 10.0 / 11.3 | 9.1 / 10.4 | 5.9 / 8.4 | 5.8 / 9.0 |
+| scale 1.10 | 11.6 / 21.8 | 10.6 / 19.3 | 10.3 / 19.3 | 8.4 / 20.3 | 7.1 / 18.3 | 6.8 / 17.9 |
+| delay -10 | 31.9 / 48.9 | 26.6 / 35.4 | 44.5 / 36.9 | 40.9 / 72.8 | 35.8 / 56.4 | 29.6 / 34.9 |
+| delay -5 | 20.1 / 26.9 | 18.0 / 21.8 | 21.6 / 24.0 | 24.4 / 33.6 | 21.7 / 28.5 | 18.4 / 22.2 |
+| delay -2 | 14.1 / 15.9 | 11.8 / 12.8 | 13.7 / 13.7 | 12.9 / 14.4 | 11.0 / 12.6 | 10.4 / 11.8 |
+| delay 2 | 18.1 / 15.5 | 13.5 / 12.3 | 12.2 / 12.0 | 16.4 / 14.1 | 13.3 / 12.1 | 11.9 / 10.7 |
+| delay 5 | 36.0 / 27.7 | 28.2 / 21.9 | 25.7 / 21.2 | 33.7 / 25.2 | 30.5 / 23.5 | 28.5 / 22.6 |
+| delay 10 | 71.7 / 43.5 | 59.5 / 38.0 | 57.3 / 36.9 | 62.0 / 39.3 | 59.0 / 37.3 | 59.4 / 37.0 |
+| all but spring | 71.5 / 42.0 | 58.7 / 35.7 | 58.4 / 35.3 | 61.4 / 36.3 | 56.5 / 35.0 | 59.4 / 35.6 |
+| all but scale | 77.1 / 47.8 | 63.4 / 41.2 | 79.5 / 42.6 | 75.1 / 44.5 | 56.4 / 36.5 | 62.0 / 39.2 |
+| all but delay | 23.3 / 23.3 | 16.3 / 17.7 | 17.0 / 18.8 | 22.9 / 20.5 | 12.4 / 12.4 | 10.6 / 12.8 |
+| all | 77.4 / 46.2 | 61.7 / 38.1 | 78.8 / 40.4 | 72.5 / 42.1 | 56.2 / 34.5 | 59.5 / 35.8 |
+| told | 20.1 / 22.5 | 15.3 / 17.3 | 17.1 / 14.8 | 17.3 / 17.9 | 10.4 / 11.3 | 11.8 / 10.8 |
+
+Median signed error, %, friction / mass:
+
+| condition | E80, 0.5 | E80, 1 | E80, 3 | E320, 0.5 | E320, 1 | E320, 3 |
+|---|---|---|---|---|---|---|
+| same | +0.4 / -0.5 | +0.0 / -0.1 | -0.0 / +0.2 | +0.1 / -0.3 | +0.1 / +0.3 | +0.0 / +0.3 |
+| spring 2500 | +2.9 / -4.6 | +0.4 / -0.4 | -1.9 / +2.4 | +3.4 / -5.5 | +2.5 / -2.9 | +0.5 / +0.3 |
+| spring 3500 | +1.4 / -2.2 | -1.1 / +0.7 | -0.9 / +1.5 | +1.8 / -2.4 | +1.4 / -1.2 | +0.6 / +0.4 |
+| spring 4250 | +0.5 / -0.9 | -0.1 / +0.0 | -0.5 / +1.0 | +0.8 / -1.0 | +0.6 / -0.4 | +0.3 / +0.5 |
+| spring 5750 | +0.8 / -0.6 | +0.5 / -0.2 | +0.9 / -0.9 | -0.0 / -0.0 | -0.4 / +0.6 | -0.2 / +0.3 |
+| spring 7500 | +1.8 / -0.9 | +1.2 / -1.1 | +1.6 / -2.1 | -1.3 / +1.9 | -1.6 / +1.8 | -0.2 / +0.8 |
+| spring 10000 | +1.9 / -0.5 | +1.5 / -0.5 | +3.2 / -3.5 | -4.0 / +4.8 | -3.7 / +4.3 | -0.6 / +1.1 |
+| scale 0.90 | +1.5 / -11.6 | +0.5 / -10.9 | +0.4 / -10.4 | +1.8 / -12.1 | +1.9 / -11.6 | +1.6 / -10.8 |
+| scale 0.97 | +1.0 / -4.0 | +0.2 / -3.2 | +0.0 / -3.0 | +0.9 / -3.7 | +0.6 / -3.4 | +0.4 / -3.0 |
+| scale 1.03 | +0.1 / +2.9 | +0.1 / +3.0 | -0.1 / +3.2 | +0.0 / +3.2 | -0.5 / +3.7 | -0.2 / +3.7 |
+| scale 1.10 | -0.3 / +10.4 | -0.2 / +10.6 | -0.5 / +10.5 | -1.1 / +12.0 | -1.5 / +12.2 | -1.3 / +11.8 |
+| delay -10 | -15.8 / +19.1 | -10.8 / +11.7 | +7.2 / -7.8 | -24.0 / +29.7 | -19.2 / +22.4 | -3.9 / +3.9 |
+| delay -5 | -10.4 / +11.4 | -7.9 / +8.0 | +1.2 / -0.9 | -13.9 / +15.1 | -12.8 / +13.9 | -7.4 / +6.8 |
+| delay -2 | -4.4 / +4.3 | -4.1 / +3.8 | -1.2 / +0.7 | -5.6 / +5.6 | -5.4 / +5.4 | -4.2 / +3.9 |
+| delay 2 | +6.2 / -5.8 | +5.1 / -4.5 | +2.6 / -1.8 | +6.8 / -5.9 | +6.7 / -5.4 | +5.3 / -4.0 |
+| delay 5 | +16.4 / -14.5 | +13.5 / -11.9 | +8.3 / -7.0 | +17.4 / -14.2 | +17.1 / -13.1 | +13.7 / -11.2 |
+| delay 10 | +29.5 / -24.8 | +28.4 / -22.7 | +24.1 / -19.8 | +35.5 / -24.8 | +34.4 / -23.3 | +25.8 / -19.6 |
+| all but spring | +28.5 / -21.8 | +28.7 / -20.1 | +24.6 / -17.6 | +34.2 / -22.0 | +33.4 / -20.3 | +25.8 / -16.8 |
+| all but scale | +29.2 / -26.5 | +26.9 / -23.4 | +27.1 / -21.3 | +34.4 / -27.1 | +29.0 / -21.2 | +21.1 / -16.9 |
+| all but delay | +2.7 / -1.5 | -0.3 / +3.1 | -2.2 / +6.0 | +3.1 / -1.7 | +2.0 / +0.6 | +0.0 / +3.9 |
+| all | +29.6 / -24.1 | +26.9 / -20.5 | +25.9 / -18.2 | +33.7 / -24.6 | +29.5 / -19.3 | +21.0 / -13.9 |
+| told | -5.9 / +7.5 | -4.7 / +6.9 | +1.8 / +0.6 | -4.6 / +5.4 | -2.9 / +4.3 | +2.1 / +0.0 |
+
+E80, paired error ratios, friction; mass (below 1: the first is closer) [95% bootstrap over objects]. As in A22 they are exp(mean difference of |log error|), so they sit nearer 1 than the ratio of the medians:
+
+| comparison | 0.5 m/s^2 | 1 m/s^2 | 3 m/s^2 |
+|---|---|---|---|
+| spring 2500 / same | 1.06 [1.05, 1.07]; 1.07 [1.06, 1.08] | 1.03 [1.03, 1.04]; 1.03 [1.03, 1.04] | 1.04 [1.03, 1.05]; 1.03 [1.03, 1.04] |
+| scale 1.03 / same | 1.00 [1.00, 1.00]; 1.00 [1.00, 1.01] | 1.00 [1.00, 1.00]; 1.01 [1.01, 1.01] | 1.00 [1.00, 1.00]; 1.01 [1.01, 1.01] |
+| delay 10 / same | 1.26 [1.24, 1.28]; 1.28 [1.26, 1.30] | 1.23 [1.21, 1.25]; 1.24 [1.22, 1.26] | 1.22 [1.21, 1.24]; 1.23 [1.21, 1.25] |
+| told / same | 1.06 [1.05, 1.07]; 1.06 [1.06, 1.07] | 1.04 [1.04, 1.05]; 1.05 [1.04, 1.06] | 1.04 [1.03, 1.05]; 1.04 [1.03, 1.04] |
+| all but spring / all | 0.99 [0.97, 1.00]; 0.96 [0.95, 0.98] | 1.00 [0.99, 1.01]; 0.98 [0.97, 0.99] | 0.96 [0.95, 0.98]; 0.97 [0.96, 0.99] |
+| all but scale / all | 1.00 [1.00, 1.01]; 1.03 [1.03, 1.04] | 1.00 [1.00, 1.01]; 1.03 [1.02, 1.03] | 1.01 [1.00, 1.01]; 1.03 [1.03, 1.04] |
+| all but delay / all | 0.83 [0.81, 0.84]; 0.81 [0.80, 0.83] | 0.83 [0.82, 0.85]; 0.84 [0.83, 0.86] | 0.82 [0.80, 0.83]; 0.85 [0.83, 0.86] |
+| told / all | 0.83 [0.82, 0.85]; 0.82 [0.80, 0.84] | 0.84 [0.83, 0.86]; 0.85 [0.84, 0.86] | 0.82 [0.80, 0.83]; 0.84 [0.82, 0.85] |
+
+### Verdict (rules fixed before the run; the same for E80 & E320 unless stated)
+
+- **(i) Which fault breaks it? The delay,** the only one that fails the 10% bar alone at A22's size, & the main cause at all three accelerations by both tests (worst alone, & leaving it out helps most).
+- **(ii) How closely must each be known,** the others being right, at all three accelerations:
+
+| | holds at | fails at |
+|---|---|---|
+| delay | -2 & +2 ms | -5 & +5 ms |
+| force scale | 0.97 & 1.03 | 0.90 & 1.10 (mass only) |
+| spring, set to 5,000 N/m | 2,500 & 10,000 N/m, the furthest tested | none tested |
+
+  E80 also holds at -5 ms from 1 m/s^2 up & at +5 ms at 3 m/s^2.
+- **(iii) Does knowing them repair it? Yes for E80 at 1 & 3 m/s^2, partly at 0.5** (9.1 / 10.3%, a near miss); yes for E320 at all three. It does not get back to "same" (E80: 5.5 to 10.3% against 2.5 to 3.7%).
+- **(iv) What to measure first: the delay.**
+
+### What this shows
+
+- **A22's guess was half right:** it named the spring or the delay. It is the delay.
+- **The likely reason timing matters so much:** friction x mass stays within about 3% under a 10 ms delay: it comes from the steady force. Mass on its own shows only while the pusher speeds up, & a late force makes that part look smaller, so a late clock (+) reads as too little mass & too much friction, & at 0.5 & 1 m/s^2 an early one (-) as the reverse.
+- **A scale error goes straight into mass:** force read 10% high gives mass about 10% high & friction almost right.
+- **A faster sensor does not loosen the timing need.** E320 is hurt as much by a delay as E80.
+- **Without force (E0) the spring matters more:** at 2,500 N/m its mass error rises from 32 to 45%. The force readers hardly need the spring's stiffness.
+
+### Limits
+
+- A22's: a simulated rig, boxes only, one seed per editor, forces not settled at the timestep. **Its contact gap still fails the bar on its own** (11.0 / 9.4% at best for E80), & A23 does not touch that.
+- The limits in (ii) are for one fault at a time. Several small faults together were not tested, & nothing between the tested values was.
+- The delay is constant. One that varies from push to push, or smoothing inside a real amplifier, was not tested.
+- "Told" & "all but delay" use exact values, the best case of measuring them.
+
+### What this suggests next
+
+1. **On the real rig, line up the force & camera clocks to 2 ms or better first.** That is much finer than one camera frame here (37.5 ms) or one reading at 80 a second (12.5 ms), so it needs an event both can see (e.g. a sharp tap), repeated & fitted, or a shared trigger.
+2. Then check the force scale with a known weight, to 3% or better. The spring's stiffness can wait: within a factor of 2 is enough.
+3. **The contact gap is now the main open problem** for this rig in simulation.
