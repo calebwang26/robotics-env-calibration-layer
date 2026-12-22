@@ -301,8 +301,8 @@ def decide(random, near):
     if random["today", "set"] != "closer":
         return "the single guess stays; the set beats the larger budget but is not shown to beat today's planner"
     if random["independent", "set"] == "closer":
-        return "plan over the set; its correlations are part of the gain"
-    return "plan over the set; that its correlations matter is not shown"
+        return "plan over the set when all pushes are planned up front; its correlations are part of the gain"
+    return "plan over the set when all pushes are planned up front; that its correlations matter is not shown"
 
 
 def report(done, rows, pairs, n_jobs=None):

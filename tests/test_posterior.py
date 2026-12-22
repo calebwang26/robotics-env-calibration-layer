@@ -179,3 +179,23 @@ def test_shared_fits_are_read_and_the_surface_put_back(tmp_path, monkeypatch):
     found = c22.fresh_robots(("random 500", "random 501"), 0, str(tmp_path / "none.jsonl"))
     assert found == {"random 500": replace(SAME, pusher_mass=0.2, pusher_damping=2.0, pusher_friction=0.4, force_gain=0.9)}
     assert set(NAMES) == {"friction", "mass", "com_x", "com_y"}
+
+
+def test_the_report_decides_only_when_every_episode_is_there(capsys):
+    """Made-up landings: the set 3 cm closer than the rest, in 3 objects x 4 + 4 realities."""
+    rng, done = np.random.default_rng(0), []
+    for o in ("a", "b", "c"):
+        for n in [f"{kind} {k}" for kind in ("random", "near") for k in range(4)]:
+            rows = {}
+            for r in c22.ROWS:
+                e = 0.02 + 0.001 * rng.uniform() + 0.03 * (r not in ("set", "truth"))
+                end = {"error": e, "distance": e, "lost": False, "over": False, "moving": False}
+                rows[r] = {"open": end, "closed": end, "runs": 10, "worlds": 0, "believed": {"friction": 0.4, "mass": 0.3}}
+            cloud = {"ranks": [0.5] * 4, "std": [0.1] * 4, "power": 1.0, "distance2": 1.0, "correlation": -0.9}
+            done.append({"key": [o, n], "seconds": 1.0, "peak_mb": 500.0, "episodes": [{
+                "object": o, "reality": n, "class": "slides", "set": "v1", "do_nothing": 0.2, "rows": rows,
+                "true": {"friction": 0.4, "mass": 0.3}, "cloud": cloud}]})
+    c22.report(done[:-1], c22.ROWS, c22.PAIRS, len(done))
+    assert "No decision: 23 of 24" in capsys.readouterr().out
+    c22.report(done, c22.ROWS, c22.PAIRS, len(done))
+    assert "By the rules: plan over the set" in capsys.readouterr().out
