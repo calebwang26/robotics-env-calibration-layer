@@ -5686,3 +5686,51 @@ C19's & C20's: MuJoCo on both sides, objects that are not new, ideal encoders bu
 ### What this suggests next
 
 C25: size later test pushes from what the earlier ones showed, keep re-estimating during the task, & spend the simulation where it helps.
+
+## C24: pilot of the training experiment (2026-12-23)
+
+**Question.** Is a full run of the training experiment worth its cost? Small policies learn by trial & error to push an object to a target, each in a different practice world, & are then tested in the same simulated "reality". Rules, written first: `docs/c24_rules.md`. Code: `payoff/bench_c24.py`, `payoff/train_push.py`.
+
+**Decision by the rules: no full run as planned.** One of the five gates failed: arm 4 had not finished learning. The other four passed.
+
+**A pilot cannot show that one arm beats another.** It has 6 objects, 4 robots & 2 seeds, all objects & robots were seen before, & the rules forbid such claims. The table says what happened here & nothing more.
+
+24 pairs of object & robot, 100 targets each, 3 pushes, 15 to 35 cm away. Success: at rest within 2 cm.
+
+| practised in | within 2 cm | lost | mean miss, cm |
+|---|---|---|---|
+| 1 default numbers | 12% | 34.8% | 48.1 |
+| 2 Part B's guess, no pushes | 13% | 6.4% | 20.1 |
+| 3 wide randomization | 63% | 0.3% | 2.9 |
+| 4 wide randomization, & sees the 5 test pushes | 73% | 0.1% | 2.6 |
+| 5 calibrated, one set of numbers | 89% | 1.1% | 2.6 |
+| 6 calibrated, narrow randomization | 94% | 0.0% | 0.9 |
+| 7 true physics (the ceiling) | 100% | 0.1% | 0.4 |
+| planner with arm 5's numbers | 81% | 0.0% | 1.7 |
+| planner with true physics | 93% | 0.0% | 0.8 |
+
+| gate | measured | |
+|---|---|---|
+| 1. arm 7 at most 10 points below the planner with true physics | 6 points above | pass |
+| 2. arm 7 at least 20 points above arm 1 | 88 | pass |
+| 3. learning curves flat (at most 3 points gained in the last fifth of practice) | arm 4: 7.2; the others at most 1.8 | **fail** |
+| 4. at most 1 core-hour per million pushes | 0.47 | pass |
+| 5. arm 7 at least 10 points above arm 3 | 37 | pass |
+| stop if arm 6 trails arm 3 by over 10 points | arm 6 is 31 above | no stop |
+
+### What it says
+
+- **Physics matters in this task,** & wide randomization left room, which the smoke run on one easy object had put in doubt.
+- **Part B's guess alone was not enough to practise in:** 13%. Arms 5 & 6 add both the test pushes & a calibrated robot, so this pilot cannot say how much each of the two gives.
+- **Arm 4 is the opponent to get right.** It was still improving in its practice worlds when it stopped, so its 73% may be too low. Giving it 5 million pushes & calling it beaten would be unfair. Its score with half the practice was within the limit (2.0 points), so more practice may also change little; the gate asks for both.
+- **The spatula is the hard object:** 53% & 81% for arms 5 & 6, 17% for arm 4, 100% with true physics.
+
+### Limits
+
+Everything is MuJoCo, "reality" too. Wide randomization used one mass range, a factor of 75, for all objects; a range around a guess would be a stronger opponent (the rules say so). The objects were used to develop Part B's search.
+
+### Before a full run could be proposed
+
+New rules that give arm 4 enough practice to flatten, add a wide arm centred on the guess, separate the robot's calibration from the object's, & use fresh objects & robots. It needs a new cost estimate & the owner's yes.
+
+**Checked:** the table & gates 1, 2 & 5 were recomputed from the raw scores with separate code & agree; gates 3 & 4 are the benchmark's own. 390 of 390 policy scores & 48 of 48 planner scores are in.
