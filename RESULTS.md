@@ -5734,3 +5734,65 @@ Everything is MuJoCo, "reality" too. Wide randomization used one mass range, a f
 New rules that give arm 4 enough practice to flatten, add a wide arm centred on the guess, separate the robot's calibration from the object's, & use fresh objects & robots. It needs a new cost estimate & the owner's yes.
 
 **Checked:** the table & gates 1, 2 & 5 were recomputed from the raw scores with separate code & agree; gates 3 & 4 are the benchmark's own. 390 of 390 policy scores & 48 of 48 planner scores are in.
+
+## C21: does feeling the push help calibrate an object? (2026-12-23)
+
+**A force sensor does not make pushes land closer, but it does find the object's real mass more accurately.** Rules, written first: `docs/c21_rules.md`. Code: `payoff/force_cal.py`, `payoff/bench_c21.py`. 60 simulated robots x 17 sliding objects = 1,020 episodes, 5 test pushes, starting from Part B's guess.
+
+40 random robots, 680 episodes:
+
+| fit | real mass off, median (mean) | open-loop, cm | closed-loop, cm |
+|---|---|---|---|
+| true numbers | | 4.8 | 1.9 |
+| today's | 15.5% (27.8%) | 6.2 | 4.0 |
+| noise units, no force | 12.1% (22.6%) | 6.4 | 3.1 |
+| good sensor | 8.1% (18.3%) | 6.4 | 3.4 |
+| sensor 5 times worse | 10.3% (20.7%) | 6.4 | 3.4 |
+
+- **Main comparison, not shown:** no force minus good sensor, open-loop, random robots: 0.03 cm [-1.52, 1.54]. The interval stays below 2 cm, so by the rules a gain of that size is ruled out. Robots within 10% of right: -0.38 cm [-1.99, 0.93].
+- **Real mass, shown on random robots:** the mean error falls by 4.3 points [0.8, 8.4]. On the nearly right robots it is not shown: 2.5 [-1.2, 6.8]. This is what the rules predicted: a robot calibrated too heavy makes the object come out too heavy too, which cancels when planning; only a force reading reveals it.
+- **The noise-unit loss,** open-loop against today's: -0.18 cm [-1.8, 1.5] on random robots. Today's loss stays the default. Its mass numbers are better (5.2 points [1.5, 10.0]; a comparison the rules only report).
+- **The bad sensor:** no difference in landing or real mass is shown to either neighbour.
+
+**For the project:** on this evidence a force sensor is not worth buying to land pushes. Where one is there, `measured_mass` is the mass to state. A22's question (a gantry following a set path) is a different one & is not touched by this.
+
+**Limits:** MuJoCo on both sides, objects that are not new, assumed sensor errors without lag or drift. C22's results on the same robots were seen before this run, but C21's method & rules were fixed before that. One test was rewritten after the rules: it had passed only for lucky search seeds (10 of 24 seeds missed it on macOS). The method was not changed.
+
+## C25: calibration that keeps learning (2026-12-23)
+
+**The pick did not repeat, so nothing is adopted.** Rules, written before any landing with it: `docs/c25_confirmation.md`. Code: `payoff/online.py`, `payoff/bench_c25.py`; all options are off by default. 1 test push, a fit, 4 more pushes sized from that fit, the first guess as a prior, another fit after the first task push, 9 times today's plans. Compared with one fit given the same simulation. 2,312 episodes on development's 17 robots & 17 objects; only the episodes were new.
+
+| start | today | same cost | the pick | same cost - pick, closed-loop, cm | |
+|---|---|---|---|---|---|
+| `defaults` (decides) | 3.06 | 2.49 | 1.83 | 0.66 [-0.52, 1.69] | not shown |
+| true numbers (must not be worse) | 2.17 | 1.42 | 1.39 | 0.03 [-1.34, 1.10] | not shown |
+| mass 3 times too light (reported only) | 4.40 | 4.25 | 1.38 | 2.87 [0.69, 5.88] | closer |
+
+- **9 times the plans did not repeat either:** 0.45 cm [-0.35, 1.31] from `defaults`; from the true start 0.83 [0.16, 2.11].
+- **From a guess 3 times too light it was clearly closer,** open-loop too (3.17 cm [1.54, 5.27]). The rules let this row decide nothing, & the robots & objects are the ones it was developed on. It is a lead, not a result.
+- **Learning from the task push adds little:** -0.05, 0.15 & 0.09 cm from the three starts; only the last, from true numbers, is shown (0.09 [0.01, 0.22]).
+- By the rules no further option is added. Not tested: the pick from Part B's own guesses.
+
+## C26: calibration that checks itself (2026-12-23, development only)
+
+**The warning finds bad fits & extra pushes repair their numbers, but landing closer than with the same number of extra pushes given blindly is not shown.** Code: `payoff/self_check.py` (off by default), `payoff/bench_c26.py`; proposed confirmation, not run: `docs/c26_confirmation.md`. After 5 pushes & a fit, two readings of the same films are compared; if they disagree on mass & friction by more than 0.50 (log), 3 more pushes & a second fit follow. Two signals were tried on half the robots; this one was fixed before the other half ran.
+
+Second half, 238 episodes, closed-loop:
+
+| arm | cm | extra pushes |
+|---|---|---|
+| larger budget | 4.21 | 0 |
+| extra pushes given blindly | 3.65 | 0.72 |
+| self-check | 2.90 | 0.72 |
+| always 3 more | 1.85 | 3 |
+
+- **Blind minus self-check: 0.74 cm [-0.94, 2.63], not shown.**
+- **The numbers do improve:** the error in log mass + log friction falls from 1.14 to 0.48 in the 57 episodes with a warning, from 0.37 to 0.29 in the others.
+- **It does not only recognise objects:** AUC for the worst 5% is 0.80, & 0.83 within objects.
+- **No confirmation is run.** From Part B's guesses the warning fires in 12.6% of C22's episodes, & even a perfect repair there would be worth 0.36 cm, 0.04 without the padlock.
+
+### C21, C25 & C26 together
+
+Better numbers did not reliably turn into closer landings. The clearest gain, from sizing later pushes by an earlier fit, came where the first guess was badly wrong.
+
+**Checked:** C21's & C25's main numbers & intervals were recomputed from the raw episodes with separate code & agree. C26's are the benchmark's own.
