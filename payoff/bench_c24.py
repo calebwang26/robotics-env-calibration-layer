@@ -454,12 +454,13 @@ def finish_time(lengths, cores):
 
 
 OTHER_SECONDS = {"robot fit": 900.0, "pair": 30.0, "planner": 400.0, "snapshot": 5.0}  # one process each, generous
+CHECKS = 1.02  # the learning curves' own episodes, which a short timing does not reach
 
 
-def estimate(seconds_per_push, cores=CORES, learn_factor=1.0):
+def estimate(seconds_per_push, cores=CORES):
     """The pilot's cost from {arm name: measured s per practice push, everything included}."""
     jobs = train_jobs()
-    lengths = [j.pushes * seconds_per_push[j.arm.name] * learn_factor for j in jobs]
+    lengths = [j.pushes * seconds_per_push[j.arm.name] * CHECKS for j in jobs]
     n_pairs = len(OBJECTS) * len(REALITIES)
     scores = [tp.SNAPSHOTS * OTHER_SECONDS["snapshot"]] * sum(1 if j.arm.per_reality else len(REALITIES) for j in jobs)
     steps = {"prepare": [OTHER_SECONDS["robot fit"]] * len(REALITIES), "pairs": [OTHER_SECONDS["pair"]] * n_pairs,

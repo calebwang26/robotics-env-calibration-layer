@@ -193,18 +193,18 @@ class TestPushBank:
         self.pushes += n * N_TEST
         return worlds, np.concatenate(seen)
 
+    def fill(self, rng):
+        """The first SIZE worlds. Takes about half a minute, once per policy."""
+        self.worlds, self.seen = self.film(self.SIZE, rng)
+
     def draw(self, n, rng):
-        """n worlds with what was seen of them."""
-        missing = self.SIZE - len(self.worlds)
-        worlds, seen = self.film(missing or self.RENEW, rng)
-        if missing:
-            self.worlds, self.seen = self.worlds + worlds, np.concatenate([self.seen, seen])
-        else:
-            at = (self.next + np.arange(self.RENEW)) % self.SIZE
-            for i, w in zip(at, worlds):
-                self.worlds[i] = w
-            self.seen[at] = seen
-            self.next = (self.next + self.RENEW) % self.SIZE
+        """n worlds with what was seen of them, after replacing the RENEW oldest."""
+        worlds, seen = self.film(self.RENEW, rng)
+        at = (self.next + np.arange(self.RENEW)) % self.SIZE
+        for i, w in zip(at, worlds):
+            self.worlds[i] = w
+        self.seen[at] = seen
+        self.next = (self.next + self.RENEW) % self.SIZE
         pick = rng.integers(0, self.SIZE, n)
         return [self.worlds[i] for i in pick], self.seen[pick]
 
@@ -475,6 +475,8 @@ def train(shape, spec, pushes, seed, path=None, guess=None, settings=Settings(),
             if practice.bank:
                 for name, v in state["bank"].items():
                     setattr(practice.bank, name, v)
+        elif practice.bank:
+            practice.bank.fill(rng)  # before the clock starts, so a short timing is not mostly this
         marks = {round(rounds * (i + 1) / snapshots) for i in range(snapshots)}
         began, before = time.perf_counter(), out["seconds"]
         while out["round"] < rounds:
