@@ -123,3 +123,5 @@ CPU only, 22 processes, no training. One scored run (kit fits, signature check &
 - **The kit can only choose between two cones, & here one of them is exactly right.** On a real rig neither will be. Directional 0.7 is the only test of that.
 - A box's mass & size are taken as known exactly; the kit's boxes share the test objects' contact numbers.
 - The kit's reality & the test objects' are the same for a whole rig: no wear, dust or change of tip.
+
+**Before the run (added after the timing check, before any step 2 score).** Timing predicts 139 minutes for the kits & 134 for 500 objects, over 4 hours together, so the rule above applies: **the first 250 fresh objects (500 to 749)**. The signature check was seen while its test was written (the slide was lengthened from 0.05 to 0.2 s so that the box's rattle averages out): elliptic 1.00 in every direction, pyramidal down to 0.70 at 45 degrees. No kit fit or editor score of a scored kit or object has been seen.
