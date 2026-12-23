@@ -5638,3 +5638,51 @@ E80, paired error ratios, friction; mass (below 1: the first is closer) [95% boo
 1. **On the real rig, line up the force & camera clocks to 2 ms or better first.** That is much finer than one camera frame here (37.5 ms) or one reading at 80 a second (12.5 ms), so it needs an event both can see (e.g. a sharp tap), repeated & fitted, or a shared trigger.
 2. Then check the force scale with a known weight, to 3% or better. The spring's stiffness can wait: within a factor of 2 is enough.
 3. **The contact gap is now the main open problem** for this rig in simulation.
+
+## C22: planning over the set of object numbers that explain the test pushes (2026-12-22)
+
+**A gain from planning over 8 plausible worlds instead of one best guess is not shown, so by the rules the single guess stays.** On 40 fresh random robots the set lands 3.8 cm off against 4.6 for a single guess given the same amount of simulation: 0.8 cm closer, but the interval reaches below 0 ([-0.2, 1.9]). **What is shown is that today's pipeline is given too little simulation:** the same single guess with about 4 times as many simulated pushes lands closer than today's on random & on nearly right robots.
+
+Rules: `docs/c22_rules.md`, committed before any of these realities was fitted or run. One run at `a0a9bb6` on one 64-core Linux ARM machine (c8g.16xlarge): 60 robot fits & 1,020 episodes, no crash fixes. The master agent recomputed the means & intervals from the raw episodes with separate code. *Post hoc* marks what is not in the rules.
+
+### Landing, mean over 17 sliding objects, cm (lost counts 1 m)
+
+| planned with | random, open-loop | lost | closed-loop | lost | near, open-loop | lost | closed-loop | lost | simulated pushes |
+|---|---|---|---|---|---|---|---|---|---|
+| true object numbers | 4.4 | 1 | 1.2 | 0 | 5.6 | 4 | 1.8 | 3 | 768 |
+| today | 6.0 | 5 | 2.9 | 7 | 7.6 | 9 | 3.9 | 8 | 2,287 |
+| larger budget | 4.6 | 4 | 2.3 | 6 | 4.2 | 0 | 1.4 | 0 | 9,218 |
+| independent draws | 4.4 | 3 | 2.7 | 5 | 4.5 | 2 | 2.6 | 3 | 9,222 |
+| set | 3.8 | 2 | 2.3 | 4 | 3.4 | 1 | 1.1 | 0 | 9,225 |
+
+Random: 680 episodes, 40 robots. Near: 340 episodes, 20 robots.
+
+First minus second, cm (positive: the second lands closer), 95%, objects & realities resampled together:
+
+| first - second | random, open-loop | closed-loop | near, open-loop | closed-loop |
+|---|---|---|---|---|
+| **main:** larger budget - set | 0.77 [-0.24, 1.87] | -0.04 [-1.00, 1.22] | 0.75 [-1.17, 2.57] | 0.27 [-0.42, 1.47] |
+| today - set | 2.20 [1.03, 3.66] | 0.58 [-0.50, 1.95] | 4.16 [1.45, 7.97] | 2.74 [0.33, 6.56] |
+| independent - set | 0.63 [-0.33, 1.62] | 0.37 [-0.52, 1.42] | 1.02 [-0.57, 2.94] | 1.44 [0.36, 3.63] |
+| today - larger budget | 1.43 [0.25, 2.93] | 0.62 [-0.36, 1.80] | 3.41 [1.07, 6.63] | 2.47 [0.47, 5.66] |
+
+- **The main comparison is not shown.** It is about the size development led us to expect at the low end (0.5 to 1.5 cm), & about the smallest gain this run could find. So this is "undecided & small", not "no effect".
+- **The set is no better in the typical case:** the median difference is -0.1 cm (random) & -0.3 (near), & the larger budget lands within 2 cm more often (58% against 51%; 57% against 51%). As in development, what it saves is some large misses.
+- **More simulation helps today's pipeline,** open-loop in both groups & closed-loop on near robots. Closed-loop on random robots it is not shown. This was a listed comparison but not the main one. The run cannot say whether the gain comes from the calibration (460 worlds instead of 300) or from the planner (9 times the plans).
+- **The true numbers do not land closest open-loop** (4.4 cm). That row plans with today's small budget, so part of what looked like "calibration error" is the planner's search.
+- **The ranges are honest one number at a time in near robots & a little narrow in random ones:** the truth is inside 68% / 95% in 77 / 92 & 69 / 87 of cases. All four numbers together: 58 / 76 & 45 / 59, clearly too narrow.
+
+### Where the remaining miss sits (*post hoc*)
+
+- **A few episodes hold most of it:** the worst 5% hold 58% (random) & 71% (near) of today's closed-loop miss; with the larger budget 66% & 58%.
+- **They are the ones with wrong object numbers.** Random robots, today, closed-loop, by quarter of the error in friction & mass (sum of the two |log errors|): 0.07, 0.18, 0.40 & 1.21 give 1.1, 1.6, 2.7 & 6.2 cm.
+- **The worst object is the padlock:** 12.7 cm closed-loop on random robots, its mass more than 25% off in 57% of episodes. Part B guesses 103 g for its 304 g, & all five test pushes are sized from that guess.
+- The robot also never corrects its numbers after a task push, though it sees where the object went.
+
+### Limits
+
+C19's & C20's: MuJoCo on both sides, objects that are not new, ideal encoders but for noise.
+
+### What this suggests next
+
+C25: size later test pushes from what the earlier ones showed, keep re-estimating during the task, & spend the simulation where it helps.
