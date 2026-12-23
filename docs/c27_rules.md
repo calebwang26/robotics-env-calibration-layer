@@ -51,7 +51,7 @@ More episodes do not help the padlock case: a bootstrap over 17 objects leaves a
 
 **Why the padlock case is the likely one:**
 
-- **Few guesses are too light.** The pick's clear gain came from guesses 3 times too light. Of Part B's 17 masses, as calibration receives them, only the padlock is like that: 37 g for a true 304 g (its estimate says 103 g on average; calibration starts from the median). The pudding box is 1.5 times too light. Six are 1.9 to 7 times too heavy, a direction in which the pick's landings were never run. Nine are within 1.5 times.
+- **Few guesses are too light.** The pick's clear gain came from guesses 3 times too light. Of Part B's 17 masses, as calibration receives them, only the padlock is like that: 37 g for a true 304 g (its estimate says 103 g on average; calibration starts from the median). The pudding box is 1.5 times too light. Six are 1.9 to 7 times too heavy, as most of C25's `defaults` start was (up to 23 times), where no gain was shown. Nine are within 1.5 times.
 - **There is little left to win elsewhere.** In C22, also from Part B's guesses, the larger budget landed 0.56 cm farther than the true numbers, closed-loop, over its 60 robots: 11.6 cm on the padlock & -0.1 on the other 16 together. The true numbers there had a ninth of the plans, so the real room is somewhat larger.
 
 So *not shown* is the expected outcome, even if the pick does repair guesses like the padlock's. The by-object table would show that as a lead about one object, not as a result.
