@@ -23,7 +23,7 @@ Tracker item A24 (Titanicspike). Draft, 2026-12-22. Nothing is built or measured
 
 1. **Can the camera see the box?** A22 pushes along x. If the carriage rides on a beam running along x (assumed, check on the machine), that beam sits over the box for the whole push & blocks an overhead camera. Options: push along y, so the box is ahead of the beam (but the whole beam then moves, which may change the usable acceleration & stiffness); hold the rod out to one side on an arm (more flex); or angle the camera.
 2. **Does the box fit under the beam & carriage?** The simulated boxes are up to 8 cm tall. Clearance is unknown.
-3. **How are force & camera times lined up to 2 ms?** A23: 2 ms off still passes, 5 ms fails. The Pico & the camera have separate clocks, & one frame at 30 a second is 33 ms, so a single tap seen by both is far too coarse. Options: many sharp taps, fitted together; or an LED in view switched by the Pico at known times, many times per recording. Check that the delay stays the same from push to push: A23 tested only a constant one.
+3. **How are force & camera times lined up to 2 ms?** A23: 2 ms off still passes, 5 ms fails. The Pico & the camera have separate clocks, & one frame at 30 a second is 33 ms, so a single tap seen by both is far too coarse. Options: many sharp taps, fitted together; or an LED in view switched by the Pico at known times, many times per recording. Check that the delay stays the same from push to push: A23 tested only a constant one. **Simulated answer (`rig/README.md`):** two lights at different heights in the picture, in every recording, plus shaking a weight on the rod once. Lights alone miss the amplifier's own filter delay, which its data sheet does not give.
 
 ## Steps
 
