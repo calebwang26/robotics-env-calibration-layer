@@ -23,6 +23,7 @@ the comparison that matters: against the larger budget a gain may only say that 
     uv run python -m payoff.bench_c26 pick --processes 5     # half A: signal & threshold are set here
     uv run python -m payoff.bench_c26 check --processes 5    # half B: everything fixed
     uv run python -m payoff.bench_c26 pick --report
+    uv run python -m payoff.bench_c26 confirm --processes 64  # NOT RUN YET: docs/c26_confirmation.md
 
 Robots: C20's 'random 400 to 409' & 'near 10 to 13', with C20's fits. Episode numbers 910 to 943.
 Neither C22 nor C25 used any of them (C22: random 302 to 313 & 500 to 539, near 0 to 6 & 30 to 49,
@@ -67,6 +68,10 @@ SHARE = 0.2      # of the episodes of half A lie above its threshold (the share 
 # main comparison, closed-loop, at half A's 80th percentile (0.501), rounded.
 SIGNAL, THRESHOLD = "disagreement", 0.50
 PADLOCK = "038_padlock"
+MAIN = "random extra - self-check (main)"
+# The confirmation: robots no item has used (tests check the names only), fitted on the spot.
+FRESH = [f"random {k}" for k in range(540, 580)] + [f"near {k}" for k in range(50, 70)]
+FRESH_STARTS = {"defaults": 710, "light": 770}
 BASE, ALWAYS = "larger budget", "always"
 
 
@@ -124,11 +129,16 @@ def play(job):
         real_sim.close()
 
 
-def make_jobs(objects, half):
-    names = list(FITS)
-    return {(o["scan"], n, s): (o, n, replace(SAME, **dict(zip(b2.ROBOT_SETTINGS, FITS[n]))),
-                                b2.seeds_of(o, first + names.index(n), 1)[0], s)
-            for n in HALVES[half] for s, first in STARTS.items() for o in objects}
+def make_jobs(objects, half, robots=None):
+    """robots: {name: robot to plan with} of the confirmation."""
+    if robots is None:
+        everyone = {n: replace(SAME, **dict(zip(b2.ROBOT_SETTINGS, fit))) for n, fit in FITS.items()}
+        names, starts = HALVES[half], STARTS
+    else:
+        everyone, names, starts = robots, FRESH, FRESH_STARTS
+    order = list(everyone) if robots is None else FRESH
+    return {(o["scan"], n, s): (o, n, everyone[n], b2.seeds_of(o, first + order.index(n), 1)[0], s)
+            for n in names for s, first in starts.items() for o in objects}
 
 
 # --- report ------------------------------------------------------------------------------------
@@ -170,7 +180,7 @@ def differences(table, warned, mode):
     gain, one = base - always, lambda a: a
     share = warned.mean(axis=(1, 2), keepdims=True)  # per object
     return {
-        "random extra - self-check (main)": resampled(lambda wg, w, g: wg - w * g, warned * gain, warned, gain),
+        MAIN: resampled(lambda wg, w, g: wg - w * g, warned * gain, warned, gain),
         # the same number of extra pushes for each object as the self-check gave it
         "random extra within each object - self-check": resampled(one, (warned - share) * gain),
         "larger budget - self-check": resampled(one, warned * gain),
@@ -197,6 +207,15 @@ def spent(e):
     plain = s["fit"] + s[BASE + ", plans"]
     more = s["fit"] + s["second fit"] + s[ALWAYS + ", plans"]
     return s["today, fit"] + s["today, plans"], plain, more, s["check"]
+
+
+def decide(main, against_base):
+    """The confirmation's outcome from two closed-loop (value, low, high)."""
+    if main[1] > 0 and against_base[1] > 0:
+        return "the self-check works: extra pushes help more after a warning than spread blindly"
+    if main[2] < 0:
+        return "the self-check picks the wrong episodes"
+    return "not shown; the self-check stays off"
 
 
 def report(found, signal, threshold, title):
@@ -250,7 +269,7 @@ def report(found, signal, threshold, title):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("half", choices=HALVES)
+    ap.add_argument("half", choices=[*HALVES, "confirm"])
     ap.add_argument("--processes", type=int, default=4)
     ap.add_argument("--only", nargs="+", help="these objects only (smoke runs)")
     ap.add_argument("--robots", type=int, help="the first few robots only (smoke runs)")
@@ -264,8 +283,9 @@ def main(argv=None):
     else:
         print(f"{platform.platform()}, {os.cpu_count()} cores, {a.processes} processes, mujoco "
               f"{mujoco.__version__}, numpy {np.__version__}", flush=True)
-        jobs = make_jobs([o for o in c22.dev_objects() if not a.only or o["scan"] in a.only], a.half)
-        jobs = {k: j for k, j in jobs.items() if k[1] in HALVES[a.half][:a.robots]}
+        fresh = c22.fresh_robots(FRESH, a.processes, os.path.join(FOLDER, "fits.jsonl")) if a.half == "confirm" else None
+        jobs = make_jobs([o for o in c22.dev_objects() if not a.only or o["scan"] in a.only], a.half, fresh)
+        jobs = {k: j for k, j in jobs.items() if k[1] in (HALVES.get(a.half) or FRESH)[:a.robots]}
         done = c18.run(play, jobs, path, a.processes)
     print(f"{sum(r['seconds'] for r in done) / 60:.0f} core-minutes, {np.mean([r['seconds'] for r in done]):.0f} s per episode")
     found = [e for r in done for e in r["episodes"]]
@@ -276,6 +296,12 @@ def main(argv=None):
         (s, float(np.quantile([e["warning"][s] for e in found], 1 - SHARE))) for s in sc.SIGNALS]
     for signal, threshold in picks:
         report(found, signal, threshold, f"half {a.half}")
+    if a.half == "confirm":
+        if len(found) < c22.N_OBJECTS * len(FRESH) * len(FRESH_STARTS):
+            return print("\nNo decision: some episodes are missing.")
+        t = Table(found)
+        d = differences(t, t.warned(SIGNAL, THRESHOLD), "closed")
+        print(f"\n**By the rules: {decide(d[MAIN], d['larger budget - self-check'])}.**")
 
 
 if __name__ == "__main__":

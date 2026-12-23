@@ -127,12 +127,13 @@ def made_up(gain_when_warned, gain_otherwise):
                                  "believed": {"mass": 1.0, "friction": 0.5}}
                 found.append({"object": f"o{i}", "reality": f"r{j}", "start": s, "true": {"mass": 1.0, "friction": 0.4},
                               "warning": {"disagreement": float(warned), "width": 0.1},
+                              "spent": {k: 100 for k in ("today, fit", "fit", "check", "second fit", *(f"{r}, plans" for r in ("today", c26.BASE, c26.ALWAYS)))},
                               "rows": {"today": row(0.06), c26.BASE: row(0.05), c26.ALWAYS: row(0.05 - gain)}})
     return found
 
 
 def test_random_extra_minus_self_check():
-    main = "random extra - self-check (main)"
+    main = c26.MAIN
     for warned_gain, other_gain, expected in ((0.04, 0.0, 3.0 * 0.25), (0.01, 0.01, 0.0), (0.0, 0.04, -3.0 * 0.25)):
         table = c26.Table(made_up(warned_gain, other_gain))
         value, low, high = c26.differences(table, table.warned("disagreement", 0.5), "closed")[main]
@@ -140,9 +141,36 @@ def test_random_extra_minus_self_check():
         assert low <= value + 1e-9 and high >= value - 1e-9
 
 
-def test_design_keeps_away_from_c22_and_c25(monkeypatch):
+def test_the_report_adds_up(capsys):
+    c26.report(made_up(0.04, 0.0), "disagreement", 0.5, "made up")
+    text = capsys.readouterr().out
+    line = lambda arm: next(x for x in text.splitlines() if x.startswith(f"| {arm} |"))  # noqa: E731
+    assert "| 4.00 [" in line("self-check") and "| 4.75 [" in line("random extra")  # 5 cm - 1/4 x 4; - 1/4 x 1
+    assert "| 0.75 | 325 |" in line("self-check") and "| 0.75 | 225 |" in line("random extra")
+
+
+def test_a_partial_confirmation_gives_no_decision(monkeypatch, capsys):
+    monkeypatch.setattr(c26.c18, "read", lambda path: [{"episodes": made_up(0.04, 0.0), "seconds": 1.0}])
+    c26.main(["confirm", "--report"])
+    text = capsys.readouterr().out
+    assert "No decision" in text and "By the rules" not in text
+
+
+def test_decision():
+    up, zero, down = (1.0, 0.2, 2.0), (0.1, -0.2, 0.5), (-1.0, -2.0, -0.1)
+    assert c26.decide(up, up).startswith("the self-check works")
+    assert c26.decide(up, zero).startswith("not shown") and c26.decide(zero, up).startswith("not shown")
+    assert c26.decide(down, up).startswith("the self-check picks the wrong")
+
+
+def test_design_keeps_away_from_c22_and_c25():
     assert not set(c26.FITS) & (set(c22.DEV_FITS) | set(c22.FRESH))
     assert not set(c26.HALVES["pick"]) & set(c26.HALVES["check"])
     assert sorted(c26.HALVES["pick"] + c26.HALVES["check"]) == sorted(c26.FITS)
     draws = {first + k for first in c26.STARTS.values() for k in range(len(c26.FITS))}
     assert len(draws) == 2 * len(c26.FITS) and min(draws) >= 910 and max(draws) < 950
+    assert not set(c26.FRESH) & (set(c26.FITS) | set(c22.DEV_FITS) | set(c22.FRESH))
+    objects = [{"scan": "a", "id": 1}, {"scan": "b", "id": 2}]
+    fresh = {j[3] for j in c26.make_jobs(objects, "confirm", {n: SAME for n in c26.FRESH}).values()}
+    seen = {j[3] for h in c26.HALVES for j in c26.make_jobs(objects, h).values()}
+    assert len(fresh) == 2 * 2 * len(c26.FRESH) and not fresh & seen
