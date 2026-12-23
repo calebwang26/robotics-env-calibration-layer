@@ -73,3 +73,53 @@ This machine, CPU only, 22 processes. The GPU is in use by other work & is not t
 - The limits in (ii) hold with everything else right; several small differences together may fail where each alone passes.
 - One value of each part per reality, the same for all five pushes & all points on the box's side.
 - 25 conditions x 3 accelerations without a correction for many comparisons; the intervals are per comparison.
+
+# Step 2: the repair (rules, added after step 1 was read, before any step 2 code)
+
+**What step 1 showed.** "Same" & "all" repeat A22 exactly (9,000 answers, largest difference 0). The run took 258 minutes, not the 85 predicted, just over the 4 hour limit that the prediction was checked against; nothing was cut. **The cone does the damage, alone & at every acceleration** (E80 11.7 / 11.9, 11.2 / 9.8 & 12.5 / 8.5% for friction / mass). Pusher friction from 0.1 to 0.7 & torsional friction up to 0.02 m all pass for E80, & so do both together at the gap's sizes (4.4 / 5.1% at worst). My guess, pusher friction, was wrong. Every told set with the cone passes (told the cone alone: 9.2 / 9.5% at worst); none without it does.
+
+**So, by the rules above, the repair must include choosing the simulator's cone.** It is not a number a rig has. What a rig can have is table friction that depends on the direction of sliding: MuJoCo's pyramidal cone allows the full friction along two table directions & about 0.71 of it halfway between them, while the elliptic one is the same in all. That is what to look for on the real rig, & it is tested here in both forms.
+
+## The repair: "calibrated"
+
+Once per rig, from **3 known boxes** (size & mass measured, taken as exact; friction & center of mass not known), as A19:
+
+- Boxes drawn as A22's objects; 5 pushes each, drawn as A22's, at 1 m/s^2; A22's camera & force noise, 80 readings a second.
+- Fitted: pusher friction (0.05 to 1) & torsional friction (0.0005 to 0.03 m), both on a log scale, & each box's friction & center of mass. By CMA-ES on A22's loss averaged over the boxes, once with each cone, 1,100 candidates each (100 per fitted number), from pusher friction 0.3, torsional 0.002, box friction 0.35, centered.
+- **The cone with the lower loss is kept**, with its fitted pusher & torsional friction. That contact goes into the simulator the editor calibrates in. The editors are not retrained.
+- **10 kits** per reality, each with its own boxes, pushes & noise; test object i uses kit i mod 10, so one lucky kit cannot carry the result.
+
+## Conditions (19, each at 0.5, 1 & 3 m/s^2)
+
+On the 500 fresh objects (A22's draw, 500 to 999), rows E80 (headline) & E320.
+
+| reality | the calibrator's simulator |
+|---|---|
+| same | its own; calibrated |
+| all (the gap) | its own (unrepaired); **calibrated**; told; told the cone only |
+| all but cone (the gap with a cone nearer to real friction) | its own; calibrated |
+| all, how wrong may the numbers be? | cone right & one number wrong: pusher friction 0.3, 0.4, 0.6, 0.7 (true 0.5); torsional 0, 0.01, 0.02 (true 0.005) |
+| directional 0.9, 0.8, 0.7 | its own; for 0.7 also calibrated |
+
+**Directional r:** no gap, elliptic, but the table's friction across the push direction is r times that along it, like a brushed surface. Neither cone describes it. The object's true friction is then the one along the push.
+
+**Signature check (no editor, no scores):** a box launched sliding at 0, 15, 30, 45, 60, 75 & 90 degrees; its slowing force over friction x weight, for the elliptic, the pyramidal & the directional 0.7 table. This says what a drag test on the real rig should show.
+
+## Verdict, fixed now (E80; E320 beside it)
+
+- **Repaired?** "Yes" if calibrated is good enough (median at most 10% for both) in "all" at all three accelerations; "partly" if at some, or if it beats unrepaired at all three with both intervals below 1; else "no".
+- **Harmless?** Calibrated must also be good enough in "same" & in "all but cone"; its paired ratio against the uncalibrated simulator is reported in each.
+- **Cone chosen right?** In how many of 10 kits, per reality, & the two losses. For directional there is no right one.
+- **How wrong may the numbers be?** The tested values that are good enough, & those that fail. A wrong cone with the numbers right is step 1's "told friction & torsional", which fails.
+- **How much direction dependence is survived?** The lowest directional r that is good enough, unrepaired, at all three accelerations.
+- Paired ratios as in step 1. They compare *error factors*: 1.10 means the answers are on average a further 10% off, not that the error is 10% larger.
+
+**Guess, stated now:** the right cone in all 10 kits; repaired "yes", by a small margin (8 to 9% for friction); harmless; directional 0.9 passes & 0.7 does not.
+
+## Compute, checks & limits
+
+CPU only, 22 processes, no training. One scored run (kit fits, signature check & scoring), crash fixes only, each stated. Allowed before it: tests, & a timing run on objects & kits outside the scored ones that prints no errors. If timing predicts over 4 hours, use the first 250 fresh objects, stated.
+
+- **The kit can only choose between two cones, & here one of them is exactly right.** On a real rig neither will be. Directional 0.7 is the only test of that.
+- A box's mass & size are taken as known exactly; the kit's boxes share the test objects' contact numbers.
+- The kit's reality & the test objects' are the same for a whole rig: no wear, dust or change of tip.
