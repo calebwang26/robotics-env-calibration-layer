@@ -38,6 +38,7 @@ Tracker item A24 (Titanicspike). Draft, 2026-12-22. Nothing is built or measured
    5. Spring stiffness, roughly: within a factor of 2 of the simulator's 5,000 N/m was enough.
    6. Whether table friction depends on direction (A25): drag one box of known weight, without letting it turn, at 0, 45 & 90 degrees to the push direction & compare the steady forces. In simulation 20% less across the push still passed & 30% less did not.
    7. Pusher friction, only roughly: in A25, 0.3 to 0.7 all passed for a true 0.5.
+   8. The gap left after the creep (A26, the error that mattered most): repeat the creep & a push on one box, & check that force & motion begin when the carriage does. Belt slack may open a gap when the motors start.
 
    *Stop if:* motor noise hides the steady push force of the lightest box, after trying filtering & slower moves; or the delay cannot be known to 2 ms. *Change the surface if* its friction differs by more than about 20% between directions.
 4. **Put those numbers in the simulator** (`payoff/gantry.py`) & recheck the editor there. In A23 this was enough without retraining for the 320-a-second editor at every acceleration tested (3.4 to 6.8% off, given the exact values). Retrain only if it is not enough here.
@@ -45,7 +46,7 @@ Tracker item A24 (Titanicspike). Draft, 2026-12-22. Nothing is built or measured
 5. **Make the boxes** (see "The boxes") & weigh each.
    Force needed is about mass x (friction x g + acceleration): 1 kg at friction 0.3 & 3 m/s^2 needs about 6 N. The frame's guessed limit is 5 to 10 N, so drop any box step 3 says is out of reach.
 6. **Measure friction separately** on the same acrylic. A tilt test for when the box first *slips* gives static friction, but a steady push depends on *sliding* friction, which is usually lower. Use the angle at which a nudged box keeps sliding at constant speed, or time a slide down a steeper slope. Repeat to get a spread: a 10% bar needs a reference better than 10%.
-7. **Write & commit the rules,** then collect: 5 pushes per box plus held-out pushes, 10 cm each, 0.05 to 0.2 m/s, varied sideways offset & yaw, at the highest acceleration that runs cleanly. Start each push just touching, by creeping forward until the cell reads a small force.
+7. **Write & commit the rules,** then collect: 5 pushes per box plus held-out pushes, 10 cm each, 0.05 to 0.2 m/s, varied sideways offset & yaw, at the highest acceleration that runs cleanly. Start each push just touching, by creeping forward until the cell reads a small force. **Do not back off afterwards** (A26): in simulation a gap of 0.02 mm was harmless, 0.05 mm cost 3 points & 0.1 mm failed, while starting pressed on by up to 0.04 mm (about 0.2 N) was harmless.
 8. **Score** the editor against weighed mass & measured friction, beside CMA-ES & the hand formula. "Good enough" stays A22's bar: median error at most 10% for both.
 
 ## The boxes
@@ -68,6 +69,7 @@ Hollow PLA or PETG prints with a removable lid & steel weights inside. Kept to w
 
 ## Biggest risks
 
+- **A push that does not start touching.** The worst of nine small errors in A26's rehearsal: gaps of up to 0.3 mm put the editor 14 to 17% off; without them it was 5% off, with all the other errors on.
 - **Stepper vibration** may swamp the force signal. Not modelled in A22.
 - **Real contact differs from MuJoCo's.** A22's contact gap alone missed the bar in every case, narrowly at best for the 80-a-second editor (11.0% friction, 9.4% mass), & A23's measurements do not fix it. A25 traced it to MuJoCo's pyramidal friction cone, which acts like table friction that depends on direction. Real dry friction usually does not, so this may matter less than feared, but only step 3's drag test can tell. Real contact may also differ in ways A25 did not try.
 - **The frame may not push hard enough** for heavy, high-friction boxes.

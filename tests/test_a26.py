@@ -183,3 +183,20 @@ def test_verdicts():
     assert b.costs_most(worse, "E320")[0] is None
     failed = {"expected": 0.2}
     assert b.retrain(fake(failed)).startswith("yes") and b.retrain(fake(failed, cma=0.2)).startswith("no")
+
+
+def test_told_start():
+    """Told a touching start it is the plain simulator; told a gap, the box moves later."""
+    from payoff import bench_a26_start as s
+    from payoff.bench_a23 import Believed
+    rig, box, luck = drawn()
+    rig = replace(rig, torsional=0.0)
+    pushes = ae.sample_pushes(np.random.default_rng(9), box.size, ae.N_PUSH, 1.0)
+    real, sim = r.RealRig(box.size, DT), g.Gantry(box.size, DT)
+    params = to_params(box.truth, box.size)
+    plain = Believed(sim, g.Reality(pusher_friction=rig.pusher_friction, stiffness=rig.stiffness)).record(params, pushes)
+    at = lambda mm: s.Told(real, rig, box, replace(luck, start=np.full(5, mm / 1000))).record(params, pushes).frames
+    use = [0, 1, 2, g.FORCE[320]]
+    np.testing.assert_allclose(at(0.0)[..., use], plain.frames[..., use], atol=1e-6)
+    assert (at(-0.3)[:, 5, 0] < plain.frames[:, 5, 0]).all()
+    real.close(), sim.close()

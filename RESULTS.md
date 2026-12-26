@@ -5975,3 +5975,109 @@ Slowing force of a sliding box over friction x weight, by direction of sliding:
    - More than that: change the surface. The repair here does not cover it.
 2. **Pusher & torsional friction: only roughly.** For pusher friction, 0.3 to 0.7 all passed for a true 0.5. The three-box calibration gives both, & does no harm where it is not needed.
 3. The timing (2 ms) & force scale (3%) from A23 still come first.
+
+## A26: a dress rehearsal for the real rig, many small errors at once (simulated) (2026-12-26)
+
+**Not ready as planned, & nearly all of it is one thing: the push must start exactly touching.** With nine groups of small errors together, A22's 320-a-second editor (E320) is 16.6 / 14.0% off in friction / mass at 1 m/s^2, & only 1 of 25 pretend rigs gets its own 20 boxes within 10%. Without the start error it is 5.4 / 5.0% off & all 25 rigs pass. The start error was a tip anywhere from 0.3 mm short of the box to 0.04 mm past touching. At 1 m/s^2 the carriage needs about 24 ms to cross 0.3 mm, so the force comes late, which A23 already found to be the worst fault.
+
+**It looks fixable without training (exploratory, below):** start pressed lightly on the box, keep the gap to 0.02 mm, or tell the simulator the gap to within 0.05 mm.
+
+The sizes of all errors are guesses, not measurements. Everything here is simulated.
+
+Rules: `docs/a26_rules.md` (542c82b, before any code). Code: `payoff/rehearsal.py`, `payoff/bench_a26.py`, `tests/test_a26.py` (f8c2eba, before the run). A22's editors, no training, CPU only. One run, 59.0 min, no crashes, no pushes redrawn.
+
+```
+uv run python -m payoff.bench_a26 score      # needs checkpoints/a22_*.pt
+uv run python -m payoff.bench_a26_start      # the exploratory check
+```
+
+### Results (25 rigs x 20 boxes)
+
+Median error, %, friction / mass (bold: both at most 10%), & how many of 25 rigs pass on their own boxes:
+
+| condition | m/s^2 | E320 | E320 rigs | E80 | E80 rigs | hand formula |
+|---|---|---|---|---|---|---|
+| clean | 0.5 | **2.3 / 2.6** | 25 | **2.9 / 3.2** | 25 | 23.8 / 24.6 |
+| clean | 1 | **1.5 / 1.8** | 25 | **2.4 / 2.6** | 25 | 18.6 / 19.9 |
+| clean | 3 | **1.6 / 1.7** | 25 | **3.3 / 3.4** | 25 | 18.1 / 15.6 |
+| half | 0.5 | 16.1 / 13.9 | 4 | 13.3 / 13.2 | 10 | 26.9 / 31.0 |
+| half | 1 | 10.9 / 9.5 | 10 | **8.8 / 8.6** | 14 | 21.4 / 25.8 |
+| half | 3 | **6.5 / 6.1** | 23 | **6.2 / 5.8** | 24 | 16.6 / 16.0 |
+| expected | 0.5 | 20.9 / 18.3 | 1 | 21.2 / 21.2 | 0 | 34.8 / 37.7 |
+| expected | 1 | 16.6 / 14.0 | 1 | 13.8 / 13.8 | 4 | 28.8 / 33.8 |
+| expected | 3 | 10.4 / 9.4 | 10 | **9.0 / 9.2** | 12 | 17.6 / 20.9 |
+| double | 0.5 | 29.5 / 23.4 | 0 | 26.9 / 26.1 | 0 | 45.3 / 45.5 |
+| double | 1 | 22.5 / 17.4 | 0 | 19.7 / 20.2 | 0 | 42.0 / 42.7 |
+| double | 3 | 17.3 / 13.9 | 0 | 15.5 / 14.8 | 0 | 24.4 / 28.7 |
+| only force timing | 1 | **2.3 / 2.2** | 25 | **3.3 / 3.3** | 25 | 18.0 / 20.2 |
+| only path start | 1 | **3.8 / 3.8** | 25 | **4.1 / 3.9** | 25 | 18.2 / 20.9 |
+| only force scale | 1 | **1.7 / 2.0** | 25 | **2.7 / 2.8** | 25 | 18.5 / 20.6 |
+| only vibration | 1 | **2.1 / 2.0** | 25 | **2.9 / 2.7** | 25 | 18.4 / 20.9 |
+| only spring & contact | 1 | **2.7 / 2.9** | 25 | **3.8 / 3.9** | 25 | 18.4 / 20.8 |
+| only table | 1 | **3.1 / 2.3** | 25 | **3.6 / 2.7** | 25 | 18.3 / 20.0 |
+| only start | 1 | 17.2 / 14.0 | 1 | 13.2 / 12.9 | 4 | 27.2 / 32.5 |
+| only box | 1 | **2.0 / 2.0** | 25 | **3.3 / 3.2** | 25 | 18.3 / 20.5 |
+| only camera | 1 | **1.6 / 1.8** | 25 | **2.7 / 2.8** | 25 | 18.1 / 19.9 |
+| all but force timing | 1 | 16.6 / 14.1 | 3 | 13.5 / 13.6 | 3 | 28.2 / 34.1 |
+| all but path start | 1 | 17.8 / 14.0 | 3 | 13.7 / 13.6 | 4 | 29.5 / 33.1 |
+| all but force scale | 1 | 17.1 / 14.4 | 3 | 13.0 / 12.8 | 2 | 28.8 / 33.3 |
+| all but vibration | 1 | 17.0 / 14.2 | 2 | 12.8 / 13.5 | 4 | 28.8 / 34.0 |
+| all but spring & contact | 1 | 15.9 / 13.9 | 0 | 14.0 / 13.4 | 0 | 27.2 / 32.9 |
+| all but table | 1 | 18.0 / 14.8 | 2 | 14.0 / 13.9 | 2 | 29.1 / 34.4 |
+| all but start | 1 | **5.4 / 5.0** | 25 | **5.6 / 5.2** | 24 | 18.5 / 20.6 |
+| all but box | 1 | 16.4 / 13.6 | 2 | 12.5 / 13.0 | 7 | 27.9 / 32.0 |
+| all but camera | 1 | 16.7 / 13.8 | 2 | 13.0 / 13.4 | 5 | 28.6 / 34.6 |
+| vibration 0.3 N | 1 | 17.3 / 14.0 | 4 | 13.4 / 13.0 | 3 | 28.6 / 33.5 |
+| vibration 1 N | 1 | 17.3 / 14.1 | 2 | 14.5 / 13.9 | 4 | 28.1 / 33.3 |
+| vibration 3 N | 1 | 19.7 / 16.1 | 1 | 18.4 / 16.4 | 1 | 29.3 / 36.9 |
+| not told | 1 | 15.0 / 13.0 | 2 | 12.8 / 12.8 | 1 | 28.8 / 33.8 |
+
+- **Every other group alone is harmless:** 1.6 to 4.1% off, 25 of 25 rigs.
+- **The errors have a direction:** friction reads too high (+16.5%) & mass too low (-13.8%), as with a late force. More boxes therefore do not average it away.
+- **Center of mass:** 2.9 mm off in "expected", 0.9 in "clean".
+- **Faster is better here:** at 3 m/s^2 E80 passes over all boxes (9.0 / 9.2%) but on only 12 of 25 rigs.
+
+First 4 boxes of each rig (100), 1 m/s^2:
+
+| row | clean | expected |
+|---|---|---|
+| E320 | **1.5 / 1.9** | 15.4 / 14.3 |
+| E80 | **2.8 / 3.2** | 12.8 / 12.6 |
+| CMA-ES | **4.5 / 4.2** | **9.5 / 9.8** |
+| hand formula | 19.9 / 20.0 | 25.2 / 31.3 |
+
+### Verdicts (fixed before the run)
+
+- **(i) Ready? No** for E320 at 0.5, 1 & 3 m/s^2. E80: no, no, "partly" at 3. Neither has room: "double" fails everywhere.
+- **(ii) What costs most? The start,** for both editors: leaving it out gives a ratio of 0.899 [0.880, 0.920] for E320 (E80 0.924 [0.906, 0.941]). It is also the worst alone (1.164 [1.146, 1.183] against "clean").
+- **(iii) How much vibration? No size passes by the rule,** because "expected" fails without any. That says nothing about vibration itself: 0.3 & 1 N change the medians by under 1 point, & 3 N adds 2 to 3 for E320.
+- **(iv) Is measuring spring & tip worth it? Not shown** (not told / told: 0.997 [0.983, 1.010]). The start error may hide a difference.
+- **(v) How many boxes?** 5 to 20 boxes pass in only 13 to 19% of draws (E320): not a useful number until the start is fixed.
+- **(vi) Retrain? "Yes" by the rule,** since CMA-ES passes where the editors do not, by a hair (9.5 / 9.8% on 100 boxes). The check below suggests a cheaper repair first.
+
+My guess was wrong: I expected "partly", with path start or force timing the worst.
+
+### How exact must the start be? (exploratory: written after the results above were read)
+
+66 boxes on 22 fresh rigs, 1 m/s^2, all other errors at "expected". Median error, %, friction / mass:
+
+| start | E320 | E80 |
+|---|---|---|
+| exactly touching | 5.6 / 4.4 | 5.2 / 5.3 |
+| pressed on, 0 to 0.04 mm | 6.3 / 4.8 | 5.2 / 5.5 |
+| gap 0.02 mm | 6.3 / 5.5 | 5.3 / 4.6 |
+| gap 0.05 mm | 8.5 / 7.4 | 8.4 / 7.5 |
+| gap 0.1 mm | 13.9 / 11.9 | 12.1 / 9.2 |
+| gap 0.3 mm | 23.4 / 17.6 | 17.9 / 17.4 |
+| as A26 (0.3 short to 0.04 past) | 11.6 / 8.9 | 11.8 / 9.3 |
+| as A26, simulator told the start exactly | 5.7 / 4.5 | 5.9 / 5.2 |
+| as A26, told to +-0.05 mm | 6.2 / 4.3 | 5.8 / 5.1 |
+
+"As A26" is milder here than in the scored run (16.6 / 14.0%): 66 boxes is a small sample, so read the table for its pattern, not its decimals. How to know a gap to 0.05 mm on the real rig was not tested.
+
+### Limits
+
+- The error sizes are guesses. The start error in particular: a rig that creeps until the load cell reads a force & does not back off may never have a gap.
+- Pressing on harder than 0.04 mm (about 0.2 N at 5,000 N/m) was not tested.
+- Vibration is only in the reading: it does not shake the box. No stick-slip, no friction that changes with speed, no belt resonance or skipped steps, no corner pads.
+- MuJoCo on both sides & one seed per editor.
