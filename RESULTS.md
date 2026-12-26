@@ -5796,3 +5796,182 @@ Second half, 238 episodes, closed-loop:
 Better numbers did not reliably turn into closer landings. The clearest gain, from sizing later pushes by an earlier fit, came where the first guess was badly wrong.
 
 **Checked:** C21's & C25's main numbers & intervals were recomputed from the raw episodes with separate code & agree. C26's are the benchmark's own.
+
+## A25: which part of the contact gap breaks the force-reading editor, & does calibrating the contact repair it? (simulated rig) (2026-12-23)
+
+**The friction cone does the damage, & calibrating the contact once from three known boxes brings the editor back within 10%.** With the whole gap, the 80-a-second editor (E80) goes from 11.5 to 11.8% off in friction & 7.7 to 11.0% in mass to 7.8 to 9.0% & 5.9 to 8.5%: a pass at all three accelerations, narrow at 0.5 m/s^2. Pusher & torsional friction, the other two parts, only need to be known roughly.
+
+**But the cone is a simulator setting, not something a rig has.** MuJoCo's pyramidal cone makes the table about 30% less grippy halfway between its axes than along them; real dry friction is usually close to the same in every direction. So most of A22's contact failure comes from how C10's gap was invented. With the gap's other two parts & a cone like real friction, the unrepaired editor is already within 3.9 to 5.1%. **On the real rig, first check whether table friction depends on direction. If it does, by 30%, this repair does not help.** Everything here is simulated.
+
+Rules: `docs/a25_rules.md`. Step 1's were committed before any code (ec6abb2), step 2's after step 1 was read & before step 2's code (7e23d23). Code: `payoff/bench_a25.py` & `tests/test_a25.py` (b31cbe7), `payoff/bench_a25_repair.py` & `tests/test_a25_repair.py` (57350b2), each before its run. A22's rig & trained editors, no training, CPU only, one run per step, no crashes, no pushes redrawn.
+
+```
+uv run python -m payoff.bench_a25 score                        # step 1; needs checkpoints/a22_*.pt & data/a22/results.json
+uv run python -m payoff.bench_a25_repair score --objects 250   # step 2
+```
+
+**Stated departures & early looks**
+
+- Step 1 took 258 minutes against 85 predicted, over the rules' 4 hour limit, which was checked against the prediction. Nothing was cut.
+- Step 2 used the first 250 of the 500 fresh objects, as the rules allow, because timing predicted 4.5 hours for all. It took 159 minutes.
+- Step 2's direction check (last table) was seen while its test was written, before the run. No repair score was.
+
+### Step 1: which part? (A22's 500 objects)
+
+The gap is pusher friction 0.5 instead of 0.3, torsional friction 0.005 m instead of none, & a pyramidal cone instead of an elliptic one. The editor's simulator never has the gap, except in "told", where it is given the true value of the parts named. "Same" & "all" repeat A22: 9,000 answers compared, largest difference 0. Median error, %, friction / mass, by editor & acceleration in m/s^2 (bold: both at most 10%):
+
+| condition | E80, 0.5 | E80, 1 | E80, 3 | E320, 0.5 | E320, 1 | E320, 3 | E0, 0.5 | E0, 1 | E0, 3 |
+|---|---|---|---|---|---|---|---|---|---|
+| same | **3.2 / 3.7** | **2.5 / 2.5** | **2.5 / 2.5** | **2.2 / 2.3** | **1.5 / 1.6** | **1.5 / 1.5** | 14.9 / 31.8 | 14.4 / 31.8 | 9.0 / 31.2 |
+| friction 0.1 | **7.8 / 9.6** | **6.1 / 7.7** | **6.5 / 7.0** | 8.8 / 10.2 | **6.7 / 8.0** | **5.2 / 6.4** | 160.7 / 45.7 | 154.5 / 46.0 | 142.2 / 45.7 |
+| friction 0.2 | **5.3 / 5.9** | **3.7 / 4.1** | **4.2 / 3.8** | **4.7 / 5.1** | **3.5 / 3.8** | **3.0 / 3.0** | 80.6 / 37.9 | 84.0 / 36.4 | 59.2 / 37.6 |
+| friction 0.25 | **3.6 / 3.8** | **3.1 / 2.9** | **3.0 / 2.6** | **3.0 / 3.4** | **2.1 / 2.1** | **1.9 / 1.9** | 33.5 / 33.5 | 36.0 / 33.4 | 25.0 / 33.4 |
+| friction 0.35 | **3.6 / 3.6** | **2.9 / 3.1** | **3.0 / 3.1** | **2.7 / 2.8** | **2.0 / 2.2** | **1.8 / 2.2** | 21.7 / 33.8 | 21.9 / 33.1 | 17.2 / 35.1 |
+| friction 0.4 | **4.0 / 3.9** | **3.3 / 3.8** | **3.3 / 3.7** | **3.3 / 3.8** | **2.5 / 3.4** | **2.5 / 3.2** | 28.1 / 36.8 | 29.7 / 35.0 | 24.6 / 35.7 |
+| friction 0.5 | **4.3 / 4.5** | **4.4 / 4.6** | **4.5 / 4.9** | **4.3 / 5.1** | **3.9 / 4.3** | **3.6 / 4.6** | 39.0 / 40.8 | 39.3 / 42.0 | 33.1 / 38.1 |
+| friction 0.7 | **5.4 / 6.0** | **5.0 / 5.4** | **5.3 / 5.8** | **5.4 / 6.5** | **5.0 / 5.8** | **5.2 / 6.1** | 46.2 / 42.2 | 46.6 / 42.0 | 38.9 / 42.1 |
+| torsional 0.001 | **3.1 / 3.4** | **2.6 / 2.2** | **2.8 / 2.5** | **2.3 / 2.4** | **1.5 / 1.6** | **1.5 / 1.5** | 13.4 / 33.0 | 13.5 / 31.1 | 7.9 / 31.3 |
+| torsional 0.002 | **3.3 / 3.7** | **2.6 / 2.5** | **2.8 / 2.6** | **2.5 / 2.4** | **1.5 / 1.6** | **1.6 / 1.5** | 14.0 / 33.7 | 14.7 / 31.4 | 9.9 / 33.1 |
+| torsional 0.005 | **3.3 / 3.4** | **3.0 / 2.8** | **2.7 / 2.8** | **2.6 / 2.8** | **1.8 / 1.8** | **1.9 / 2.0** | 21.0 / 35.4 | 21.3 / 33.3 | 15.7 / 32.9 |
+| torsional 0.01 | **3.8 / 3.9** | **3.4 / 3.1** | **3.4 / 3.2** | **3.2 / 3.5** | **2.2 / 2.3** | **2.2 / 2.3** | 32.4 / 36.6 | 30.6 / 35.5 | 24.1 / 34.4 |
+| torsional 0.02 | **4.9 / 4.8** | **3.6 / 3.4** | **3.6 / 3.6** | **4.5 / 4.7** | **2.7 / 2.9** | **2.8 / 3.0** | 40.3 / 40.7 | 40.7 / 40.7 | 31.6 / 38.5 |
+| cone | 11.7 / 11.9 | 11.2 / 9.8 | 12.5 / 8.5 | 11.8 / 9.3 | 13.5 / 9.3 | 13.8 / 6.5 | 120.5 / 53.8 | 128.4 / 54.5 | 110.8 / 54.5 |
+| all but friction | 12.4 / 12.4 | 11.3 / 9.9 | 11.8 / 8.2 | 12.0 / 9.2 | 13.0 / 8.2 | 13.6 / 6.2 | 121.2 / 55.6 | 119.2 / 56.0 | 114.2 / 56.2 |
+| all but torsional | 10.9 / 10.5 | 10.8 / 9.2 | 11.1 / 7.9 | 11.5 / 10.4 | 13.6 / 10.1 | 14.1 / 7.8 | 56.5 / 50.7 | 52.0 / 50.7 | 44.8 / 50.0 |
+| all but cone | **4.4 / 5.1** | **4.0 / 4.8** | **4.1 / 4.8** | **4.8 / 5.4** | **3.9 / 4.5** | **3.6 / 4.1** | 46.2 / 42.7 | 46.8 / 42.4 | 39.0 / 39.5 |
+| all | 11.1 / 11.3 | 11.0 / 9.4 | 11.5 / 7.9 | 11.3 / 10.5 | 13.3 / 9.9 | 13.0 / 7.2 | 47.8 / 52.4 | 48.3 / 50.9 | 45.6 / 50.4 |
+| told friction | 10.8 / 12.0 | 11.3 / 9.5 | 10.8 / 7.7 | 10.5 / 10.1 | 12.2 / 8.3 | 11.6 / 5.6 | 82.9 / 51.6 | 80.1 / 52.7 | 71.7 / 51.6 |
+| told torsional | 11.5 / 12.1 | 11.3 / 9.8 | 10.9 / 8.4 | 10.8 / 10.4 | 13.0 / 10.1 | 13.4 / 7.9 | 80.2 / 52.2 | 77.9 / 50.7 | 76.0 / 52.1 |
+| told cone | **9.2 / 9.5** | **8.7 / 7.9** | **8.5 / 8.4** | **8.2 / 8.2** | **7.5 / 6.7** | **6.4 / 5.3** | 36.5 / 47.2 | 35.6 / 48.6 | 29.5 / 48.6 |
+| told friction & torsional | 11.1 / 12.4 | 11.0 / 10.3 | 10.3 / 7.8 | 10.4 / 10.2 | 12.1 / 8.8 | 11.5 / 6.0 | 109.7 / 53.1 | 113.4 / 52.2 | 104.6 / 52.2 |
+| told friction & cone | **8.4 / 7.9** | **8.3 / 6.4** | **8.1 / 6.5** | **7.7 / 6.9** | **7.5 / 6.1** | **6.7 / 4.6** | 30.5 / 47.5 | 30.0 / 47.9 | 25.5 / 48.6 |
+| told torsional & cone | **8.5 / 9.0** | **8.5 / 8.1** | **8.5 / 7.9** | **7.3 / 7.1** | **7.3 / 6.8** | **6.2 / 5.6** | 33.0 / 45.5 | 31.3 / 49.6 | 29.5 / 47.0 |
+| told | **8.5 / 7.6** | **7.7 / 6.3** | **7.8 / 5.9** | **7.4 / 6.9** | **7.0 / 5.9** | **6.4 / 4.6** | 27.6 / 47.1 | 25.0 / 47.9 | 22.2 / 47.3 |
+
+E80, paired error ratios, friction; mass (below 1: the first is closer) [95% bootstrap over objects]. They compare *error factors*, exp(mean difference of |log error|): 1.10 means the answers are on average a further 10% off, not that the error is 10% larger.
+
+| comparison | 0.5 m/s^2 | 1 m/s^2 | 3 m/s^2 |
+|---|---|---|---|
+| friction 0.5 / same | 1.01 [1.01, 1.02]; 1.02 [1.01, 1.02] | 1.02 [1.01, 1.02]; 1.03 [1.02, 1.03] | 1.02 [1.01, 1.02]; 1.03 [1.02, 1.03] |
+| torsional 0.005 / same | 1.00 [1.00, 1.00]; 1.00 [1.00, 1.00] | 1.00 [1.00, 1.01]; 1.00 [1.00, 1.01] | 1.00 [1.00, 1.01]; 1.00 [1.00, 1.01] |
+| cone / same | 1.10 [1.09, 1.12]; 1.11 [1.09, 1.12] | 1.11 [1.09, 1.12]; 1.09 [1.08, 1.10] | 1.11 [1.10, 1.13]; 1.07 [1.06, 1.08] |
+| told / same | 1.05 [1.04, 1.06]; 1.05 [1.04, 1.05] | 1.05 [1.04, 1.06]; 1.04 [1.04, 1.05] | 1.06 [1.05, 1.06]; 1.04 [1.03, 1.04] |
+| all but friction / all | 1.01 [1.00, 1.03]; 1.02 [1.01, 1.03] | 1.00 [0.99, 1.01]; 1.01 [1.00, 1.02] | 1.00 [0.99, 1.01]; 1.01 [1.00, 1.02] |
+| all but torsional / all | 1.00 [0.99, 1.01]; 1.00 [0.99, 1.01] | 1.00 [0.99, 1.01]; 1.00 [0.99, 1.00] | 1.00 [0.99, 1.01]; 1.00 [0.99, 1.01] |
+| all but cone / all | 0.93 [0.92, 0.94]; 0.93 [0.92, 0.94] | 0.93 [0.92, 0.94]; 0.95 [0.94, 0.96] | 0.92 [0.91, 0.93]; 0.97 [0.96, 0.98] |
+| told cone / all | 0.98 [0.97, 0.99]; 0.98 [0.97, 0.98] | 0.97 [0.96, 0.98]; 0.98 [0.97, 0.99] | 0.97 [0.96, 0.98]; 1.01 [1.00, 1.01] |
+| told / all | 0.96 [0.96, 0.97]; 0.96 [0.95, 0.96] | 0.96 [0.95, 0.96]; 0.96 [0.96, 0.97] | 0.96 [0.95, 0.96]; 0.98 [0.97, 0.98] |
+
+- **(i) Main cause: the cone,** at every acceleration & for both force editors. It is the only part that fails alone, & leaving it out is the only removal that helps. The parts hardly add up: the cone alone is as bad as all three.
+- **(ii) How closely must the others be known,** everything else right? E80 holds at every value tested: pusher friction 0.1 to 0.7 (simulator 0.3) & torsional friction up to 0.02 m. E320 holds from 0.2 to 0.7 & fails at 0.1 (8.8 / 10.2% at 0.5 m/s^2).
+- **(iii) What must the simulator be told?** The cone alone is enough here (9.2 / 9.5% at worst for E80). No set without it passes.
+- My guess before the run, pusher friction, was wrong.
+
+### Step 2: the repair (250 fresh objects)
+
+**The repair.** Push 3 boxes of known size & mass 5 times each, fit pusher & torsional friction (& each box's own friction & center of mass) once with each cone by CMA-ES, & keep the cone that fits better. That contact goes into the editor's simulator; the editor is not retrained. 10 separate kits per reality, each used for a tenth of the objects.
+
+"Directional r" has no gap, but the table's friction across the push is r times that along it, which neither cone describes. Median error, %, friction / mass:
+
+| condition | E80, 0.5 | E80, 1 | E80, 3 | E320, 0.5 | E320, 1 | E320, 3 |
+|---|---|---|---|---|---|---|
+| same | **3.5 / 3.2** | **2.6 / 2.7** | **2.6 / 2.3** | **2.7 / 2.6** | **1.6 / 1.6** | **1.7 / 1.5** |
+| same, calibrated | **3.8 / 3.5** | **3.0 / 2.7** | **2.8 / 2.7** | **3.1 / 2.7** | **1.9 / 1.6** | **1.8 / 1.7** |
+| all | 11.5 / 11.0 | 11.6 / 9.5 | 11.8 / 7.7 | 11.3 / 10.4 | 13.4 / 9.6 | 13.1 / 6.9 |
+| all, calibrated | **9.0 / 8.5** | **7.8 / 5.9** | **8.6 / 6.1** | **8.4 / 6.9** | **7.8 / 6.1** | **6.7 / 4.2** |
+| all, told | **9.2 / 9.1** | **7.5 / 6.1** | **8.0 / 5.3** | **8.1 / 6.6** | **7.3 / 5.7** | **6.3 / 4.4** |
+| all, told cone | 9.9 / 10.0 | **9.4 / 8.0** | **7.3 / 6.7** | **9.0 / 7.7** | **7.2 / 6.3** | **6.6 / 5.1** |
+| all but cone | **4.4 / 5.0** | **3.9 / 4.2** | **4.0 / 4.8** | **5.1 / 5.9** | **3.5 / 3.8** | **3.4 / 4.4** |
+| all but cone, calibrated | **4.0 / 3.7** | **3.2 / 3.0** | **3.2 / 3.1** | **3.1 / 2.9** | **2.0 / 2.1** | **2.0 / 2.0** |
+| all, told friction 0.3 | **9.6 / 9.1** | **8.5 / 7.1** | **8.1 / 7.1** | **8.3 / 7.6** | **6.9 / 6.6** | **6.8 / 5.0** |
+| all, told friction 0.4 | **9.3 / 9.2** | **8.5 / 7.1** | **8.2 / 6.7** | **7.6 / 6.6** | **6.9 / 5.9** | **6.3 / 4.2** |
+| all, told friction 0.6 | **8.9 / 8.4** | **7.9 / 6.2** | **8.8 / 6.4** | **8.1 / 7.1** | **8.1 / 6.1** | **7.0 / 4.2** |
+| all, told friction 0.7 | **9.1 / 8.3** | **8.1 / 6.9** | **9.5 / 6.7** | **9.7 / 7.6** | **9.4 / 7.0** | **7.8 / 4.6** |
+| all, told torsional 0 | **9.0 / 9.3** | **7.5 / 5.5** | **8.0 / 6.0** | **8.4 / 7.2** | **7.4 / 5.6** | **6.7 / 4.2** |
+| all, told torsional 0.01 | **9.0 / 9.7** | **8.1 / 6.6** | **7.5 / 6.2** | **8.2 / 7.8** | **7.1 / 5.8** | **6.5 / 5.0** |
+| all, told torsional 0.02 | 10.3 / 9.8 | **8.4 / 7.2** | **7.9 / 5.9** | **9.3 / 8.1** | **7.5 / 6.8** | **6.7 / 5.3** |
+| directional 0.9 | **5.0 / 4.7** | **4.3 / 3.8** | **3.8 / 3.3** | **4.0 / 3.6** | **3.8 / 3.1** | **2.4 / 2.4** |
+| directional 0.8 | **7.5 / 6.4** | **6.8 / 5.2** | **5.2 / 4.4** | **7.9 / 6.4** | **6.4 / 5.2** | **4.6 / 3.2** |
+| directional 0.7 | 11.0 / 8.2 | **9.8 / 7.7** | **8.4 / 6.2** | 11.6 / 8.7 | 10.2 / 8.5 | **7.5 / 5.1** |
+| directional 0.7, calibrated | 11.6 / 11.8 | 10.5 / 9.9 | **9.3 / 9.3** | 13.0 / 13.5 | 12.1 / 12.4 | **8.8 / 8.8** |
+
+Worst tenth, %, friction / mass:
+
+| condition | E80, 0.5 | E80, 1 | E80, 3 | E320, 0.5 | E320, 1 | E320, 3 |
+|---|---|---|---|---|---|---|
+| same | 11.4 / 10.8 | 10.7 / 9.0 | 9.7 / 9.3 | 9.2 / 8.6 | 6.1 / 5.8 | 5.4 / 5.0 |
+| same, calibrated | 11.5 / 11.0 | 9.4 / 8.4 | 9.9 / 9.6 | 9.4 / 9.7 | 6.9 / 6.7 | 5.2 / 4.7 |
+| all | 33.1 / 33.7 | 24.6 / 24.2 | 23.6 / 21.0 | 28.9 / 29.9 | 25.9 / 24.8 | 24.2 / 18.5 |
+| all, calibrated | 23.2 / 23.9 | 20.3 / 20.8 | 20.6 / 18.8 | 19.8 / 20.6 | 18.4 / 18.1 | 15.2 / 13.5 |
+| all, told | 23.3 / 23.3 | 18.7 / 19.2 | 18.4 / 17.3 | 18.7 / 20.4 | 17.7 / 18.1 | 14.3 / 13.4 |
+| all, told cone | 27.8 / 27.8 | 23.8 / 24.3 | 21.7 / 21.8 | 22.3 / 23.6 | 18.9 / 19.5 | 16.7 / 16.3 |
+| all but cone | 12.9 / 16.8 | 11.7 / 16.2 | 13.2 / 16.2 | 14.5 / 17.7 | 10.5 / 13.3 | 9.5 / 13.0 |
+| all but cone, calibrated | 12.2 / 12.4 | 10.3 / 10.5 | 10.6 / 12.1 | 10.6 / 11.6 | 7.2 / 7.7 | 7.1 / 7.4 |
+| all, told friction 0.3 | 25.2 / 24.6 | 23.9 / 25.8 | 20.7 / 22.9 | 19.4 / 21.9 | 18.0 / 20.0 | 16.4 / 16.8 |
+| all, told friction 0.4 | 25.6 / 23.4 | 21.7 / 23.6 | 19.7 / 18.8 | 18.0 / 19.2 | 17.5 / 17.8 | 15.0 / 14.0 |
+| all, told friction 0.6 | 23.8 / 23.2 | 20.7 / 21.7 | 19.9 / 19.4 | 20.4 / 23.3 | 18.7 / 18.0 | 15.5 / 13.2 |
+| all, told friction 0.7 | 25.3 / 24.8 | 20.2 / 23.3 | 21.1 / 20.4 | 23.9 / 25.2 | 19.8 / 19.7 | 17.3 / 14.8 |
+| all, told torsional 0 | 24.5 / 24.1 | 18.6 / 17.9 | 18.2 / 18.7 | 21.2 / 21.6 | 17.2 / 16.3 | 14.9 / 12.1 |
+| all, told torsional 0.01 | 27.0 / 25.7 | 19.8 / 19.6 | 19.2 / 17.8 | 21.1 / 21.4 | 17.4 / 18.3 | 15.5 / 14.9 |
+| all, told torsional 0.02 | 34.5 / 26.4 | 23.1 / 20.4 | 21.4 / 20.9 | 22.9 / 22.4 | 18.8 / 18.9 | 17.3 / 17.1 |
+| directional 0.9 | 14.8 / 15.5 | 10.6 / 10.2 | 11.3 / 11.1 | 12.0 / 13.2 | 9.0 / 9.6 | 7.5 / 7.3 |
+| directional 0.8 | 19.7 / 20.9 | 16.2 / 16.4 | 15.4 / 15.3 | 19.6 / 22.6 | 15.2 / 16.2 | 12.6 / 13.9 |
+| directional 0.7 | 25.4 / 28.9 | 21.4 / 23.3 | 21.3 / 24.4 | 26.7 / 31.9 | 22.3 / 24.6 | 17.7 / 18.8 |
+| directional 0.7, calibrated | 28.2 / 38.4 | 22.5 / 30.3 | 21.7 / 26.4 | 29.2 / 44.1 | 25.0 / 31.7 | 20.6 / 26.0 |
+
+E80, paired error ratios, friction; mass [95%]:
+
+| comparison | 0.5 m/s^2 | 1 m/s^2 | 3 m/s^2 |
+|---|---|---|---|
+| all, calibrated / all | 0.96 [0.95, 0.97]; 0.95 [0.94, 0.97] | 0.96 [0.95, 0.97]; 0.97 [0.96, 0.98] | 0.97 [0.96, 0.97]; 0.99 [0.98, 1.00] |
+| all, calibrated / all, told | 1.00 [0.99, 1.00]; 0.99 [0.99, 1.00] | 1.00 [1.00, 1.01]; 1.00 [1.00, 1.01] | 1.01 [1.00, 1.01]; 1.01 [1.00, 1.01] |
+| all, calibrated / same | 1.06 [1.05, 1.07]; 1.06 [1.05, 1.07] | 1.06 [1.05, 1.07]; 1.05 [1.04, 1.06] | 1.07 [1.06, 1.08]; 1.05 [1.04, 1.06] |
+| all, told / all | 0.97 [0.96, 0.97]; 0.96 [0.95, 0.97] | 0.96 [0.95, 0.97]; 0.97 [0.96, 0.98] | 0.96 [0.95, 0.97]; 0.98 [0.97, 0.99] |
+| all, told cone / all | 0.97 [0.96, 0.98]; 0.97 [0.96, 0.99] | 0.98 [0.97, 0.99]; 0.99 [0.98, 1.00] | 0.97 [0.96, 0.98]; 1.00 [0.99, 1.01] |
+| same, calibrated / same | 1.00 [1.00, 1.00]; 1.00 [1.00, 1.01] | 1.00 [1.00, 1.00]; 1.00 [1.00, 1.01] | 1.00 [1.00, 1.00]; 1.00 [1.00, 1.00] |
+| all but cone / same | 1.01 [1.00, 1.02]; 1.02 [1.01, 1.03] | 1.02 [1.01, 1.02]; 1.02 [1.02, 1.03] | 1.02 [1.01, 1.03]; 1.03 [1.02, 1.04] |
+| all but cone, calibrated / all but cone | 0.99 [0.99, 1.00]; 0.98 [0.98, 0.99] | 0.99 [0.99, 0.99]; 0.98 [0.98, 0.99] | 0.99 [0.98, 0.99]; 0.98 [0.97, 0.98] |
+| directional 0.9 / same | 1.02 [1.01, 1.02]; 1.02 [1.01, 1.02] | 1.01 [1.01, 1.02]; 1.01 [1.01, 1.02] | 1.01 [1.01, 1.02]; 1.01 [1.00, 1.02] |
+| directional 0.8 / same | 1.05 [1.04, 1.06]; 1.04 [1.03, 1.05] | 1.04 [1.03, 1.05]; 1.03 [1.02, 1.04] | 1.03 [1.02, 1.04]; 1.02 [1.02, 1.03] |
+| directional 0.7 / same | 1.09 [1.08, 1.11]; 1.07 [1.06, 1.08] | 1.08 [1.07, 1.10]; 1.06 [1.05, 1.07] | 1.07 [1.06, 1.08]; 1.05 [1.04, 1.06] |
+| directional 0.7, calibrated / directional 0.7 | 1.01 [1.01, 1.02]; 1.03 [1.02, 1.04] | 1.02 [1.01, 1.02]; 1.03 [1.02, 1.04] | 1.01 [1.01, 1.02]; 1.02 [1.02, 1.03] |
+
+Slowing force of a sliding box over friction x weight, by direction of sliding:
+
+| table | 0 deg | 15 deg | 30 deg | 45 deg | 60 deg | 75 deg | 90 deg |
+|---|---|---|---|---|---|---|---|
+| elliptic | 1.00 | 1.00 | 1.01 | 1.00 | 1.01 | 1.00 | 1.00 |
+| pyramidal | 0.99 | 0.91 | 0.75 | 0.70 | 0.75 | 0.91 | 0.99 |
+| directional 0.7 | 1.00 | 0.97 | 0.90 | 0.86 | 0.77 | 0.72 | 0.69 |
+
+**Verdicts (fixed before the run; the same for E80 & E320 unless stated)**
+
+- **Repaired? Yes,** at all three accelerations. It does as well as being told the exact contact (ratios 0.99 to 1.01).
+- **Harmless? Yes.** With no gap it costs at most 0.4 points; with the gap minus the cone it helps (4.4 / 5.0% to 4.0 / 3.7% at 0.5 m/s^2).
+- **Right cone kept? In all 10 kits of each reality that has a right one.** The wrong cone's loss was 2 to 15 times the right one's.
+- **How wrong may the numbers be, with the cone right?** Pusher friction 0.3 to 0.7 (true 0.5) & torsional 0 to 0.01 m (true 0.005) all pass. Torsional 0.02 fails for E80, by a little & only at 0.5 m/s^2 (10.3 / 9.8%); E320 passes. The kits' own answers, 0.40 to 0.57 & 0.0005 to 0.008 m, sit inside that.
+- **How much direction dependence is survived, unrepaired?** Friction across the push 0.8 times that along it passes (7.5 / 6.4% at worst); 0.7 does not (11.0 / 8.2%).
+- **Does the repair help there? No, it makes it slightly worse** (11.6 / 11.8% at 0.5 m/s^2; ratios 1.01 to 1.03, all intervals above 1). Neither cone fits, & the fit bends pusher friction instead (0.05 to 0.33, true 0.3).
+
+### What this shows
+
+- **Being told the cone alone is borderline.** It passed in step 1, but on the fresh objects E80 misses at 0.5 m/s^2 by a hair (9.9 / 10.0%, just above 10 before rounding). Fitting the two numbers as well gives a little room.
+- **The repair passes the bar but does not remove the damage.** Even told the exact contact, E80 is 5.3 to 9.2% off, against 2.3 to 3.5% with no gap. Friction still reads low (-4 to -7% at 1 & 3 m/s^2). The editor was trained only with the elliptic cone, which may be why; that was not tested.
+- **The center of mass suffers more than the headline shows:** 0.9 to 1.0 mm off with no gap, about 11 with it, about 6 repaired.
+
+### Limits
+
+- **The kit chose between two cones, & one was exactly right.** On a real rig neither will be. Directional 0.7 is the only test of that, & the repair fails it.
+- **The fit gives no clear warning when neither cone is right.** The better cone's loss was 28 to 86 for directional 0.7, against 7 to 61 where a right cone existed.
+- **The pass at 0.5 m/s^2 is not firm.** The 95% intervals of E80's medians there reach 10.1% for friction & 10.2% for mass (worked out after the run, not part of the verdict). At 1 & 3 m/s^2 they stay below 10%. A tenth of the repaired answers are still more than about 19 to 24% off.
+- Directional tables were tested only with *less* friction across the push than along it, at 0.7, 0.8 & 0.9, & with nothing else wrong.
+- The known boxes' mass & size are exact, & a rig's contact never changes. Rig faults (A23) & the contact gap were not tested together.
+- A22's limits: a simulated rig, boxes only, one seed per editor, forces not settled at the timestep. The gap is an invented one.
+
+### What to measure on the real rig
+
+1. **Does table friction depend on direction?** Drag one box of known weight, without letting it turn, at 0, 45 & 90 degrees to the push direction, & compare the steady force. The pyramid's sign is a dip at 45 degrees only (1.00, 0.70, 1.00); a brushed surface falls steadily (1.00, 0.86, 0.69).
+   - Within about 20% of each other: keep the elliptic cone. In simulation 20% less across the push still passed, with nothing else wrong; a 20% dip at 45 degrees was not tested.
+   - More than that: change the surface. The repair here does not cover it.
+2. **Pusher & torsional friction: only roughly.** For pusher friction, 0.3 to 0.7 all passed for a true 0.5. The three-box calibration gives both, & does no harm where it is not needed.
+3. The timing (2 ms) & force scale (3%) from A23 still come first.
