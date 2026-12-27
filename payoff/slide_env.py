@@ -88,6 +88,7 @@ class MujocoSlide(SlideTask):
         """Friction on puck & table alike, as MuJoCo takes the larger one. After a new mass
         mj_setConst is needed: without it gravity uses the new mass but inertia the old one. It also
         overwrites the offset of the weld that drags the hand, so that is put back."""
+        self.numbers = (friction, mass, contact)
         m = self.model
         m.geom_friction[self.geoms, 0] = friction
         m.geom_solref[self.fingers, 0] = max(contact, HARDEST)
@@ -95,6 +96,11 @@ class MujocoSlide(SlideTask):
         m.body_inertia[self.body] = self.unit_inertia * mass
         mujoco.mj_setConst(m, self.scratch)
         m.eq_data[:] = self.weld
+
+    def __reduce__(self):
+        """How it is sent to another process: built anew there, with the same numbers. By default
+        gymnasium would rebuild the stock scene & silently drop everything changed above."""
+        return MujocoSlide, self.numbers
 
     def place(self, puck, target):
         """Everything at rest: the hand at its start, the puck at `puck`."""

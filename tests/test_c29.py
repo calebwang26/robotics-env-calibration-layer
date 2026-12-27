@@ -2,6 +2,7 @@
 uv run --group slide python -m pytest tests/test_c29.py"""
 
 import math
+import pickle
 
 import numpy as np
 import pytest
@@ -125,3 +126,10 @@ def test_a_short_training_repeats_exactly(films, monkeypatch):
     agent = Agent(films).load(runs[0]["weights"])
     seen = film_numbers(np.zeros((5, 9, 2))) if films else None
     assert score(agent, DrakeSlide(), 1, films=seen).shape == (1,)
+
+
+def test_a_simulator_sent_to_another_process_stays_the_same():
+    """gymnasium's own way of copying brings back the stock scene, without any message."""
+    world = MujocoSlide(0.15, 1.4, 0.008)
+    ends = [hit(w, (0.1, 0), 0.0, 1.0, 3)[-1, PUCK] for w in (world, pickle.loads(pickle.dumps(world)))]
+    np.testing.assert_array_equal(*ends)
