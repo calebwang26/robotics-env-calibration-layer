@@ -136,7 +136,7 @@ def smoke(pool, start_steps, steps):
 
 # --- cost --------------------------------------------------------------------------------------------
 # Per second & core, six processes at once on an M1 Pro (the `speed` command, 2026-12-26).
-RATES = {"mujoco": 1713, "drake": 736, "updates": 222, "updates with films": 204}
+RATES = {"mujoco": 1430, "drake": 324, "updates": 218, "updates with films": 214}
 SLOWER = 2.0            # a guess: how much slower a core of the rented machine may be with 64 busy
 CORES, DOLLARS_PER_HOUR, SETUP_HOURS = 64, 2.55, 0.4
 START_STEPS, B, LONG = 200_000, 150_000, 4

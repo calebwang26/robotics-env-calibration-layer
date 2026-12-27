@@ -9,7 +9,7 @@ pytest.importorskip("pydrake", reason="needs `uv sync --group slide` (no Windows
 
 from payoff.slide_drake import DrakeSlide  # noqa: E402
 from payoff.slide_env import (FENCE, FILM_DIM, GUESS, HAND_START, OBS_DIM, PUCK, STEPS, TARGET,  # noqa: E402
-                              TARGET_X, MujocoSlide, draw_task, film, hit)
+                              TARGET_X, TEST_PUSHES, MujocoSlide, draw_task, film, hit)
 from payoff.slide_train import Agent, Worlds, film_numbers, fit, score, train  # noqa: E402
 
 G = 9.81
@@ -89,6 +89,13 @@ def test_friction_matters_far_more_than_mass():
         base = slide(make())
         by_friction, by_mass = base - slide(make(0.15)), abs(slide(make(mass=3.0)) - base)
         assert by_friction > 0.08 and by_mass < by_friction / 3
+
+
+def test_a_hit_puck_does_not_rock_in_drake():
+    """With a time step of 2 ms this very hit made the puck tilt & stop 22 cm short."""
+    path = hit(DrakeSlide(0.15, 1.4), *TEST_PUSHES[4], total=STEPS)
+    assert np.abs(path[:, 11:13]).max() < 0.01
+    assert path[-1, 3] == pytest.approx(1.42, abs=0.03)
 
 
 def test_fit_finds_the_friction(mujoco_world):

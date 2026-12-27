@@ -25,7 +25,7 @@ from pydrake.systems.framework import DiagramBuilder
 
 from payoff.slide_env import (CONTROL_DT, GUESS, HAND_START, HAND_Z, MAX_MOVE, REST_Z, SlideTask)
 
-TIME_STEP = 0.002                     # s, as MuJoCo's
+TIME_STEP = 0.001                     # s. At MuJoCo's 0.002 a puck now & then rocks when hit & stops far too early
 RADIUS, HEIGHT = 0.025, 0.04          # the puck
 BALL, BALLS = 0.003, 8                # the ring under it
 TABLE_CENTER, TABLE = (1.32441906, 0.75018422, 0.2), (1.25, 0.9, 0.4)
