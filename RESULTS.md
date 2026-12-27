@@ -6292,3 +6292,77 @@ Mass probably costs a little on the arm, but far less than friction or the cente
 - The spring has not been built, & the shove noise is a guess.
 - Plain boxes with invented numbers. The pass must be repeated on scans of objects whose data is online.
 - A planner that is told the numbers, not a trained policy.
+
+## C30: post-training on boxes where friction & weight both matter (simulated) (2026-12-27)
+
+**Without touching the object, practice around our guess beats randomized practice. With five test pushes, a calibrated simulator is no better than a randomized policy that reads the same pushes.** Rules: `docs/c30_rules.md`, fixed before any scored run. Practice in MuJoCo, test in Drake, which stands in for reality.
+
+One scored run: 64 boxes, 3 seeds, 1,344 trainings of 1 million pushes, 100 targets per policy, 2 pushes. Every gate had passed in the pilot (8 other boxes). No crash, no changed setting.
+
+- **A. Search only minus randomized: +12.8 points [+8.5, +17.1], is better; & search only minus randomized that knows the size: +10.5 points [+2.9, +18.3].**
+- **B. Calibrated minus randomized + test pushes: +0.1 points [-2.2, +2.6], no difference that matters.**
+
+### Drake, the headline
+
+| arm | within 2 cm, % | median miss, cm | with 1 more push, % |
+|---|---|---|---|
+| 0 start | 9.9 | 28.1 | 14.2 |
+| 1 uncalibrated | 11.2 | 29.0 | 14.5 |
+| 2 randomized | 51.9 | 1.9 | 82.2 |
+| 2b randomized, knows the size | 54.2 | 1.8 | 88.0 |
+| 3 search only | 64.7 | 1.3 | 89.8 |
+| 4 randomized + test pushes | 93.2 | 0.5 | 98.8 |
+| 5 calibrated | 93.3 | 0.4 | 98.0 |
+| 6 ceiling | 98.3 | 0.3 | 99.7 |
+
+Reported, deciding nothing (points): test pushes add 41.3 [33.9, 48.4] to randomizing & 28.6 [22.2, 35.3] to searching. Calibrated minus uncalibrated: 82.0 [73.6, 89.4]. Search only minus the true numbers: -33.7 [-40.7, -27.1]. A is +15.3 on the 36 boxes whose weight guess was within 1.5x & +9.6 on the other 28.
+
+### MuJoCo with the true numbers (report only)
+
+| arm | within 2 cm, % | median miss, cm | with 1 more push, % |
+|---|---|---|---|
+| 0 start | 8.6 | 26.2 | 14.0 |
+| 1 uncalibrated | 9.3 | 27.4 | 14.4 |
+| 2 randomized | 48.0 | 2.1 | 79.2 |
+| 2b randomized, knows the size | 50.8 | 2.0 | 85.1 |
+| 3 search only | 60.4 | 1.5 | 87.3 |
+| 4 randomized + test pushes | 92.0 | 0.5 | 98.1 |
+| 5 calibrated | 93.5 | 0.4 | 98.3 |
+| 6 ceiling | 99.2 | 0.3 | 99.9 |
+
+The same picture: A +12.4 [+8.3, +16.6], against 2b +9.6 [+2.5, +16.9], B +1.6 [-0.6, +3.8].
+
+### How even is it?
+
+By box (mean of 3 seeds; the 2-point band was chosen after the run):
+
+| | first ahead by over 2 points | behind by over 2 | within 2 | std over boxes, points |
+|---|---|---|---|---|
+| search only against randomized | 42 | 8 | 14 | 16.6 |
+| search only against randomized, knows the size | 34 | 30 | 0 | 31.0 |
+| calibrated against randomized + test pushes | 10 | 10 | 44 | 9.5 |
+
+So the gain over 2b is an average: on almost half of the boxes 2b was ahead. Seeds agree: A 12.2, 11.9 & 14.3 points; B -0.5, 0.1 & 0.7.
+
+### What may be said, & what not
+
+- **"Search only" means guessed from a saved photo & a material table, not looked up on the web.** No web page was used for these boxes.
+- **It is search's best case.** The materials of both surfaces are taken as recognised, which the photo path does not do today. How much of the gain comes from friction & how much from weight was not separated.
+- **Not "calibration beats randomization".** It beats *blind* randomization by a lot, but so does randomization that sees the test pushes. C28 found the same with a planner instead of trained policies.
+- **Knowing the object matters most with few looks.** One more push takes randomized from 52 to 82% & search only from 65 to 90%.
+- Simulation only; rigid boxes; listed weights; frictions measured on other objects; positions, not images; a pusher with a set force.
+
+**The guesses in the rules were wrong about A** (+3 points, & about 0 against 2b) & right about B (about 0), 4 minus 2 (+25 to +40; it was 41) & roughly 5 minus 3.
+
+**About an arm, by the rules' table:** go on towards one, with a test that needs no test pushes; with test pushes the claim is only "as good as randomization that sees them". C28 adds that weight matters on the SO-101 only with the spring. Not tested yet: search only against randomized on that arm.
+
+The run was shared by three machines, each doing a third of the boxes with the runner's own jobs; their starting policies were identical. The headline was recomputed from the raw distances with separate code. Raw scores: `data/c30_full/` (not in git).
+
+### Exploratory: would a second search after the pushes help? (2026-12-27)
+
+Idea: when the test pushes disagree with the guess, search the web again for a page that fits the felt weight. Checked for free on old data, outside C30's boxes; the script is not in the repo.
+
+- **Best case, the exact weight given after 5 test pushes** (10 YCB objects x 6 draws, Drake, C30's planner, no training): within 2 cm after 2 shoves 87% against 83%, +3 [-3, +12]. After 1 shove +10 [-3, +25], after 3 +12 [+2, +23]. The bar set before the run was 10 points; which number of shoves counts was not written down, & 2 is C30's task. Pushes alone already get the weight to 1.08x in the median.
+- **Saved pages:** some usable page lists a weight for 15 of the 18 objects the search was tuned on & 3 of 14 others; within 10% of the scale for 8 & 2.
+
+Not worth building for now.
