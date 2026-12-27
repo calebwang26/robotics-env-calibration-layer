@@ -32,12 +32,12 @@ With real parts, in this order:
 3. **Delay.** Three shake recordings (below) in a folder with a `rig.toml`; `python -m rig.answers delay <folder>` prints `force_delay_ms`, & what it would be leaving out each speed.
 4. **Settings.** `python -m rig.settings > rig.toml` prints an explained example. Use one folder per box.
 5. **Moves.** `python -m rig.pushes <folder>` prints where to put the box, every line for the engraver, & dry-runs it.
-6. **Record** each push as `rig/pushes.py` describes: at least 1.5 s with the rod touching nothing, the creep, 1 s of standing still, the push, 1 s more. 10 s or more in all, for the lights.
+6. **Record** each push as `rig/pushes.py` describes: at least 1.5 s with the rod touching nothing, the creep, 1 s of standing still, the push from right there without backing off, 1 s more. 10 s or more in all, for the lights.
 7. **Answers.** `python -m rig.answers <folder>`. Read what it says about each push first.
 
 **Video time stamps.** If the program that records the camera can write each frame's arrival time, put them beside `push1.avi` as `push1.times.csv`, one time in seconds per line. Without that file the video's own times are used, & the program says so if they are exactly even, since many programs just write frame number / 30. **Not written:** a camera recorder; it depends on how the camera connects.
 
-**A push is refused, with the reason,** if the lights do not match the force log, a light does not blink, the marker is gone for over 80 ms (one lost frame is bridged & counted), the box was not at rest, the recording does not cover the push, the force's zero was not steady or its sign is wrong, a frame holds under 6 readings, or the carriage's speed was over 3% off. The rest are used; below 3 there is no answer.
+**A push is refused, with the reason,** if the lights do not match the force log, a light does not blink, the marker is gone for over 80 ms (one lost frame is bridged & counted), the box was not at rest, the recording does not cover the push, the force's zero was not steady or its sign is wrong, a frame holds under 6 readings, the carriage's speed was over 3% off, or the rod did not start touching the box (below). The rest are used; below 3 there is no answer.
 
 ### How well it does on synthetic recordings
 
@@ -65,9 +65,18 @@ CMA-ES takes minutes & was run on one other folder: 2% off in both friction & ma
 
 **Put a second marker on the carriage.** Without one, the start time comes from the rise of the force, which leans on the measured stiffness & on the rod really touching.
 
+**Every push must start touching.** In A26's rehearsal (simulated) this mattered more than all other small errors together: a gap of 0.02 mm was harmless, 0.05 mm cost about 3 points, 0.1 mm failed; pressed on by up to 0.04 mm was harmless. So each push's report gives two things:
+
+- **The force just before the push.** The creep leaves 0.05 N or a little more. Under 0.02 N the push is refused, unless the gap can be measured.
+- **The gap,** only with a carriage marker: how far the carriage went before the force rose. On 40 simulated boxes with gaps up to 0.1 mm & the right stiffness, 9 in 10 readings were between 0.03 mm too low & 0.07 mm too high, worse for some boxes than others; so 0.02 mm cannot be told from none. Over 0.05 mm is noted, over 0.08 mm refused. It leans on the stiffness: taken 20% too high, a touching rod can read as 0.11 mm & be refused. The value is kept in `assemble.Push.gap`, but nothing corrects for it: the editors & CMA-ES still assume a start in touch.
+
 ### Creeping to first touch
 
-The computer sends one small jog, waits for the engraver to answer that it stands still, averages force readings that arrive after that, & decides on the next. So no delay can make it overshoot by more than one step (0.02 mm, about 0.1 N at 5,000 N/m). The Pico needs no change & no new wire. A coarse search in 0.5 mm steps comes first, then 1 mm back; recording starts there. The logic is written & tested against a stand-in (`rig.pushes.run_push`). **Not written: the few lines that connect it to the real serial ports**, on purpose, until the engraver is here & known to speak standard GRBL.
+The computer sends one small jog, waits for the engraver to answer that it stands still, averages force readings that arrive after that, & decides on the next. So no delay can make it overshoot by more than one step (0.02 mm, about 0.1 N at 5,000 N/m). The Pico needs no change & no new wire. A coarse search in 0.5 mm steps comes first, then 1 mm back; recording starts there. After the creep the rod stands still for a second & the force is read again: if it has gone, the creep is repeated, up to 3 times, then everything stops. The push starts from there, never backing off.
+
+**The motors must stay on.** GRBL normally lets go of them a moment after each move (`$1`), which could let the belts relax & open a gap just before the push. `rig.pushes` sets `$1=255` (never let go) & puts the old value back at the end.
+
+The logic is written & tested against a stand-in (`rig.pushes.run_push`). **Not written: the few lines that connect it to the real serial ports**, on purpose, until the engraver is here & known to speak standard GRBL.
 
 A box so light that it slides below 0.05 N (50 g at friction 0.1) would never be "touched"; the search then stops with an error.
 
@@ -81,8 +90,9 @@ A box so light that it slides below 0.05 N (50 g at friction 0.1) would never be
 
 - Finding markers under real light: glare on the acrylic & on glossy prints, shadows, blur, focus. The drawn pictures have none.
 - Whether the camera sees the box at all past the beam (plan, "To settle first").
-- That the engraver speaks standard GRBL, takes `$120`, keeps to a clean speed-up, cruise & stop, & answers jogs (`$J=`).
+- That the engraver speaks standard GRBL, takes `$120` & `$1=255`, keeps to a clean speed-up, cruise & stop, & answers jogs (`$J=`).
 - That the force rises as the model says. In the simulator the contact between rod & box is itself a little soft, so the start from the force comes out 1 to 3 ms late; real contact is probably stiffer.
+- That the touch lasts: belt slack taken up as the motors start may still open a gap. Creep & push one box several times & look at the reported gap.
 - Real motor vibration. A 3-tone hum of 0.1 N was tried; close to a multiple of the reading rate it passes for a slow drift.
 - The table is assumed flat & level, the box rigid & its marker flat on top.
 

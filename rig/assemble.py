@@ -14,6 +14,9 @@ The steps, & what is assumed:
                               distance (+ damping), so the time to a small force is known
                    box        the rod's place worked out from the box's pose, its size & the
                               spring's bend. Only a check: it leans most on a right stiffness
+    touch        the force just before the start, which the creep left there; &, with a carriage
+                 marker, the gap: how far the carriage went before the force rose. In A26's
+                 rehearsal (simulated) 0.02 mm was harmless, 0.05 cost 3 points, 0.1 failed
     frames       pose interpolated to 40 frames of 37.5 ms from the start; force the mean of the
                  readings since the frame before, at the simulator's reading times. x & y from the start pose, angle from the push
                  direction, as `payoff/gantry.py`
@@ -44,6 +47,10 @@ START_SPREAD = 0.010    # s, between the ways of finding the start
 ZERO_DRIFT = 0.03       # N, between the halves of the still part
 RISE = 0.3              # share of the steady force at which the rise is timed
 MIN_FORCE = 0.05        # N, contact
+TOUCHING = 0.02         # N just before the start: less, & the rod may not have touched
+# m. A gap reads right to about 0.03 mm with the right stiffness (40 simulated boxes); with none
+# there, up to 0.06 showed, & up to 0.11 with the stiffness taken 20% too high.
+GAP_NOTED, GAP_REFUSED = 0.05e-3, 0.08e-3
 
 
 class Unusable(ValueError):
@@ -59,6 +66,8 @@ class Push:
     start: float = math.nan           # s on the Pico's clock
     starts: dict = field(default_factory=dict)   # way -> s
     problem: str = ""
+    touch: float = math.nan           # N, just before the start
+    gap: float = math.nan             # m the carriage went before the force rose; NaN without its marker
     notes: list = field(default_factory=list)
 
 
@@ -107,8 +116,8 @@ def rod_from_box(pose, size, line, start_x):
     return out
 
 
-def start_from_force(t, force, speed, accel, stiffness, near):
-    """From when the force passes a small share of its steady value."""
+def force_rise(t, force, speed, near):
+    """(time, level): when the force passes a small share of its steady value; None if unclear."""
     before = (t > near - 0.4) & (t < near - 0.08)
     after = (t > near + 0.1) & (t < near + g.TRAVEL / speed - 0.05)
     if before.sum() < 20 or after.sum() < 20:
@@ -123,11 +132,22 @@ def start_from_force(t, force, speed, accel, stiffness, near):
     if len(above) == 0 or above[0] == 0:
         return None
     i = above[0]
-    crossed = np.interp(level, smooth[[i - 1, i]], t[[i - 1, i]])
+    return float(np.interp(level, smooth[[i - 1, i]], t[[i - 1, i]])), float(level)
+
+
+def start_from_force(rise, speed, accel, stiffness):
+    """The start, if the rod touched from the start."""
     ramp = np.linspace(0, 0.1, 10001)
     x, v = g.carriage(ramp, speed, accel)
     model = stiffness * x + g.damping_of(stiffness) * v
-    return float(crossed - np.interp(level, model, ramp))
+    return float(rise[0] - np.interp(rise[1], model, ramp))
+
+
+def start_gap(rise, start, speed, accel, stiffness):
+    """How far the carriage went before the rod pushed, m, for a known `start`: what is left of its
+    way at the rise once the spring's bend is taken off."""
+    x, v = g.carriage(np.array([rise[0] - start]), speed, accel)
+    return float(x[0] - (rise[1] - g.damping_of(stiffness) * v[0]) / stiffness)
 
 
 # ---- force per frame -------------------------------------------------------------------------
@@ -254,6 +274,8 @@ def _assemble(out, film, log, newtons, camera_size, machine, s, i):
             f"{k} {1000 * (v - near):+.1f} ms" for k, v in starts.items()) + "; is the stiffness right, & did the rod touch?")
     _check_speed(film, fit, machine, s, t, pose, began, force, t_force, near, speed, accel, line, stiffness)
 
+    _check_touch(out, t_force, force, speed, accel, stiffness)
+
     # Frames
     offset, yaw = line - began[1], began[2]
     try:
@@ -282,6 +304,24 @@ def _assemble(out, film, log, newtons, camera_size, machine, s, i):
     if np.nanmax(np.abs(per_frame[320])) > 1.2 * newtons.heaviest:
         out.notes.append(f"the force reached {np.nanmax(per_frame[320]):.1f} N, but the cell was only calibrated to {newtons.heaviest:.1f}")
     out.frames, out.offset, out.yaw = frames, float(offset), float(yaw)
+
+
+def _check_touch(out, t_force, force, speed, accel, stiffness):
+    """Did the push start touching? Fills in `touch` & `gap`."""
+    out.touch = float(force[(t_force > out.start - 0.4) & (t_force < out.start - 0.08)].mean())
+    rise = force_rise(t_force, force, speed, out.start)
+    if "carriage" in out.starts and rise is not None:
+        out.gap = start_gap(rise, out.start, speed, accel, stiffness)
+        if out.gap > GAP_REFUSED:
+            raise Unusable(f"the carriage went about {1000 * out.gap:.2f} mm before the force rose: the rod did not "
+                           "start touching the box (or the stiffness in the settings is wrong)")
+        if out.gap > GAP_NOTED:
+            out.notes.append(f"the rod may have started {1000 * out.gap:.2f} mm short of the box")
+    if out.touch < TOUCHING:
+        said = f"only {out.touch:.2f} N on the rod just before the push, so it may not have been touching the box"
+        if math.isnan(out.gap):
+            raise Unusable(said + "; without a carriage marker the gap cannot be measured")
+        out.notes.append(said)
 
 
 def _carriage_track(film, fit, machine, s):
@@ -318,9 +358,9 @@ def _starts(film, fit, machine, s, t, pose, began, t_force, force, speed, accel,
         use = (tc > near - 0.1) & (tc < near + g.RECORD_SECONDS)
         if rest.sum() >= MIN_REST_FRAMES and use.sum() >= 10:
             out["carriage"] = fit_path(tc[use], xc[use] - xc[rest].mean(), speed, accel, near)
-    pushed = start_from_force(t_force, force, speed, accel, stiffness, near)
-    if pushed is not None:
-        out["force"] = pushed
+    rise = force_rise(t_force, force, speed, near)
+    if rise is not None:
+        out["force"] = start_from_force(rise, speed, accel, stiffness)
     tr, xr = _rod(t, pose, began, force, t_force, near, speed, line, s.size, stiffness)
     if len(tr) >= 5:
         out["box"] = fit_path(tr, xr, speed, accel, near)

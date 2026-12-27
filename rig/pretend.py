@@ -235,13 +235,31 @@ def on_table(pose, world, axis):
     return np.column_stack([_to_table(st.to_machine(pose[:, :2], axis), world.machine), pose[:, 2] + turn])
 
 
-def push_recording(s, i, world, truth, reality, rng, misplaced=(0.0, 0.0, 0.0), hide_s=(), still_s=STILL):
+class Apart(g.Gantry):
+    """The gantry with the box `gap` m out of the rod's reach at the start."""
+
+    def __init__(self, size, gap):
+        super().__init__(size)
+        self.gap = gap
+
+    def _start(self, *row):
+        state = super()._start(*row)
+        state[1] += self.gap     # after the time comes the box's x
+        return state
+
+    def trace(self, *args):
+        t, pose, force, ok = super().trace(*args)
+        pose[..., 0] -= self.gap
+        return t, pose, force, ok
+
+
+def push_recording(s, i, world, truth, reality, rng, misplaced=(0.0, 0.0, 0.0), hide_s=(), gap=0.0):
     """Push i of the settings into the folder. `misplaced`: how far from the plan the box really
-    lies (m, m, rad). Returns what is true: start, offset, yaw & the noise-free frames."""
+    lies (m, m, rad). `gap`: m the rod starts short of the box, instead of touching. Returns what is true: start, offset, yaw & the noise-free frames."""
     plan, f = s.pushes, world.faults
     offset, yaw = plan.offset[i] - misplaced[1], plan.yaw[i] + misplaced[2]
     one = g.Pushes(plan.speed[[i]], np.array([offset]), np.array([yaw]), plan.accel)
-    sim = g.Gantry(s.size)
+    sim = Apart(s.size, gap)
     try:
         params = to_params(truth, s.size)
         t, pose, force, ok = sim.trace(params, one, reality)
@@ -266,7 +284,7 @@ def push_recording(s, i, world, truth, reality, rng, misplaced=(0.0, 0.0, 0.0), 
         return on_table(p, world, s.axis)
     things = [(int(s.get("box", "marker")), s.get("box", "marker_mm") / 1000, s.size[2], box)]
     if s.raw["camera"].get("carriage_marker") is not None:
-        touch = at[0] + g.touching_x(s.size, offset, yaw)
+        touch = at[0] + g.touching_x(s.size, offset, yaw) - gap
 
         def rider(times):
             x = touch - 0.040 + g.carriage(times - began, plan.speed[i], plan.accel)[0]
@@ -281,7 +299,8 @@ def push_recording(s, i, world, truth, reality, rng, misplaced=(0.0, 0.0, 0.0), 
     def pushed(times):
         # The creep's leftover force adds to the push's until the box slides.
         f_push = np.interp(times - began, t, force[0], left=0.0)
-        return reality.force_scale * np.where(times < CREPT, 0.0, f_push + PRELOAD * np.clip(1 - f_push / steady, 0, 1)
+        left_over = 0.0 if gap > 0 else PRELOAD
+        return reality.force_scale * np.where(times < CREPT, 0.0, f_push + left_over * np.clip(1 - f_push / steady, 0, 1)
                                               * (times < began + 0.5))
     force_file(s.path(row["force"]), pushed, seconds, edges, on, f, rng)
     return {"start": began, "offset": offset, "yaw": yaw, "frames": frames}
@@ -340,8 +359,8 @@ DEMO = ((0.10, 5, 10), (0.15, -20, -8), (0.06, 15, 4), (0.20, 0, -15), (0.12, -1
 DEMO_TRUTH = np.array([0.35, 0.40, 0.05, -0.08])   # friction, mass (kg), center of mass (shares of the sides)
 
 
-def make_folder(folder, truth=DEMO_TRUTH, seed=0, faults=Faults(), size=(1280, 720), pushes=DEMO, shakes=(), reality=g.SAME, **settings):
-    """A whole folder. Returns (settings, [what is true of each push])."""
+def make_folder(folder, truth=DEMO_TRUTH, seed=0, faults=Faults(), size=(1280, 720), pushes=DEMO, shakes=(), reality=g.SAME, gaps=None, **settings):
+    """A whole folder. gaps: m, one per push, that the rod starts short of the box. Returns (settings, [what is true of each push])."""
     folder, rng = Path(folder), np.random.default_rng([24, 7, seed])
     folder.mkdir(parents=True, exist_ok=True)
     if (folder / "rig.toml").exists():
@@ -353,7 +372,8 @@ def make_folder(folder, truth=DEMO_TRUTH, seed=0, faults=Faults(), size=(1280, 7
 
     def push(i):
         r = streams[i]
-        return push_recording(s, i, world, truth, reality, r, (*r.uniform(-0.002, 0.002, 2), r.uniform(-0.03, 0.03)))
+        return push_recording(s, i, world, truth, reality, r, (*r.uniform(-0.002, 0.002, 2), r.uniform(-0.03, 0.03)),
+                              gap=gaps[i] if gaps else 0.0)
     with ThreadPoolExecutor(THREADS) as pool:
         true = pool.map(push, range(len(pushes)))
         shaken = pool.map(lambda j: shake_recording(s, s.raw["shakes"][j], world, streams[len(pushes) + j]), range(len(shakes)))

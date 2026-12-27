@@ -102,6 +102,20 @@ def test_carriage_marker_with_gaps(recording, folder):
         assert any("not seen well enough" in n for n in got.notes) == (way == "force")
 
 
+def test_a_push_that_does_not_start_touching(tmp_path):
+    """A26: 0.02 mm short is harmless, 0.1 mm makes the answer fail."""
+    gaps = (0.02e-3, 0.15e-3)
+    s, true = pretend.make_folder(tmp_path / "gap", seed=5, size=SMALL, carriage=True, pushes=pretend.DEMO[:2], gaps=gaps)
+    cell = newtons.load(s.path("force.json"))
+    near, far = assemble.assemble_folder(s, cell)
+    check(near, true[0], 1.5e-3)
+    assert near.gap == pytest.approx(gaps[0], abs=0.04e-3) and any("may not have been touching" in n for n in near.notes)
+    assert "did not start touching" in far.problem and far.gap == pytest.approx(gaps[1], abs=0.05e-3)
+    # Without the marker the gap is unknown, but the missing force is seen.
+    blind = settings.Settings(s.folder, {**s.raw, "camera": {k: v for k, v in s.raw["camera"].items() if "carriage" not in k}})
+    assert all("only 0.0" in p.problem or "only -0.0" in p.problem for p in assemble.assemble_folder(blind, cell))
+
+
 def change(s, section, **values):
     return settings.Settings(s.folder, {**s.raw, section: {**s.raw[section], **values}})
 

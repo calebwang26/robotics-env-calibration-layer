@@ -5,7 +5,7 @@ import pytest
 
 from payoff import a22_editor as ae
 from payoff import gantry as g
-from rig import answers, pretend
+from rig import answers, assemble, pretend
 
 SMALL = (960, 540)
 # What the chain must reach on these recordings. Tighter than A22's noise (1 mm, 1 degree) & A23's 2 ms.
@@ -46,5 +46,6 @@ def test_five_pushes_from_video_to_answers(tmp_path, ckpt):
     # Untrained editors: only that they are run & reported.
     assert code == 0 and list(got)[:2] == ["E320", "E80"] and len(got) == 3
     assert all(np.isfinite(theta).all() and np.isfinite(misfit) for theta, misfit in got.values())
+    assert all(a.touch > 0.03 and abs(a.gap) < assemble.GAP_NOTED for a in pushes)
     text = "\n".join(said)
     assert text.count(": ok; rod") == 5 and "hand formula" in text and "UNUSABLE" not in text

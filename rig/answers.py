@@ -88,7 +88,8 @@ def run(folder, ckpt=CKPT, cma=True, say=print):
             say(f"push {i + 1}: UNUSABLE: {p.problem}")
             continue
         say(f"push {i + 1}: ok; rod {1000 * p.offset:+.1f} mm from the box's center, box at {math.degrees(p.yaw):+.1f} degrees, "
-            f"start found from the {next(iter(p.starts))}, force up to {p.frames[:, g.FORCE[320]].max():.2f} N")
+            f"start found from the {next(iter(p.starts))}, force {p.touch:.2f} N before & up to {p.frames[:, g.FORCE[320]].max():.2f} N"
+            + ("" if math.isnan(p.gap) else f", gap at the start {1000 * p.gap:+.2f} mm"))
         for note in p.notes:
             say(f"        note: {note}")
     good = sum(not p.problem for p in pushes)

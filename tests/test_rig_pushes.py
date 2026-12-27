@@ -35,8 +35,8 @@ def test_dry_run_pushes_10_cm_from_the_touch(tmp_path, axis, misplaced):
     s = make(tmp_path, axis=axis, accel=2.0)
     engraver = p.dry_run(s, misplaced)
     log, letter = engraver.log, axis.upper()
-    assert log[0] == "$$" and log[1] == f"${p.ACCEL_SETTING[axis]}=2000.000" and log[2] == "$$"
-    assert log[3] == "M5 S0" and log[-1] == f"${p.ACCEL_SETTING[axis]}=500.000"
+    assert log[0] == "$$" and log[1] == f"${p.ACCEL_SETTING[axis]}=2000.000" and log[2:4] == ["$1=255", "$$"]
+    assert log[4] == "M5 S0" and log[-2:] == [f"${p.ACCEL_SETTING[axis]}=500.000", "$1=25"]
     long = [line for line in log if line.startswith(f"G1 {letter}100.000")]
     assert [float(line.split("F")[1]) for line in long] == [60000 * v for v, *_ in pretend.DEMO]
     assert not any("M3" in line or "M4" in line or "G0 " in line for line in log)
@@ -58,12 +58,39 @@ def test_touch_is_found_to_one_fine_step(tmp_path):
     assert prog.touch == pytest.approx(0.130 + g.touching_x(s.size, 0.005, np.radians(10)))
 
 
+@pytest.mark.parametrize("slips", [1, 99])
+def test_a_touch_lost_while_standing_still_is_made_again(tmp_path, slips):
+    """The box (or a loose belt) gives way by 0.05 mm in the pause after the creep."""
+    prog, lost = p.program(make(tmp_path), 0), []
+
+    class Slack(p.DryEngraver):
+        def send(self, line):
+            if line == f"G4 P{p.STILL:g}" and not self.relative and len(lost) < slips and prog.push[1] not in self.log:
+                lost.append(1)
+            return super().send(line)
+    engraver = Slack()
+
+    def force():
+        return 5000 * max(engraver.place[0] - prog.touch - 0.05e-3 * len(lost), 0)
+    if slips > 1:
+        with pytest.raises(p.Unsafe, match="touch was lost 4 times"):
+            p.run_push(engraver, force, prog, "x")
+        assert prog.push[1] not in engraver.log
+        return
+    held = []
+    p.run_push(engraver, lambda: held.append(force()) or held[-1], prog, "x")
+    assert held[-1] >= p.HELD and prog.push[1] in engraver.log
+    # From the last touch on, nothing but the push: no step back.
+    last = max(i for i, line in enumerate(engraver.log) if line.startswith("$J="))
+    assert engraver.log[last + 1:last + 4] == ["G4 P1", "G91", prog.push[1]] and "-" not in engraver.log[last].split("F")[0]
+
+
 def test_no_touch_stops_everything(tmp_path):
     engraver, events = p.DryEngraver(), []
     prog = p.program(make(tmp_path), 0)
     with pytest.raises(p.Unsafe, match="no touch within 25.0 mm"):
         p.run_push(engraver, lambda: 0.0, prog, "x", lambda: events.append("start"))
-    assert events == [] and prog.push[2] not in engraver.log
+    assert events == [] and prog.push[1] not in engraver.log
 
 
 @pytest.mark.parametrize("change, why", [
@@ -102,4 +129,4 @@ def test_command_prints_every_push(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["pushes", str(tmp_path)])
     p.main()
     out = capsys.readouterr().out
-    assert out.count("put the box's center at X130 Y150") == 5 and "dry run passed" in out and "$120=1000.000" in out
+    assert out.count("put the box's center at X130 Y150") == 5 and "dry run passed" in out and "$120=1000.000" in out and "$1=255" in out
