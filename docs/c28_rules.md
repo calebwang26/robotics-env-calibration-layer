@@ -167,3 +167,30 @@ From the master agent's review & Titanicspike's reply. Nothing in C28 had been b
 4. **From Titanicspike:** the method check does not decide whether the task is good; both rows are told the same & see the film; what gets cut first if time runs short.
 
 What prompted 1 & 2 was a rough calculation of sliding distance alone (no angle, offset or center of mass; hand & spring treated as simple masses). Share of shoves within 2 cm, plain arm / spring: calibrated within 10% 78 / 71%, blind randomization 18 / 24%, randomization after one test shove 91 / 91%. With the spring, "all wrong" gave 84% where the errors were opposite & 0% where they were not. **These are not results,** only reasons to change the rules.
+
+## Settled in development, 2026-12-26, before the scored run
+
+Step 3 of the work plan, on the 10 boxes that are never scored. No threshold, error size, noise size or row above changed. **Two kinds of entries: choices the rules had left open, made before those boxes were run, & one setting tuned on those boxes.**
+
+**Left open by the rules, now fixed** (`payoff/shove.py`, `payoff/bench_c28.py`):
+
+- **Where the arm shoves.** The box lies 25 cm in front of the arm's turning axis, at any starting angle. Shoves go sideways past the arm, at most 15 degrees towards it & 40 degrees away from it, because the hand needs room to speed up. The same for all four pushers.
+- **How the hand moves.** It speeds up at 5 m/s^2 over up to 16 cm, holds its speed from 1 cm before to 3 cm after the expected touch, & brakes at 8 m/s^2. Where the motors cannot follow, the hand lags behind. Asked-for speeds go from 0.3 to 1.25 m/s; about 1.1 m/s is the most it reached.
+- **The motor's straight line** is exact when the motor drives. When it brakes, the same formula gives more than the torque at rest (up to 3.3 Nm seen), while the hand slows down.
+- **All pushers touch with the same round nose** (1.5 cm radius), also the spring's "plate", so that direction & offset mean the same for each. Only the nose can touch the box: the rest of the arm passes through it.
+- **The simulation step** is 2.5 ms. A 4 times smaller one moves the arm's landings by up to 5% of the distance. Both worlds use the same step.
+
+**The errors both rows with test shoves assume** (the gap Titanicspike raised on [#110](https://github.com/calebwang26/robotics-env-calibration-layer/pull/110)). "Fitted" would have assumed camera noise only, "randomized + tests" also a 10% simulator error & a factor of 3. Now both use C22's form: camera noise & 10% of the distance moved, times one factor. The 10% stands in for the shove noise. C22's factor of 3 made both too sure of themselves, so it was set again in C22's way: how often the middle 80% of the cloud holds the truth, over both pushers & all four numbers. Success rates were not used to choose.
+
+| factor | arm: friction, mass, center x, y | spring: the same | all |
+|---|---|---|---|
+| 3 (C22's) | 45, 30, 52, 42% | 57, 52, 42, 52% | 47% |
+| 5 | 62, 45, 55, 57% | 82, 75, 62, 72% | 64% |
+| **8 (used)** | 80, 55, 75, 82% | 80, 65, 82, 95% | 77% |
+| 12 | 78, 57, 80, 78% | 70, 65, 90, 95% | 77% |
+
+Still too sure about mass on the arm.
+
+**Seen before the scored run,** with the factor still at 3, on 40 episodes a row. Not results: plain arm, truth 65%, drops for mass / friction / center of mass -2.5 / 57.5 / 32.5 points; spring, truth 75%, drops 65 / 62.5 / 40 points; rule 0 held.
+
+**Time:** about 61 minutes of one core per box over all four pushers, so about 8.6 hours for 100 boxes on 12 processes. Under 12 hours, so nothing is cut.

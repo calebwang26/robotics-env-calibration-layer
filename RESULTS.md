@@ -6228,3 +6228,67 @@ My guess was wrong: I expected "partly", with path start or force timing the wor
 - Pressing on harder than 0.04 mm (about 0.2 N at 5,000 N/m) was not tested.
 - Vibration is only in the reading: it does not shake the box. No stick-slip, no friction that changes with speed, no belt resonance or skipped steps, no corner pads.
 - MuJoCo on both sides & one seed per editor.
+
+## C28: is "shove & slide" a fair test of the calibration layer? (simulated) (2026-12-27)
+
+**Yes, with the spring: friction, mass & center of mass all matter a lot (full pass). With the plain arm, only friction & center of mass do.** The decision by the rules: **use the spring, after checking that one can be built.** Until then it is a design on paper. This does not mean buying an arm yet: calibrated training must first beat well-trained randomization in simulation.
+
+Rules: `docs/c28_rules.md`, fixed before the run. Code: commit `0172195`. One scored run on 100 boxes (4.7 hours, 12 processes), no crash fixes. The arm's mass verdict was unclear, so the one allowed extension was used: 100 fresh boxes, plain arm only (1.5 hours). So the arm has 200 boxes, the others 100; 4 targets a box.
+
+### Success, %
+
+| the planner believes | arm (200) | spring (100) | force, control (100) | slow path, control (100) |
+|---|---|---|---|---|
+| truth | 75.9 | 75.8 | 76.2 | 87.8 |
+| mass wrong | 67.8 | 6.2 | 1.8 | 86.8 |
+| friction wrong | 9.1 | 4.8 | 0.8 | 85.0 |
+| center wrong | 27.9 | 28.0 | 21.2 | 27.5 |
+| all wrong (uncalibrated) | 4.9 | 14.0 | 8.0 | 27.8 |
+| all close (calibrated) | 60.5 | 50.2 | 43.5 | 73.8 |
+| randomized, no test shoves | 9.0 | 6.8 | 5.8 | 30.8 |
+| fitted to 5 test shoves | 55.1 | 61.5 | - | - |
+| randomized + the same 5 test shoves | 54.9 | 56.8 | - | - |
+
+### Verdicts (points, 95% intervals)
+
+| rule | arm | spring |
+|---|---|---|
+| 1. truth at least 70% | yes | yes |
+| 2. mass: drop | 8.1 [5.1, 11.2]: **unclear, so not shown to matter** | 69.5 [64.2, 74.5]: matters |
+| 2. friction: drop | 66.8 [63.1, 70.1]: matters | 71.0 [66.2, 75.5]: matters |
+| 2. center of mass: drop | 48.0 [43.8, 52.1]: matters | 47.8 [42.5, 53.0]: matters |
+| 3. all close - all wrong | 55.6 [52.1, 59.1]: yes | 36.2 [31.0, 41.5]: yes |
+| 4. all close - randomized | 51.5 [48.0, 55.0]: yes | 43.5 [38.8, 48.2]: yes |
+| **result** | **pass, not for mass** | **full pass** |
+| method check: fitted - (randomized + tests) | 0.2 [-3.4, 3.9]: holds up | 4.8 [0.5, 9.5]: holds up |
+
+**Rule 0 holds:** with the force pusher mass & friction matter (74.5 & 75.5 points); on the slow path mass does not (1.0 [-1.0, 3.0]).
+
+**What may be said:** calibration beats *blind* randomization on this task. **Not** that it beats randomization: given the same test shoves, both do about equally well. The spring's 4.8 points are under the 10 the rules ask for.
+
+### The extension changed the arm's numbers
+
+| arm | first 100 boxes | the 100 added | all 200 |
+|---|---|---|---|
+| truth | 80.0 | 71.8 | 75.9 |
+| mass: drop | 12.5 [8.5, 16.8] | 3.8 [-0.5, 7.8] | 8.1 [5.1, 11.2] |
+
+Mass probably costs a little on the arm, but far less than friction or the center of mass. The added boxes were harder even with the truth. Every other verdict is the same in both halves.
+
+### Also reported
+
+- **Calibration's accuracy** (median error of "fitted"): arm, friction 8.5%, mass 38.4%, center of mass 2.7 / 2.6% of the side; spring, 18.2%, 17.7%, 2.4 / 2.5%. So the 10% assumed for "all close" is **not** reached for mass on either pusher, nor for friction on the spring. "Fitted" still scores above "all close" on the spring (61.5 against 50.2%), perhaps because its errors in mass & friction partly cancel; that was not tested.
+- **Errors that cancel.** Spring, mass & friction wrong the same way / opposite ways: all wrong 2.0 / 26.0%, all close 33.5 / 67.0%. On the arm it makes little difference (6.0 / 3.8, 62.0 / 59.0).
+- **A second shove after a look** does not wipe out the gap: all close against all wrong is 83.8 / 45.4% (arm) & 94.8 / 39.0% (spring).
+- **Shove noise:** without it / twice as much, the truth gives 84.8 / 57.2% (arm) & 83.5 / 55.5% (spring). A real arm less repeatable than guessed would fail rule 1.
+- **The arm's motors** are at their limit for 44% of the sweep.
+- **The clouds are still a little too sure:** their middle 80% holds the truth 83, 64, 81, 80% of the time on the arm & 68, 68, 90, 88% on the spring (friction, mass, center x, y).
+
+**The guesses:** right that the arm passes without mass, that the spring is a full pass & that the method check comes out about equal. Wrong that rule 4 was the likeliest to fail: it passed by a wide margin.
+
+### Limits
+
+- MuJoCo on both sides, with the robot known exactly. Real errors come on top.
+- The spring has not been built, & the shove noise is a guess.
+- Plain boxes with invented numbers. The pass must be repeated on scans of objects whose data is online.
+- A planner that is told the numbers, not a trained policy.
