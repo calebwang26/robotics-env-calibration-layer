@@ -1,6 +1,6 @@
 # B39, step 2: can a direct guess beat "0.20 for everything"? (rules)
 
-Written 2026-12-27, before any paid call. **Nothing here has been run; it needs the master agent's go.** Step 1's results are in `RESULTS.md`, "B39".
+Written 2026-12-27, before any paid call. **Approved by the owner on 2026-12-27** (about $0.10, cap $1). **Run the same day: the gate failed, so the final test was not made.** Step 1's results are in `RESULTS.md`, "B39".
 
 **In short**
 - Step 1: today's friction table does not beat a single constant on household objects, & names alone can't get below about 0.34 (mean abs ln error).
@@ -64,3 +64,14 @@ From B36: 847 requests to the same model cost $0.21. A stronger model on the sam
 ## What it can't settle
 
 Even a perfect names-only guess is too rough for one blind shove (see the need table in `RESULTS.md`). Passing would improve a default, not make search enough for friction.
+
+## Settled before the first call
+
+What the rules above left open, committed together with the prompt (`PROMPT` in `physest/estimator/b39.py`):
+
+- **Names** are the sources' own words. IDPP's & two of Yale's short labels are written out ("disk" becomes "plastic disk", "veneer" becomes "birch wood veneer"): `WORDS`.
+- **A failed answer** is asked once more with a longer limit. If that fails too, candidate 2 counts as 0.20 & candidate 3 as the regression alone. The number of failures is reported.
+- **The names regression** never sees the source it answers, as in step 1.
+- **Memory check:** 20 pairs drawn from Yale's 215 with seed 39, asked first. If it fires, the gate's first two conditions are judged on the plain average of Factbook & IDPP.
+- **Photo:** the last frame of a pair's first clip, with the same prompt plus one line.
+- **Final test:** PhyPush only.
