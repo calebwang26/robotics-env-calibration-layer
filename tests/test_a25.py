@@ -66,7 +66,10 @@ def test_verdicts():
 
 @pytest.fixture
 def ckpt(tmp_path):
+    import torch
+
     from editor.model import Editor, save_editor
+    torch.manual_seed(2)   # by chance, unseeded editors can all answer the same clipped numbers
     for name, rate in ae.EDITORS.items():
         save_editor(Editor(ae.SPACE, **ae.dims(rate)), tmp_path / f"{name}.pt")
     return str(tmp_path / "{}.pt")

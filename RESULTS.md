@@ -3495,6 +3495,153 @@ Not switched on; `physest/estimator/b8.py` stays as an experiment & nothing in t
 
 Reproduce: `uv run python -m physest.estimator.b8 --score` on the saved answers (its docstring lists the steps before that).
 
+### B39, step 1: can the friction guess (no touching the object) get clearly better? (2026-12-27)
+
+**Not by much. A guess from names can't get below about 0.34 mean abs ln error (typically 1.4x off), & no offline fix beat today's table when tested on sources it had not seen.**
+
+- **The floor.** Knowing the kind of object & the exact surface, in one lab, with 64 other objects to learn from: 0.34 [0.29, 0.38]. One constant for everything: 0.41 [0.35, 0.48]. So names are worth about 0.08 [0.02, 0.15]. The rest is real spread: a remote control & a phone receiver, both "plastic" on granite, measure 0.50 & 0.14.
+- **Today's table is worse than that constant on household objects:** 0.58 on the 215 new pairs, with almost no relation to the truth (slope 0.03).
+- **Best offline gain, whole sources left out: -0.01 [-0.07, +0.05]** (table & a small regression, averaged). That is no gain.
+- **A lead, not a result:** one constant of about 0.20 beats the table on both sets that measured whole household objects, each answered from the other: -0.14 [-0.27, +0.02] & -0.16 [-0.27, -0.06]. I saw this after the planned comparison.
+- **A better constant can't make search win.** It helps a robot that knows nothing just as much.
+
+Code: `eval/answer_keys/friction_b39.py` (`uv run python -m eval.answer_keys.friction_b39`), names linked to materials in `friction_b39_names.csv`. No API calls. "ln error" is |ln(guess / measured)|: 0.1 is 10% off, 0.41 is 1.5x, 0.69 is 2x. Brackets are 95% intervals, objects drawn anew. Static values are turned into kinetic with the table's own ratio, 0.78.
+
+#### New data
+
+**Yale's "objects of daily living"** (Matheus & Dollar, IROS 2010): 65 household objects pushed on wood veneer, granite & linoleum, 7 of them also on glass, bare wood & stainless steel. 215 static values, each the mean of repeated pushes. It is nearly eight times IDPP & much closer to a robot's table. All sources found are in `docs/answer_keys.md`, "Friction sources found for B39".
+
+| | pairs | kind | role |
+|---|---|---|---|
+| Yale | 215 | static, whole objects | development |
+| Physics Factbook, students' tilt tests | 23 | static, one trial each | development |
+| IDPP | 28 | kinetic, whole objects | development (used many times before) |
+| NeRF2Physics | 6 | kinetic, felt pad | development |
+| PhyPush (arXiv 2605.26284) | at most 12 different, 47 conditions | kinetic, 4 objects | **held out, values not looked at** |
+
+**Yale was meant to be the held-out source.** I made a small picture of its pages to find the tables, & the numbers were readable. So it became a development source & PhyPush took its place.
+
+#### Comparison, leaving out one whole source at a time
+
+Mean abs ln error. The four sources count the same in the mean, so 6 felt points weigh as much as Yale's 215.
+
+| guess | Yale | Factbook | IDPP | NeRF2Physics | mean | minus today's table | minus one constant |
+|---|---|---|---|---|---|---|---|
+| today's table, both names given | 0.58 | 0.42 | 0.46 | 0.33 | 0.447 | | -0.09 [-0.18, +0.00] |
+| table, bias removed | 0.56 | 0.52 | 0.42 | 0.36 | 0.463 | +0.02 [-0.03, +0.06] | -0.08 [-0.14, -0.01] |
+| one constant | 0.52 | 0.49 | 0.50 | 0.63 | 0.537 | +0.09 [-0.00, +0.18] | |
+| table shrunk to a constant | 0.54 | 0.50 | 0.40 | 0.53 | 0.494 | +0.05 [-0.02, +0.11] | -0.04 [-0.09, +0.00] |
+| regression on 11 groups, with source effects | 0.40 | 0.46 | 0.57 | 0.46 | 0.472 | +0.02 [-0.07, +0.11] | -0.07 [-0.14, +0.01] |
+| regression & table, averaged | 0.46 | 0.47 | 0.44 | 0.39 | **0.438** | -0.01 [-0.07, +0.05] | -0.10 [-0.16, -0.03] |
+
+Bias (mean ln guess/truth), then slope of ln(guess) on ln(truth); 1 follows the truth, 0 ignores it:
+
+| guess | Yale | Factbook | IDPP | NeRF2Physics |
+|---|---|---|---|---|
+| today's table | +0.45, 0.03 | -0.09, 0.30 | +0.29, 0.25 | -0.08, 0.27 |
+| table, bias removed | +0.41, 0.03 | -0.30, 0.30 | +0.19, 0.25 | -0.30, 0.27 |
+| one constant | +0.39, 0 | -0.20, 0 | +0.44, 0 | -0.63, 0 |
+| table shrunk to a constant | +0.41, 0.02 | -0.28, 0.25 | +0.28, 0.16 | -0.53, 0.08 |
+| regression on groups | +0.26, 0.27 | -0.36, 0.70 | +0.52, 0.09 | -0.37, 0.18 |
+| regression & table, averaged | +0.34, 0.15 | -0.33, 0.50 | +0.35, 0.17 | -0.34, 0.22 |
+
+- **Removing the bias doesn't carry over,** because the bias differs by source: the two household sets sit near 0.20, the other two at 0.32 & 0.44. So a constant learned from the wrong kind of source is wrong too (0.52 on Yale), & 0.20 is right only for whole household objects.
+- **The intervals are too narrow in one way:** they draw objects anew, not sources. With four sources, another lab can move any of these numbers.
+
+#### Where the error comes from
+
+Today's table on Yale, as kinetic:
+
+| object | rows | measured, median | table, median | table's ln error |
+|---|---|---|---|---|
+| glass | 36 | 0.13 | 0.38 | 1.09 |
+| fabric | 3 | 0.20 | 0.42 | 0.69 |
+| metal | 42 | 0.19 | 0.33 | 0.58 |
+| leather | 6 | 0.42 | 0.42 | 0.54 |
+| plastic | 72 | 0.22 | 0.33 | 0.48 |
+| paper & card | 20 | 0.30 | 0.28 | 0.43 |
+| wood | 12 | 0.26 | 0.27 | 0.39 |
+| ceramic | 12 | 0.18 | 0.21 | 0.35 |
+| rubber | 12 | 0.54 | 0.38 | 0.29 |
+
+1. **Handbook values for clean glass & metal: the largest fixable part.** Real glass bottles & steel pans slide far more easily than the handbook's glass & steel. Glass alone is 3x too high.
+2. **Bias:** +0.45 on Yale. Removing it *with Yale's own mean* still leaves 0.44, no better than a constant.
+3. **Missing names:** in 125 of the 215 pairs the table lacks one side or both (plain "plastic", linoleum, unnamed metal). But pairs with both sides known are no better: 0.59 against 0.57.
+4. **Static against kinetic: not the cause.** Asked for static directly, the table is as far off (0.55).
+5. **Load: no sign of it.** Full & empty bottles measure the same (0.31 & 0.33; 0.22 & 0.22 on veneer). Only two objects, so weak evidence.
+6. **True spread inside a pair of names: the largest part, & no table can remove it.**
+
+#### The floor
+
+Yale's 194 pairs on three surfaces; each object is guessed from the other objects:
+
+| the guess knows | mean abs ln error | within 1.5x |
+|---|---|---|
+| nothing (one constant) | 0.41 [0.35, 0.48] | 59% |
+| the surface | 0.41 [0.35, 0.48] | |
+| the kind of object (glass, metal, ...) | 0.33 [0.29, 0.38] | |
+| both | **0.34 [0.29, 0.38]** | 70% |
+| *this object's* friction on the other two surfaces | 0.24 | |
+| for comparison: today's table | 0.61 | 40% |
+
+- **The surface adds nothing** among hard, smooth tops. The object does.
+- **0.24 is about the most a photo could reach** if it showed everything about the object. It needs a measurement of the object itself, so a photo will end somewhere above it.
+- **By kind:** guessable for glass (0.18) & rubber (0.17); not for metal (0.41), plastic (0.33) or paper (0.35).
+- **Other labs agree with this size.** The same two kinds of material in two sources differ by 0.39 on average (24 comparisons), & the table's own rows for one exact pair by 0.35 (68th percentile). That is about what the spread between objects predicts, so labs may add little; four sources can't settle it.
+
+#### What the task needs
+
+**About 1.1x to 1.2x (ln error 0.10 to 0.18). The best guess from names is within 1.2x for 34% of pairs.** C30 measured one point (1.5x off costs about 10 cm). `payoff/friction_need.py` fills in the smaller errors: the same planner & ten old YCB boxes in MuJoCo, 40 episodes a row, everything but friction known exactly, & nothing learned from the first push. It gives C30's number back (9.8 cm).
+
+| friction off by | ln error | 1 push: median miss, cm | within 2 cm | 2 pushes: median miss, cm | within 2 cm |
+|---|---|---|---|---|---|
+| 1x | 0 | 0.3 | 95% | 0.1 | 100% |
+| 1.1x | 0.10 | 2.1 | 40% | 0.8 | 95% |
+| 1.2x | 0.18 | 4.1 | 8% | 2.1 | 48% |
+| 1.35x | 0.30 | 7.0 | 0% | 3.5 | 20% |
+| 1.5x | 0.41 | 9.8 | 0% | 4.6 | 8% |
+
+With weight guessed too (0.44 off on C30's boxes) there is even less room. A robot that learns from its first push is less sensitive than this, but then the push does the work, not the search.
+
+#### Proposal for step 2
+
+Rules & cost are in `docs/b39_rules.md`: (1) one constant, 0.20, as the bar; (2) the model's direct guess for "this object on this surface"; (3) its average with the names regression. **About $0.10, cap $1.** (Run since: see step 2 below.) I expect at most a small gain. The held-out test has at most 12 pairs, so it will probably end as "not shown".
+
+**My recommendation:** don't count on search for friction. Give it a sensible default (about 0.20 for household objects on hard tops, more for rubber) with an honest range, & let one test push measure it. Step 2 is cheap enough to settle the question, but it won't change that.
+
+#### Limits
+
+- **Yale carries most of this,** & it is one lab, static, light pushes, one example of each object. Its numbers were read off page images. The median of the 194 matches the paper's (0.255); the mean is 0.296 against the paper's 0.300. One value (soap box on linoleum) is cut off in the PDF & left out.
+- **The links from names to materials were written after the values had been seen,** as both are on the same page. The spreads in the regression were fixed before the first scoring & not changed.
+- The table gets the right names here. From a photo it would do worse.
+- The copied values are not in the repo (`data/b39/dev.csv` on Caleb's Mac), so the script runs only there.
+- **Not opened, because the connection was too slow:** PEER 2005/05 & 2005/07, the New Zealand furniture tests, the friction-from-vision set.
+
+### B39, step 2: the model's direct friction guess against "0.20 for everything" (2026-12-27)
+
+**It fails the gate: the direct guess is clearly worse than one constant on household objects.** On Yale's 215 pairs its mean abs ln error is 0.57 against 0.41 for the constant (+0.17 [+0.06, +0.26]); averaged with the names regression, 0.46 (+0.05 [-0.04, +0.13]). The rules asked for at least 0.05 *better*. So the work stopped there: **the held-out PhyPush values were not read, & nothing changes in the live path.** This closes the search for a better friction guess.
+
+Rules: `docs/b39_rules.md`, with the prompt committed before the first call (`929dd5d`). Code: `physest/estimator/b39.py`. Model: `claude-haiku-5-5`. 320 requests, $0.051. No answer failed.
+
+Mean abs ln error (0.41 is 1.5x off). "Minus the constant" is paired, with 95% intervals; negative is better.
+
+| guess | Yale (215) | Factbook (23) | IDPP (28) | NeRF2Physics (6) | minus the constant, Yale (**the gate**) | minus the constant, IDPP |
+|---|---|---|---|---|---|---|
+| one constant, 0.20 | 0.41 | 0.59 | 0.32 | 0.79 | | |
+| direct guess | 0.57 | 0.40 | 0.62 | 0.30 | **+0.17 [+0.06, +0.26]** | +0.30 [+0.09, +0.46] |
+| direct guess & names regression, averaged | 0.46 | 0.36 | 0.59 | 0.37 | **+0.05 [-0.04, +0.13]** | +0.28 [+0.10, +0.42] |
+| names regression alone (step 1) | 0.40 | 0.46 | 0.57 | 0.46 | -0.01 [-0.09, +0.06] | +0.25 [+0.06, +0.42] |
+
+- **It makes the handbook's mistake.** The guess is about 1.7x too high on Yale & 1.8x on IDPP, & hardly follows the truth (slope 0.15 & -0.02; 1 would follow it). On Yale it is as far off as today's table (0.58).
+- **Its ranges are too narrow:** the stated 68% range holds the truth for 39% of the 272 pairs.
+- **It does better than the constant on the two small sets** (students' tilt tests & felt pads), where friction is higher. That is why the plain mean over the four sources looks better: 0.47 for the direct guess against 0.53, -0.05 [-0.15, +0.04], & 0.45 for the average, -0.08 [-0.16, -0.01]. The gate was fixed on whole household objects because those are what the robot pushes.
+- **A photo helps a little, but not enough** (reported only): on 23 IDPP pairs 0.53 with the photo, 0.61 without, -0.08 [-0.12, -0.03]. The constant has 0.31 there.
+- **Memory check: clear.** 2 of 20 answers came within 2% of the paper (5 would have fired), & the model said it remembered none.
+
+My guess before the run (0.32 to 0.40 on Yale) was too kind to the model.
+
+**Limits.** The constant was chosen on Yale & IDPP themselves, so its lead is flattered; the rules said so & kept the gate hard on purpose. Yale is one lab & static values, turned into kinetic with 0.78. One model & one wording. The 0.20 itself has not been confirmed on untouched data.
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
