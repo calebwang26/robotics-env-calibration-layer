@@ -49,6 +49,27 @@ All continue from the same starting policy, with the same learner & settings.
 | 4 calibrated | one set of the three numbers, fitted to the test pushes | per puck & seed |
 | 5 calibrated, narrow | as 4, with 10% spread (log scale) | per puck & seed |
 | 6 ceiling | the test reality itself, true numbers | per puck & seed |
+| 7 search only, surface known | around a guess for this puck, as Part B's search & photo would give it; no test pushes | per puck & seed, one policy for both realities |
+
+Arms 1 & 2 know nothing about the puck in front of them: one fixed default for all pucks. They do know the average puck, since 0.1 is the center of the hidden values by construction.
+
+### Arm 7: what search & photo alone give
+
+In most real places a robot can't make test pushes. Arm 7 is that case: the simulator is built from Part B's guess. **Made-up pucks can't be looked up, so its guesses are simulated,** with the errors Part B was measured to make:
+
+| number | guess | practice spread around the guess (std of the log) | source |
+|---|---|---|---|
+| friction | ln(guess / 0.1) = 0.29 ln(true / 0.1) ± 0.36 | 0.54 (the table states ±58%) | today's friction table (after B37), asked for the 28 measured pairs of IDPP with the surface known |
+| mass | true, off by ±0.51 (log) | 0.70 | B36, size given: mean error 0.41 & 83% of the truths inside the stated 68% range |
+| contact softness | never searched: the default | a third to three times, as arm 2 | - |
+
+A new guess is drawn per puck & seed, so that one lucky guess can't decide a puck.
+
+- **This is search's best case.** With the surface unknown the slope is 0.05 instead of 0.29: the guess hardly follows the truth. That version is not run. Every report of arm 7 must say "surface known, best case".
+- **Range.** The measured pairs center on 0.198 & the pucks on 0.1. A puck stands for a real pair with 1.98 times its friction, so 0.0625 to 0.16 stands for 0.12 to 0.32, inside the measured 0.105 to 0.54. The spread of the pucks (0.39, log) is that of the measured pairs (0.40).
+- **Bias removed from both sides.** On the measured pairs the search is 1.6 times too high & the table's default (0.38) 1.9 times. Arms 1 to 3 get a default without that bias, so arm 7's guess gets none either. This costs search a small real advantage. Left in on search's side only, it would make arm 7 lose by construction.
+- **The default is nearly as good as the search,** & that comes from the data, not from the choice of pucks: mean error 0.39 against 0.37 (log). Arm 7 also practises a little less near the truth than arm 2: 16% of its episodes are within 15% of the true friction, against 20%.
+- **Weak spots of the source:** one lab, five objects, 28 pairs, used before to judge & improve the table.
 
 **The fit:** CMA-ES over the logs of the three numbers, 150 tries, scored by the squared distance to the recordings plus a weak pull to the first guess (std 0.4; 0.8 for contact softness), so that a mass nobody can see stays where it was.
 
@@ -65,9 +86,30 @@ All continue from the same starting policy, with the same learner & settings.
 | interval below 0, & at least 5 points | randomization with test pushes is better |
 | anything else | not shown |
 
-**Second:** arm 5 minus arm 2, read only as "beats blind randomization". It is an unfair fight, since arm 2 has never seen the puck. Everything else is reported & decides nothing: arm 4, the MuJoCo reality, each direction of the friction error, curves, & practice steps used.
+**Second comparison: arm 7 minus arm 2, in Drake.** Neither sees test pushes, so it is a fair fight. Same table as above, but the words are about search:
 
-**My guess, stated now:** 5 beats 0, 1 & 2 clearly, & ties with 3. Two hidden numbers are easy to read from five hits. Arm 3 has one advantage a tie would hide: it is trained once for all pucks, arm 5 once per puck.
+| result | what may be said (always "for friction, in search's best case") |
+|---|---|
+| first row: 7 better | practising around the searched numbers beats blind randomization |
+| second row: no difference | search adds nothing that matters over blind randomization |
+| third row: 2 better | blind randomization is better |
+| anything else | not shown |
+
+Arm 2 has more practice than arm 7 here (4B). The difference at equal practice is reported next to it & decides nothing.
+
+**Reported, deciding nothing:** 7 minus 1; 5 minus 7 (what test pushes add on top of search); 5 minus 2 (unfair, arm 2 has never seen the puck); arm 4; the MuJoCo reality; each direction of the friction error; curves; practice steps.
+
+**Guesses, stated before the run** (in Drake):
+
+| comparison | guess |
+|---|---|
+| 5 minus 3, main | a tie: two hidden numbers are easy to read from five hits. Arm 3 has one advantage a tie would hide: it is trained once for all pucks |
+| 7 minus 2 | not above 0; a tie or slightly worse. Friction is Part B's weakest number & the one this task depends on |
+| 7 minus 1 | above 0, from the spread more than from the guess |
+| 5 minus 7 | clearly above 0 |
+| 5 minus 0 & 1 | clearly above 0 |
+
+**A miss of arm 7 is about friction only.** It says nothing about mass, which this task can't test.
 
 ## Before anything is scored: gates
 
@@ -77,12 +119,17 @@ All continue from the same starting policy, with the same learner & settings.
 
 1. Ceiling: arm 6 reaches at least 70% in both realities. Otherwise targets are unreachable or the learner is too weak.
 2. Room: arm 6 beats arm 1 by at least 20 points in Drake. Otherwise friction doesn't matter enough.
-3. Flat curves, in practice: at most 3 points gained over the last fifth, averaged over each arm's policies, for every arm, in the run the comparisons use (4B for arms 2 & 3); & for arm 3 at most 3 points between 2B & 4B. If arm 3 fails, its budget is doubled once, for the pilot & the full run, if the total still fits.
+3. Flat curves, in practice: at most 3 points gained from the checks at 70% & 80% of the practice to those at 90% & 100% (means of two, 500 episodes each, averaged over the arm's policies), for every arm, in the run the comparisons use (4B for arms 2 & 3). For arm 3 also at most 3 points between 2B & 4B, each the mean of its last two checks. If arm 3 fails, its budget is doubled once, for the pilot & the full run, if the total still fits.
 4. Arm 3 really uses the recordings: with another puck's recordings it loses at least 10 points in the MuJoCo reality.
 5. The fit works: in the MuJoCo reality the fitted friction is within 10% for at least 7 of the 8 pucks.
-6. The full run is predicted at $60 or less.
+6. The full run, with the number of pucks gate 7 needs, is predicted at $60 or less, & setup, speed check, pilot & full run together stay under $100.
+7. The main interval is predicted at ±7 points or narrower (formula under "Sizes").
 
-**All six pass: the full run starts by itself** (owner's go in advance, 2026-12-26). **Any fails:** everything stops & is reported. Code computes the gates; nobody may wave one through. The pilot makes no claim about which arm is better.
+The control puck counts in none of these gates, & not in the main comparison.
+
+**Arm 7 can't stop the run,** as the main comparison doesn't use it. Its curves are checked as in gate 3, but on their own. If they still rise, its practice is doubled once, if the pilot's extra runs & the full run can be paid. If they can't, or the curves still rise, the full run goes on without arm 7 & reports "7 minus 2: not tested: arm 7 had not finished learning". The same if arm 7 would take the money for pucks the main comparison needs, with that reason. An arm 7 that has not finished learning is never reported as a loss for search.
+
+**All seven pass: the full run starts by itself** (owner's go in advance, 2026-12-26). **Any fails:** everything stops & is reported. Code computes the gates; nobody may wave one through. The pilot makes no claim about which arm is better.
 
 **Negative control.** FetchReach has no puck, so puck numbers cannot matter & every arm would be the same training run. It would test nothing here, so it is dropped. Instead: **a puck whose hidden numbers equal the first guess.** There arm 5 should not beat arm 1 in the MuJoCo reality by more than 5 points.
 
@@ -95,7 +142,13 @@ All continue from the same starting policy, with the same learner & settings.
 | test episodes per policy & reality | 200 | 200 |
 | steps: starting policy / B / long run of arms 2 & 3 | 200,000 / 150,000 / 600,000 | the same, unless gate 3 says otherwise |
 
-If the difference between arms varies by 15 points from puck to puck & 5 from seed to seed, the full run's interval is about ±5.5 points: 1.96 x sqrt(0.15²/48 + 0.05²/8). Both spreads are guesses; the pilot measures them. If the interval would be wider than ±7, pucks are added before the full run, within the cost gate.
+If the difference between arms varies by 15 points from puck to puck & 5 from seed to seed, the full run's interval is about ±5.5 points: 1.96 x sqrt(0.15²/48 + 0.05²/8). Both spreads are guesses; the pilot measures them.
+
+**How many pucks the full run gets** is decided by code, from the pilot's arm 5 minus arm 3 in Drake:
+
+> half-width = 1.96 x sqrt(sp² / pucks + ss² / seeds)
+
+sp is the standard deviation of the 8 puck means, ss that of the 3 seed means. Starting from 48 pucks, 8 are added at a time until the half-width is 7 points or less. If the money (gate 6) runs out first, the run stops at gate 7 & says so. **Both spreads are rough:** with 8 pucks, sp may really be from 0.7 to 2 times what is measured; with 3 seeds, ss from 0.5 to 6 times. So ±7 is a plan, not a promise. The final interval is computed from the full run's own data.
 
 ## Measured (M1 Pro, 2026-12-26, commit `f4cde0a`)
 
@@ -125,13 +178,17 @@ So with friction alone a gap of 2 to 5 cm stays, next to a success radius of 5 c
 - Full run: 49 pucks x 8 seeds x (5 trainings in MuJoCo + 1 in Drake) = 332 core-hours, arms 1 to 3 & the starting policies 14, tests 37. Together 383.
 - **Times 2,** a guess for slower cores with all 64 busy: 766. Divided by 64 = 12.0 h, plus 1.2 h for the longest job & 0.4 h for setup.
 
-| | trainings | hours on c8g.16xlarge | dollars |
-|---|---|---|---|
-| pilot | 180 | 2.6 | 6.60 |
-| full | 2,400 | 13.6 | 34.70 |
-| **both** | | | **about 41 of 100** |
+That is $34.70 for the full run by `bench_c29`. **The runner's own estimate** adds arm 7, the longer checks & a margin of 1.2, & schedules every job on 64 processes. It is the one gate 6 uses:
 
-Before the pilot, `bench_c29 speed` runs on the rented machine for a minute & the estimate is redone. If gate 3 doubles arm 3's budget, that adds about $3. Everything has ARM Linux packages (Drake's needs glibc 2.34, e.g. Ubuntu 22.04 or newer).
+| | trainings | at the Mac's speeds | cores half as fast |
+|---|---|---|---|
+| pilot | 210 | 1.1 h, $2.70 | 2.1 h, $5.40 |
+| pilot, if gate 3 doubles arm 3's practice | 213 | 1.8 h, $4.50 | 3.5 h, $9.00 |
+| full, 48 pucks | 2,792 | 9.4 h, $24.00 | 18.6 h, $47.50 |
+| full, 56 pucks | 3,240 | 10.9 h, $27.70 | 21.5 h, $54.80 |
+| full, 64 pucks | 3,688 | 12.3 h, $31.40 | 24.4 h, $62.10: gate 6 stops it |
+
+`run_c29 auto` measures the speeds on the rented machine for a minute first & uses those. The $100 cap counts the hours the runner was running plus 0.4 h of setup; hours in which the machine stands idle are not seen by it. Everything has ARM Linux packages (Drake's needs glibc 2.34, e.g. Ubuntu 22.04 or newer).
 
 **Room,** a check during development, on two made-up pucks & one seed. Success in Drake, 300 targets:
 
@@ -144,6 +201,47 @@ Before the pilot, `bench_c29 speed` runs on the rented machine for a minute & th
 | 6 ceiling | 83% | 90% |
 
 So the test has room: wrong numbers cost 47 to 90 points. **It does not say that 5 beats 3:** one seed, two pucks, & arm 3 had half its practice. One flaw: the starting policy behind all rows had been trained with the stock scene's contact by mistake (see "Changed"). The check is being repeated with proper ones.
+
+## What this says about buying an arm
+
+Fixed 2026-12-26, before any scored run. `run_c29 report` prints the matching line.
+
+**C29 alone never says "buy".** It covers friction (& contact softness) only, for a hand that no motors drive. Buying needs three things: C29, C28 (a task that depends on friction & center of mass, on a simulated SO-101), & a training run on a simulated SO-101.
+
+"Clearly beats" below means: in Drake, the interval is above 0 & the difference is at least 10 points.
+
+| C29's result | then |
+|---|---|
+| Arm 5 does not clearly beat arm 0 & arm 1, whatever the main result | do not buy; improve the method first |
+| "Randomization with test pushes is better" | do not buy; improve the method first |
+| "Calibrated beats", & arm 5 clearly beats arms 0 & 1 | continue towards the arm: C28 & the SO-101 training run |
+| "No difference that matters", & arm 5 clearly beats arms 0 & 1 | continue too, but what the real test may claim is "as good as randomization that sees the test pushes", not better |
+| "Not shown", & arm 5 clearly beats arms 0 & 1 | no decision; the report says what size of run would settle it & what that costs |
+
+**The claim without test pushes** gets a line of its own, from arm 7 minus arm 2. It supports or weakens that claim & never replaces the table above:
+
+| 7 minus 2 | then |
+|---|---|
+| 7 better | supports "search & photo alone help", for friction with the surface known |
+| no difference, or 2 better | for friction, search adds nothing over randomization; the claim must rest on test pushes |
+| not shown | no conclusion |
+
+Nothing is bought automatically in any case.
+
+## Running it
+
+A fresh c8g.16xlarge with Ubuntu 24.04 (ARM), at least 30 GB of disk, the working folder copied by rsync without `.git` & `.venv`. In that folder:
+
+```
+sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libglib2.0-0 tmux
+curl -LsSf https://astral.sh/uv/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
+uv sync --frozen --group slide
+uv run --frozen --group slide python -m pytest -q tests/test_c29.py tests/test_run_c29.py
+tmux new -d -s c29 'uv run --frozen --group slide python -m payoff.run_c29 auto --max-hours 30 --processes 64 >> c29.log 2>&1'
+tail -n 5 data/c29/status.txt
+```
+
+30 hours are $76.50. The last line of `status.txt` says how it ended. After a crash or a reboot, the same `tmux` line goes on where it was. Copy `data/c29/` back before the machine is deleted.
 
 ## Limits, stated now
 
@@ -171,5 +269,8 @@ The first version was committed before the code. After the code ran, still witho
 - **The puck & hand rest for 5 steps** before each episode, since the first move after a reset fell short in MuJoCo.
 - **Drake's hand was fitted again** to MuJoCo's free motion (median error 0.24 mm per step, 99% under 2.3 mm).
 - **A copied simulator turned back into the stock scene.** Sending a `MujocoSlide` to another process dropped contact softness, cone & friction without a message. Only a throwaway script did that. It now rebuilds itself with its own numbers, & a test checks it.
+- **Gate 3 compares pairs of checks with 500 episodes each** (was: single checks, 100 episodes). In a simulation by the reviewer, a policy that no longer learns failed the old version 19% of the time per arm by test luck alone, & fails the new one 0.2% of the time. WOBBLE
+- **Arm 7 is new,** asked for by the owner & Titanicspike before any scored run, & 7 minus 2 replaces 5 minus 2 as the second comparison.
+- **Gate 7 & the $100 cap are new.** Adding pucks was a sentence before; now it is a formula, a gate & code.
 - **A full run follows by itself** if all gates pass, & gate 3's one doubling needs no question.
 - **The sentence on mass** said "a few millimeters". That was the median; the rare large cases are now given too.

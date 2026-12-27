@@ -92,10 +92,12 @@ class Agent:
 
 # --- where to practise ----------------------------------------------------------------------------
 class Worlds:
-    """middle: the numbers of GUESS. spread: ("none",), ("even", SPREAD) or ("bell", std), log scale.
+    """middle: the numbers of GUESS. spread: ("none",), ("even", SPREAD), ("bell", std) or
+    ("each", {number: ("even", factor) or ("bell", std)}), all on a log scale.
     engine: "drake" only for arm 6, the ceiling, which practises in the test reality itself."""
 
-    def __init__(self, middle=GUESS, spread=("none",), films=False, engine="mujoco"):
+    def __init__(self, middle=GUESS, spread=("none",), films=False, engine="mujoco", first_films=FIRST_FILMS):
+        self.first_films = first_films
         self.middle, self.spread, self.films = middle, spread, films
         self.bank, self.film_steps = [], 0
         if engine == "drake":
@@ -110,6 +112,10 @@ class Worlds:
         if kind == "none":
             return dict(self.middle)
         n = len(self.middle)
+        if kind == "each":
+            how = [size[0][k] for k in self.middle]
+            log = [rng.uniform(-1, 1) * math.log(v) if k == "even" else rng.normal(0, v) for k, v in how]
+            return {k: v * math.exp(x) for (k, v), x in zip(self.middle.items(), log)}
         log = rng.uniform(-1, 1, n) * np.log([size[0][k] for k in self.middle]) if kind == "even" else rng.normal(0, size[0], n)
         return {k: v * math.exp(x) for (k, v), x in zip(self.middle.items(), log)}
 
@@ -125,7 +131,7 @@ class Worlds:
             if self.spread[0] != "none":
                 self.sim.set_numbers(**self.draw(rng))
             return None
-        while len(self.bank) < FIRST_FILMS or episode % FILM_EVERY == 0 and len(self.bank) < FIRST_FILMS + episode / FILM_EVERY:
+        while len(self.bank) < self.first_films or episode % FILM_EVERY == 0 and len(self.bank) < self.first_films + episode / FILM_EVERY:
             self.add_film(rng)
         numbers, seen = self.bank[rng.integers(len(self.bank))]
         self.sim.set_numbers(**numbers)
@@ -133,8 +139,9 @@ class Worlds:
 
 
 # --- learning --------------------------------------------------------------------------------------
-def train(worlds, steps, seed, start=None, checks=10, check_episodes=100, updates_per_step=UPDATES_PER_STEP):
-    """Returns {"weights", "curve": [(steps, success in the practice worlds)], "seconds": {...}}."""
+def train(worlds, steps, seed, start=None, checks=10, check_episodes=100, updates_per_step=UPDATES_PER_STEP, last_episodes=None):
+    """Returns {"weights", "curve": [(steps, success in the practice worlds)], "seconds": {...}}.
+    last_episodes: how many episodes the last four checks use, if not check_episodes."""
     torch.set_num_threads(1)
     torch.manual_seed(seed)
     rng = np.random.default_rng([2900, seed])
@@ -209,7 +216,7 @@ def train(worlds, steps, seed, start=None, checks=10, check_episodes=100, update
             clock = time.perf_counter()
             check = np.random.default_rng([2901, seed])  # the same pucks & targets at every check
             good = [play(agent, worlds.sim, int(check.integers(1 << 40)), worlds.next(check, 1)) < SUCCESS_RADIUS
-                    for _ in range(check_episodes)]
+                    for _ in range(check_episodes if last_episodes is None or len(curve) < checks - 4 else last_episodes)]
             curve.append(((n + 1) * STEPS, float(np.mean(good))))
             seconds["checks"] += time.perf_counter() - clock
     return {"weights": {k: v.clone() for k, v in nets.state_dict().items()}, "curve": curve,
