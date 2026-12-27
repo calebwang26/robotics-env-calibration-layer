@@ -3605,7 +3605,7 @@ With weight guessed too (0.44 off on C30's boxes) there is even less room. A rob
 
 #### Proposal for step 2
 
-Rules & cost are in `docs/b39_rules.md`: (1) one constant, 0.20, as the bar; (2) the model's direct guess for "this object on this surface"; (3) its average with the names regression. **About $0.10, cap $1, not run.** I expect at most a small gain. The held-out test has at most 12 pairs, so it will probably end as "not shown".
+Rules & cost are in `docs/b39_rules.md`: (1) one constant, 0.20, as the bar; (2) the model's direct guess for "this object on this surface"; (3) its average with the names regression. **About $0.10, cap $1.** (Run since: see step 2 below.) I expect at most a small gain. The held-out test has at most 12 pairs, so it will probably end as "not shown".
 
 **My recommendation:** don't count on search for friction. Give it a sensible default (about 0.20 for household objects on hard tops, more for rubber) with an honest range, & let one test push measure it. Step 2 is cheap enough to settle the question, but it won't change that.
 
@@ -3616,6 +3616,31 @@ Rules & cost are in `docs/b39_rules.md`: (1) one constant, 0.20, as the bar; (2)
 - The table gets the right names here. From a photo it would do worse.
 - The copied values are not in the repo (`data/b39/dev.csv` on Caleb's Mac), so the script runs only there.
 - **Not opened, because the connection was too slow:** PEER 2005/05 & 2005/07, the New Zealand furniture tests, the friction-from-vision set.
+
+### B39, step 2: the model's direct friction guess against "0.20 for everything" (2026-12-27)
+
+**It fails the gate: the direct guess is clearly worse than one constant on household objects.** On Yale's 215 pairs its mean abs ln error is 0.57 against 0.41 for the constant (+0.17 [+0.06, +0.26]); averaged with the names regression, 0.46 (+0.05 [-0.04, +0.13]). The rules asked for at least 0.05 *better*. So the work stopped there: **the held-out PhyPush values were not read, & nothing changes in the live path.** This closes the search for a better friction guess.
+
+Rules: `docs/b39_rules.md`, with the prompt committed before the first call (`929dd5d`). Code: `physest/estimator/b39.py`. Model: `claude-haiku-5-5`. 320 requests, $0.051. No answer failed.
+
+Mean abs ln error (0.41 is 1.5x off). "Minus the constant" is paired, with 95% intervals; negative is better.
+
+| guess | Yale (215) | Factbook (23) | IDPP (28) | NeRF2Physics (6) | minus the constant, Yale (**the gate**) | minus the constant, IDPP |
+|---|---|---|---|---|---|---|
+| one constant, 0.20 | 0.41 | 0.59 | 0.32 | 0.79 | | |
+| direct guess | 0.57 | 0.40 | 0.62 | 0.30 | **+0.17 [+0.06, +0.26]** | +0.30 [+0.09, +0.46] |
+| direct guess & names regression, averaged | 0.46 | 0.36 | 0.59 | 0.37 | **+0.05 [-0.04, +0.13]** | +0.28 [+0.10, +0.42] |
+| names regression alone (step 1) | 0.40 | 0.46 | 0.57 | 0.46 | -0.01 [-0.09, +0.06] | +0.25 [+0.06, +0.42] |
+
+- **It makes the handbook's mistake.** The guess is about 1.7x too high on Yale & 1.8x on IDPP, & hardly follows the truth (slope 0.15 & -0.02; 1 would follow it). On Yale it is as far off as today's table (0.58).
+- **Its ranges are too narrow:** the stated 68% range holds the truth for 39% of the 272 pairs.
+- **It does better than the constant on the two small sets** (students' tilt tests & felt pads), where friction is higher. That is why the plain mean over the four sources looks better: 0.47 for the direct guess against 0.53, -0.05 [-0.15, +0.04], & 0.45 for the average, -0.08 [-0.16, -0.01]. The gate was fixed on whole household objects because those are what the robot pushes.
+- **A photo helps a little, but not enough** (reported only): on 23 IDPP pairs 0.53 with the photo, 0.61 without, -0.08 [-0.12, -0.03]. The constant has 0.31 there.
+- **Memory check: clear.** 2 of 20 answers came within 2% of the paper (5 would have fired), & the model said it remembered none.
+
+My guess before the run (0.32 to 0.40 on Yale) was too kind to the model.
+
+**Limits.** The constant was chosen on Yale & IDPP themselves, so its lead is flattered; the rules said so & kept the gate hard on purpose. Yale is one lab & static values, turned into kinetic with 0.78. One model & one wording. The 0.20 itself has not been confirmed on untouched data.
 
 ## Part C
 

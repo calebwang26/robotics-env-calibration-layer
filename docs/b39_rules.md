@@ -1,6 +1,6 @@
 # B39, step 2: can a direct guess beat "0.20 for everything"? (rules)
 
-Written 2026-12-27, before any paid call. **Approved by the owner on 2026-12-27** (about $0.10, cap $1). Step 1's results are in `RESULTS.md`, "B39".
+Written 2026-12-27, before any paid call. **Approved by the owner on 2026-12-27** (about $0.10, cap $1). **Run the same day: the gate failed, so the final test was not made.** Step 1's results are in `RESULTS.md`, "B39".
 
 **In short**
 - Step 1: today's friction table does not beat a single constant on household objects, & names alone can't get below about 0.34 (mean abs ln error).
