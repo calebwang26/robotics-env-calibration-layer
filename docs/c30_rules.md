@@ -1,8 +1,13 @@
-# C30: does post-training help when friction & weight both matter? (rules, step 1)
+# C30: does post-training help when friction & weight both matter? (rules)
 
-Written 2026-12-26 by a coding agent, before any training code. Nothing here has pushed a box of the experiment. The owner approved the pilot &, if every gate passes, the full run (2026-12-26), at most $35 together.
+Written 2026-12-26 by a coding agent, before any scored run. Nothing here has pushed a box of the experiment. The owner approved the pilot &, if every gate passes, the full run (2026-12-26), at most $35 together.
 
-@@TOP@@
+**In short**
+- A small policy learns to shove a boxed shop product to a target with **2 pushes** & one look in between. It practises in MuJoCo & is tested in Drake.
+- **A. Search only against randomized** (no test pushes) & **B. calibrated against randomized with the same test pushes.**
+- Wrong weight & wrong friction cost about the same here (1.5x off: about 10 cm either way with one push). A center of mass taken to be in the middle costs 2 cm.
+- Pilot: 8 boxes. Full: 64 boxes, 3 seeds. About $27, at most $35.
+- **A rough check without training suggests that neither A nor B will show a clear winner** ("Measured"). The clear effect there is the test pushes themselves.
 
 **Question.** Starting from the same trained policy, does more practice in a simulator set to an object's *looked-up or guessed* numbers (no test pushes) beat practice in a randomized one? And with test pushes, does practice in a calibrated simulator beat a randomized policy that sees the same pushes? Tested in a different physics engine.
 
@@ -17,7 +22,7 @@ Written 2026-12-26 by a coding agent, before any training code. Nothing here has
 
 ## Task
 
-As C24: one box at rest, a target 15 to 35 cm away in any direction, **3 pushes** with a noisy look (2 mm, 1 degree) after each. **Success: at rest within 2 cm of the target after the third push.** 1 m off or tipped over counts as a failure. Same observation, action, reward & learner (PPO), plus the box's three sides as inputs.
+As C24, but with 2 pushes instead of 3 (see "Changed"): one box at rest, a target 15 to 35 cm away in any direction, **2 pushes** with a noisy look (2 mm, 1 degree) before each. **Success: at rest within 2 cm of the target after the second push.** A third push by the same policy is scored too, reported only. 1 m off or tipped over counts as a failure. Same observation, action, reward & learner (PPO), plus the box's three sides as inputs.
 
 Changed from C24: plain boxes instead of scans; the pusher's own settings are known & the same everywhere, so only the box is unknown; reality is Drake.
 
@@ -78,7 +83,7 @@ All continue from the same starting policy of their seed, which practised on ran
 
 - **Arms 2, 3 & 4 differ only in what they know,** & get the same practice. Arm 5 knows exactly what arm 4 knows.
 - **Test pushes:** the same 5 for every box, 1, 2, 4, 8 & 16 N in fixed directions, a little off-center, each from the same start, filmed in Drake with 2 mm & 1 degree of noise. The MuJoCo scores use the same films. Never chosen by a score.
-- **The ceiling practises in MuJoCo.** Practice in Drake would take 80 times as long per push. So arm 6 also pays for the engine gap.
+- **The ceiling practises in MuJoCo.** Practice in Drake would take about 40 times as long per push. So arm 6 also pays for the engine gap.
 
 ## Two comparisons, fixed now
 
@@ -96,9 +101,11 @@ Success in Drake, averaged over boxes & seeds; 95% interval from 4,000 bootstrap
 
 **If A is won, 3 minus 2b must be named in the same sentence.** If that is not also above 0, the claim is "a weight guess helps, but a size & a typical density would have done".
 
-Reported, deciding nothing: 3 minus 1, 3 minus 6, the MuJoCo scores, misses in cm, & A split by how good Part B's guess was.
+Reported, deciding nothing: **4 minus 2 & 5 minus 3 (what test pushes are worth), 5 minus 1;** 3 minus 1, 3 minus 6, the scores after a third push, the MuJoCo scores, misses in cm, & A split by how good Part B's guess was.
 
-**My guesses, stated now:** @@GUESS@@
+**My guesses, stated now:** A: +3 points, so "no difference that matters" or "not shown". 3 minus 2b: about 0. B: about 0, so the same two; but a trained arm 4 has to *learn* to read the pushes, which the rough check did for free, so if B comes out clear, arm 5 is more likely ahead. 4 minus 2: +25 to +40. 5 minus 3: about the same.
+
+**What 64 boxes can still tell apart:** the interval is about ±8 points. A true difference of 12 or more is found 80% of the time. If the true difference is 0, the interval stays inside ±10 only about 4 times in 10; otherwise it ends as "not shown". A true difference of 3 to 8 points will mostly end as "not shown" or "no difference that matters", & can't be told from 0. The value of test pushes (25 points or more) would be plain.
 
 ## Before anything is scored: gates
 
@@ -132,19 +139,67 @@ In C24's saved scores, differences between arms varied by 18 to 24 points from o
 
 `payoff/bench_c30.py`, on ten of C6's old YCB objects, as boxes. **None of the experiment's boxes was used.** The Mac was very busy, so treat speeds as rough.
 
-@@MEASURED@@
+**What a wrong number costs.** A planner that believes wrong numbers, in MuJoCo with the true ones. No training.
+
+| the planner is wrong about | 1 push (80 episodes): median miss, cm | within 2 cm | 3 pushes (20 episodes): median miss, cm | within 2 cm |
+|---|---|---|---|---|
+| nothing | 0.4 | 90% | 0.1 | 100% |
+| weight, 1.5x up or down | 10.2 | 0% | 5.0 | 20% |
+| friction, 1.5x up or down | 9.8 | 0% | 2.8 | 30% |
+| center of mass, 1.5x as far out | 1.7 | 57% | | |
+| center of mass, assumed in the middle | 2.2 | 48% | | |
+| weight, by Part B's real misses | 10.4 | 5% | | |
+| friction, Part B's default | 19.1 | 11% | | |
+| all three as Part B | 32.7 | 4% | 22.6 | 5% |
+| one default for everything | 52.0 | 1% | | |
+
+**The two engines** with the same numbers, 200 moderate shoves: 0.5 cm apart in the median, 90% under 2 cm, 1% over 10 cm. MuJoCo agrees best at Drake's own friction (0.9 or 1.1 times it: 1.1 & 1.5 cm). Drake with 1 ms steps is 0.3 cm from Drake with 0.2 ms in the median (50 shoves).
+
+**How far each arm could get, without training.** 60 episodes per engine, 6 per object, 2026-12-26, on a rented 32-core ARM machine (318 s). Before each push, a planner keeps those of its arm's worlds that explain what it has seen, so this is an *ideal use* of what each arm knows. A trained policy has to learn that. Weight guesses miss by Part B's real factors on other products. 95% intervals, objects drawn anew. % within 2 cm:
+
+**Drake**
+
+| arm | 1 push | 2 pushes | 3 pushes | median miss after 1, 2, 3, cm |
+|---|---|---|---|---|
+| 2 randomized | 3 [0, 8] | 38 [22, 53] | 72 [55, 83] | 12.9, 2.9, 0.6 |
+| 2b randomized, knows the size | 3 [0, 10] | 43 [22, 65] | 85 [73, 95] | 13.6, 2.5, 0.5 |
+| 3 search only | 5 [0, 10] | 42 [25, 57] | 82 [72, 92] | 12.9, 2.5, 0.7 |
+| 4 randomized + test pushes | 20 [10, 30] | 82 [72, 90] | 93 [85, 100] | 3.3, 0.8, 0.4 |
+| 5 calibrated | 27 [17, 37] | 82 [70, 92] | 92 [83, 98] | 3.7, 0.6, 0.5 |
+| 6 true numbers | 52 [43, 62] | 92 [85, 98] | 95 [90, 98] | 1.9, 0.3, 0.5 |
+| 6 true numbers minus 2 randomized | 48 [38, 58] | 53 [38, 68] | 23 [12, 37] | |
+| 3 search only minus 2 randomized | 2 [-5, 8] | 3 [-10, 20] | 10 [0, 18] | |
+| 3 search only minus 2b randomized, knows the size | 2 [-8, 10] | -2 [-20, 18] | -3 [-13, 5] | |
+| 5 calibrated minus 4 randomized + test pushes | 7 [-5, 18] | -0 [-8, 8] | -2 [-7, 3] | |
+
+**MuJoCo**
+
+| arm | 1 push | 2 pushes | 3 pushes | median miss after 1, 2, 3, cm |
+|---|---|---|---|---|
+| 2 randomized | 3 [0, 8] | 42 [27, 58] | 92 [80, 100] | 12.7, 2.3, 0.4 |
+| 2b randomized, knows the size | 2 [0, 5] | 58 [35, 78] | 93 [82, 100] | 13.8, 1.7, 0.3 |
+| 3 search only | 0 [0, 0] | 38 [25, 53] | 90 [75, 100] | 13.2, 2.2, 0.4 |
+| 4 randomized + test pushes | 38 [25, 50] | 95 [90, 100] | 100 [100, 100] | 2.8, 0.5, 0.3 |
+| 5 calibrated | 43 [32, 58] | 98 [95, 100] | 100 [100, 100] | 2.3, 0.2, 0.2 |
+| 6 true numbers | 80 [68, 92] | 100 [100, 100] | 100 [100, 100] | 1.0, 0.1, 0.2 |
+| 6 true numbers minus 2 randomized | 77 [67, 87] | 58 [42, 73] | 8 [0, 20] | |
+| 3 search only minus 2 randomized | -3 [-8, 0] | -3 [-23, 10] | -2 [-8, 5] | |
+| 3 search only minus 2b randomized, knows the size | -2 [-5, 0] | -20 [-42, 0] | -3 [-8, 0] | |
+| 5 calibrated minus 4 randomized + test pushes | 5 [-10, 18] | 3 [-3, 10] | 0 [0, 0] | |
+
+**Seen before any scored run, & said plainly:** after 2 pushes in Drake, search only minus randomized is +3 points [-10, +20], search only minus randomized-that-knows-the-size is -2 [-20, +18], & calibrated minus randomized + test pushes is 0 [-8, +8]. So this check gives no sign that search alone helps, or that calibrating beats randomizing with the same test pushes. Test pushes help both by about 40 points.
 
 ## Time & cost
 
-`bench_c30 cost`. Practice: 1.6 to 2.05 ms per push & core, C24's own training on this machine with 64 processes. Drake: 94 ms per shove on the Mac, 140 assumed.
+`bench_c30 cost`. Practice: 1.6 to 2.05 ms per push & core, C24's own training on this machine with 64 processes. Drake: 34 ms per shove on the Mac, 50 assumed.
 
 | | trainings | core-hours | hours on c8g.16xlarge | dollars |
 |---|---|---|---|---|
-| pilot | 198 | 66 | 2.5 | 6.34 |
-| full | 1,344 | 474 | 8.5 | 21.59 |
-| **both** | | | | **about 28** |
+| pilot | 198 | 64 | 2.5 | 6.27 |
+| full | 1,344 | 463 | 8.3 | 21.13 |
+| **both** | | | | **about 27** |
 
-The runner puts 20% on top of what it measures on the rented machine: about $33 of the $35. **If that machine is 10% slower than assumed, gate 8 stops the run before the pilot.** Doubling the four long arms (gate 4) would add about $20, so at $2.55 an hour a failed gate 4 most likely ends the run. A cheaper machine changes no size, gate or rule, only what fits into the $35.
+The runner puts 20% on top of what it measures on the rented machine: about $33 of the $35. **If that machine is about 10% slower than assumed, gate 8 stops the run before the pilot.** Doubling the four long arms (gate 4) would add about $20, so at $2.55 an hour a failed gate 4 most likely ends the run. A cheaper machine changes no size, gate or rule, only what fits into the $35.
 
 **Not included:** a report-only arm 3 with the weight guess alone would add about 110 core-hours, **about $4.50**. It is not in the plan unless the master agent says so.
 
@@ -169,9 +224,32 @@ No outcome is a reason to buy an arm by itself: C28 still has to show that a rea
 - Real boxes have loose contents & soft walls. These are rigid.
 - Whoever wrote this had seen Part B's errors on these boxes (the table above), but no push.
 - Only one engine is "different".
+- Two pushes were picked because knowing the box matters most there. With more looks the differences shrink.
 
 ## Changed
 
 **The number of pushes, 2026-12-26.** The first version had 3 pushes. A rough check without training (`bench_c30 room`, old YCB objects) then gave 85% within 2 cm for "randomized", 88% for "search only" & 100% with the true numbers: with looks in between, every arm corrects itself. So the check is repeated for 1, 2 & 3 pushes, & **this rule was fixed & committed before that run:**
 
 > Take the largest number of pushes for which, in Drake, arm 6 reaches at least 60% & beats arm 2 by at least 25 points. If none does, stop. How arms 3, 4 & 5 do does not count.
+
+That Drake counts was the author's choice, made in the same commit, before the run. The result (tables under "Measured"):
+
+| Drake | 1 push | 2 pushes | 3 pushes |
+|---|---|---|---|
+| arm 6, % | 52 | **92** | 95 |
+| arm 6 minus arm 2, points | 48 | **53** | 23 |
+| passes | no, the ceiling is too low | **yes** | no, too little room |
+
+**So: 2 pushes.** What this means for the claim: it is about tasks with one look & one correction. With several looks a robot corrects itself, & knowing the object beforehand matters less (3 pushes: 23 points of room instead of 53). With a single push even the true numbers are not enough in another engine.
+
+**Drake's contact setting, 2026-12-26,** before any scored run & before any result of the repeated room check was seen. `payoff/shove_drake.py` first used Drake's "lagged" contact. For light boxes at speed it gave table friction far beyond the limit (seen: 167 N sideways with 27 N pressing down, friction 0.236), so a box that should slide 60 cm stopped after 10. It came to light when the fit was tried on old YCB objects & its answers on Drake films were up to 11 times off. Now "similar". Chosen by the friction limit, not by any score:
+
+| 20 test pushes on 4 YCB objects | friction beyond the limit, N s per push: median, worst | ms per push |
+|---|---|---|
+| lagged, 1 ms steps | 0.057, 2.98 | 45 |
+| lagged, 0.2 ms | 0.004, 0.035 | 214 |
+| **similar, 1 ms** | **0, 0** | **25** |
+| similar, 0.2 ms | 0, 0 | 105 |
+| sap, 1 ms | 0, 0 | 26 |
+
+"sap" keeps to the limit too; "similar" was taken because its method is less like MuJoCo's. All Drake numbers in this file were measured again with it: the gap between the engines went from 1.1 to 0.5 cm in the median (200 shoves). A test now checks the friction limit in every step.

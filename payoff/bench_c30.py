@@ -452,7 +452,7 @@ def speed():
     print(f"Drake {1e3 * (time.perf_counter() - clock) / n:.0f} ms per shove, waiting for rest")
 
 
-def cost(pushes, drake_ms=140.0):
+def cost(pushes, drake_ms=50.0):
     """pushes: per episode. Practice is counted in pushes & every test goes on to 3, so it hardly matters here."""
     print("| | boxes x seeds | trainings | core-hours | hours | dollars |\n|---|---|---|---|---|---|")
     total = 0.0
