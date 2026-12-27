@@ -127,3 +127,13 @@ uv run python -m payoff.bench_v1           # ~26 minutes on 7 processes (needs e
 uv run python -m payoff.bench_v2 --self-check
 uv run python -m payoff.bench_v2           # ~35 minutes on 6 processes, + ~10 for the robot fits the first time
 ```
+
+## Shove & slide: is it a fair test? (tracker item C28)
+
+`payoff/shove.py` has four pushers that shove a box once & let it slide: an SO-101 arm, a spring, & two controls. `payoff/bench_c28.py` gives a planner wrong numbers, one at a time, & counts the targets it misses. Rules: `docs/c28_rules.md`. Not scored yet.
+
+```
+uv run python -m payoff.bench_c28 --dev --processes 12     # 10 unscored boxes, ~55 minutes
+uv run python -m payoff.bench_c28 --coverage 5 8 12        # how sure the test-shove rows may be
+uv run python -m payoff.bench_c28 --processes 12           # the scored run, once, ~8.6 hours
+```
