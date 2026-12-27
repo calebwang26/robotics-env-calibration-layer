@@ -1,6 +1,8 @@
 """C29's slide task, second engine & learner. Skipped unless the optional packages are installed:
 uv run --group slide python -m pytest tests/test_c29.py"""
 
+import math
+
 import numpy as np
 import pytest
 
@@ -9,8 +11,8 @@ pytest.importorskip("pydrake", reason="needs `uv sync --group slide` (no Windows
 
 from payoff.slide_drake import DrakeSlide  # noqa: E402
 from payoff.slide_env import (FENCE, FILM_DIM, GUESS, HAND_START, OBS_DIM, PUCK, STEPS, TARGET,  # noqa: E402
-                              TARGET_X, TEST_PUSHES, MujocoSlide, draw_task, film, hit)
-from payoff.slide_train import Agent, Worlds, film_numbers, fit, score, train  # noqa: E402
+                              TARGET_X, MujocoSlide, draw_task, film, hit)
+from payoff.slide_train import SPREAD, Agent, Worlds, film_numbers, fit, score, train  # noqa: E402
 
 G = 9.81
 STRAIGHT = ((0.1, 0.0), 0.0, 1.0, 4)
@@ -93,15 +95,16 @@ def test_friction_matters_far_more_than_mass():
 
 def test_a_hit_puck_does_not_rock_in_drake():
     """With a time step of 2 ms this very hit made the puck tilt & stop 22 cm short."""
-    path = hit(DrakeSlide(0.15, 1.4), *TEST_PUSHES[4], total=STEPS)
+    path = hit(DrakeSlide(0.15, 1.4), (0.09, -0.03), -math.atan2(3, 9), 1.0, 6, total=STEPS)
     assert np.abs(path[:, 11:13]).max() < 0.01
     assert path[-1, 3] == pytest.approx(1.42, abs=0.03)
 
 
-def test_fit_finds_the_friction(mujoco_world):
-    found = fit(film(MujocoSlide(0.14, 1.4), np.random.default_rng(3)), mujoco_world, worlds=60)
+def test_fit_finds_friction_and_contact(mujoco_world):
+    found = fit(film(MujocoSlide(0.14, 1.4, 0.009), np.random.default_rng(3)), mujoco_world)
     mujoco_world.set_numbers(**GUESS)
     assert found["friction"] == pytest.approx(0.14, rel=0.1)
+    assert found["contact"] == pytest.approx(0.009, rel=0.25)
 
 
 def test_arm_3_starts_out_acting_like_the_starting_policy():
@@ -115,7 +118,7 @@ def test_arm_3_starts_out_acting_like_the_starting_policy():
 def test_a_short_training_repeats_exactly(films, monkeypatch):
     monkeypatch.setattr("payoff.slide_train.FIRST_FILMS", 2)
     monkeypatch.setattr("payoff.slide_train.WARM_UP", 2)
-    runs = [train(Worlds(spread=("even", 2.0), films=films), 300, 1, checks=1, check_episodes=2) for _ in range(2)]
+    runs = [train(Worlds(spread=("even", SPREAD), films=films), 300, 1, checks=1, check_episodes=2) for _ in range(2)]
     assert runs[0]["updates"] > 0
     for k, v in runs[0]["weights"].items():
         assert (v == runs[1]["weights"][k]).all()

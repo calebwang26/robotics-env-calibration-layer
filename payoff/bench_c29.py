@@ -63,18 +63,19 @@ def engines(pool):
 
 # --- fits --------------------------------------------------------------------------------------------
 def one_fit(job):
-    engine, friction, mass, seed = job
-    world = (MujocoSlide if engine == "mujoco" else DrakeSlide)(friction, mass)
+    engine, friction, mass, contact, seed = job
+    world = MujocoSlide(friction, mass, contact) if engine == "mujoco" else DrakeSlide(friction, mass)
     clock = time.perf_counter()
     found = fit(film(world, np.random.default_rng(seed)))
     return found, time.perf_counter() - clock
 
 
 def fits(pool):
-    jobs = [(e, F0 * a, M0 * b, 5) for e in ("mujoco", "drake") for a in (1 / 1.6, 1 / 1.35, 1, 1.35, 1.6) for b in (1 / 1.5, 1.5)]
-    print("| reality | true friction | fitted | true mass, kg | fitted | seconds |\n|---|---|---|---|---|---|")
-    for (e, f, m, _), (found, seconds) in zip(jobs, pool.map(one_fit, jobs)):
-        print(f"| {e} | {f:.4f} | {found['friction']:.4f} | {m:.2f} | {found['mass']:.2f} | {seconds:.0f} |")
+    jobs = [(e, F0 * a, M0 * b, GUESS["contact"] * (b if a < 1.2 else 1 / b), 5) for e in ("mujoco", "drake") for a in (1 / 1.6, 1 / 1.35, 1, 1.35, 1.6) for b in (1 / 1.5, 1.5)]
+    print("| reality | true friction | fitted | true mass, kg | fitted | true contact, ms | fitted | seconds |\n|---|---|---|---|---|---|---|---|")
+    for (e, f, m, c, _), (found, seconds) in zip(jobs, pool.map(one_fit, jobs)):
+        print(f"| {e} | {f:.4f} | {found['friction']:.4f} | {m:.2f} | {found['mass']:.2f} | "
+              f"{f'{1000 * c:.1f}' if e == 'mujoco' else 'other physics'} | {1000 * found['contact']:.1f} | {seconds:.0f} |")
 
 
 # --- speed -------------------------------------------------------------------------------------------
@@ -101,7 +102,7 @@ def speed(pool, processes):
 
 
 # --- smoke -------------------------------------------------------------------------------------------
-SMOKE = {"friction": 0.15, "mass": 1.4}  # a made-up puck, not one of the experiment's
+SMOKE = {"friction": 0.15, "mass": 1.4, "contact": 0.011}  # a made-up puck, not one of the experiment's
 
 
 def practise(job):
@@ -114,7 +115,7 @@ def smoke(pool, start_steps, steps):
     """One made-up puck, one seed. Shows that every arm runs, not which is better."""
     _, begun = practise(("start", {}, start_steps, None))
     print("starting policy, stock puck, success in practice:", begun["curve"], flush=True)
-    recordings = {"mujoco": film(MujocoSlide(**SMOKE), np.random.default_rng(7)), "drake": film(DrakeSlide(**SMOKE), np.random.default_rng(7))}
+    recordings = {"mujoco": film(MujocoSlide(**SMOKE), np.random.default_rng(7)), "drake": film(DrakeSlide(SMOKE["friction"], SMOKE["mass"]), np.random.default_rng(7))}
     found = {e: fit(r) for e, r in recordings.items()}
     print("fitted:", found, flush=True)
     jobs = [("1 uncalibrated", {}, steps, begun["weights"]),
@@ -122,14 +123,15 @@ def smoke(pool, start_steps, steps):
             ("3 randomized, sees pushes", {"spread": ("even", SPREAD), "films": True}, steps, begun["weights"]),
             ("4 calibrated to Drake", {"middle": found["drake"]}, steps, begun["weights"]),
             ("5 calibrated to Drake, narrow", {"middle": found["drake"], "spread": ("bell", NARROW)}, steps, begun["weights"]),
-            ("6 true numbers, MuJoCo", {"middle": SMOKE}, steps, begun["weights"])]
+            ("6 ceiling, MuJoCo", {"middle": SMOKE}, steps, begun["weights"]),
+            ("6 ceiling, Drake", {"middle": SMOKE, "engine": "drake"}, steps, begun["weights"])]
     done = [("0 start", begun), *pool.map(practise, jobs)]
     print("| arm | practice curve | MuJoCo, % | Drake, % | practice s | learning s |\n|---|---|---|---|---|---|")
     for name, made in done:
         films = "sees" in name
         agent = Agent(films).load(made["weights"])
-        results = [100 * np.mean(score(agent, world(**SMOKE), 100, films=film_numbers(recordings[e]) if films else None) < SUCCESS_RADIUS)
-                   for e, world in (("mujoco", MujocoSlide), ("drake", DrakeSlide))]
+        results = [100 * np.mean(score(agent, world, 100, films=film_numbers(recordings[e]) if films else None) < SUCCESS_RADIUS)
+                   for e, world in (("mujoco", MujocoSlide(**SMOKE)), ("drake", DrakeSlide(SMOKE["friction"], SMOKE["mass"])))]
         print(f"| {name} | {' '.join(f'{100 * s:.0f}' for _, s in made['curve'])} | {results[0]:.0f} | {results[1]:.0f} | "
               f"{made['seconds']['practice']:.0f} | {made['seconds']['learning']:.0f} |", flush=True)
 
@@ -164,7 +166,7 @@ def cost(pucks, seeds):
 
 def print_costs():
     print("| | trainings | core-hours | hours on 64 cores | dollars |\n|---|---|---|---|---|")
-    for name, pucks, seeds in (("pilot", 9, 3), ("full", 25, 6)):
+    for name, pucks, seeds in (("pilot", 9, 3), ("full", 49, 8)):
         c = cost(pucks, seeds)
         print(f"| {name}: {pucks} pucks, {seeds} seeds | {c['trainings']} | {c['core-hours']:.0f} | {c['hours']:.1f} | {c['dollars']:.2f} |")
 

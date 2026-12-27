@@ -15,7 +15,11 @@ import math
 import mujoco
 import numpy as np
 
-GUESS = {"friction": 0.1, "mass": 2.0}  # the stock puck, & everybody's first guess
+# The stock puck, & everybody's first guess. "contact": how soft hand & puck meet, as MuJoCo's time
+# constant in s (0.015 is the mean of the stock hand's & puck's). Soft contacts push a puck up to
+# speed slowly, so it matters for short taps.
+GUESS = {"friction": 0.1, "mass": 2.0, "contact": 0.015}
+HARDEST = 0.004               # s, MuJoCo needs at least two time steps
 STEPS = 50                    # control steps of 0.04 s per episode
 CONTROL_DT = 0.04
 MAX_MOVE = 0.05               # m, the hand's target is at most this far ahead of it
@@ -23,6 +27,7 @@ SUCCESS_RADIUS = 0.05
 HAND_START = np.array([1.01300271, 0.74915414])
 HAND_Z = 0.42                 # m, just above the table
 REST_Z = 0.42                 # m, the puck's center when it lies on the table
+SETTLE = 5                    # idle steps before an episode starts
 FENCE = 1.15                  # m, the hand may not go further in x
 TARGET_X = (1.28, 1.42)
 TARGET_Y = 0.12               # m to either side of the hand's start
@@ -61,7 +66,7 @@ def distance(obs):
 
 
 class MujocoSlide(SlideTask):
-    def __init__(self, friction=GUESS["friction"], mass=GUESS["mass"]):
+    def __init__(self, friction=GUESS["friction"], mass=GUESS["mass"], contact=GUESS["contact"]):
         import gymnasium as gym
         import gymnasium_robotics
         gym.register_envs(gymnasium_robotics)
@@ -75,14 +80,17 @@ class MujocoSlide(SlideTask):
         self.weld = m.eq_data.copy()
         self.scratch = mujoco.MjData(m)
         self.hand = m.site("robot0:grip").id
-        self.set_numbers(friction, mass)
+        self.fingers = [m.geom(f"robot0:{side}_gripper_finger_link").id for side in "lr"]
+        m.geom_priority[self.fingers] = 1  # hand & puck meet by the fingers' settings, not a mix
+        self.set_numbers(friction, mass, contact)
 
-    def set_numbers(self, friction, mass):
+    def set_numbers(self, friction, mass, contact=GUESS["contact"]):
         """Friction on puck & table alike, as MuJoCo takes the larger one. After a new mass
         mj_setConst is needed: without it gravity uses the new mass but inertia the old one. It also
         overwrites the offset of the weld that drags the hand, so that is put back."""
         m = self.model
         m.geom_friction[self.geoms, 0] = friction
+        m.geom_solref[self.fingers, 0] = max(contact, HARDEST)
         m.body_mass[self.body] = mass
         m.body_inertia[self.body] = self.unit_inertia * mass
         mujoco.mj_setConst(m, self.scratch)
@@ -97,7 +105,9 @@ class MujocoSlide(SlideTask):
         env._utils.set_joint_qpos(self.model, data, "object0:joint", q)
         env.goal = np.array([*target, REST_Z])
         mujoco.mj_forward(self.model, data)
-        return self.observe(env._get_obs())
+        for _ in range(SETTLE):  # after a reset the arm needs a moment; its first move would fall short
+            obs = self.move(np.zeros(2))
+        return obs
 
     def hand_x(self):
         return self.env.data.site_xpos[self.hand][0]
@@ -113,9 +123,10 @@ class MujocoSlide(SlideTask):
 
 # --- test pushes --------------------------------------------------------------------------------
 # Per hit: where the puck lies from the hand's start (m), direction (rad), speed (share of the
-# hand's top speed), steps. Straight & slanted, slow & fast.
-TEST_PUSHES = (((0.10, 0.00), 0.0, 0.60, 7), ((0.10, 0.00), 0.0, 0.85, 6), ((0.10, 0.00), 0.0, 1.0, 6),
-               ((0.09, 0.03), math.atan2(3, 9), 0.80, 6), ((0.09, -0.03), -math.atan2(3, 9), 1.0, 6))
+# hand's top speed), steps. Hits that follow through, slow, fast & slanted, & two taps that stop
+# when the hand has just touched: only those show how soft the contact is.
+TEST_PUSHES = (((0.10, 0.00), 0.0, 0.60, 7), ((0.10, 0.00), 0.0, 1.0, 6), ((0.10, 0.00), 0.0, 1.0, 3),
+               ((0.10, 0.00), 0.0, 0.80, 3), ((0.09, 0.03), math.atan2(3, 9), 0.90, 5))
 FRAMES = (4, 6, 8, 10, 13, 16, 20, 25, 30)  # the steps after which the camera looks
 FILM_NOISE = 0.002                          # m
 FILM_DIM = len(TEST_PUSHES) * len(FRAMES) * 2

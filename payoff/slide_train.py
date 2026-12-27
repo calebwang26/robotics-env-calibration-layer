@@ -25,11 +25,12 @@ from torch import nn
 from payoff.slide_env import (ACTION_DIM, FILM_DIM, GUESS, HAND_START, OBS_DIM, PUCK, STEPS,
                               SUCCESS_RADIUS, TARGET, MujocoSlide, distance, film)
 
-SPREAD = 2.0               # arms 2 & 3: from half to twice the guess, evenly on a log scale
-NARROW = 0.10              # arm 5: std of log friction & log mass
-FIT_PRIOR = 0.4            # std of the fit's pull to the first guess, log scale
+# Arms 2 & 3: from the guess divided by this to the guess times this, evenly on a log scale.
+SPREAD = {"friction": 2.0, "mass": 2.0, "contact": 3.0}
+NARROW = 0.10              # arm 5: std of the log of each number
+FIT_PRIOR = np.array([0.4, 0.4, 0.8])            # std of the fit's pull to the first guess, log scale
 FIT_NOISE = 0.02           # m, how far apart film & simulation may be before it outweighs the pull
-FIT_WORLDS = 90            # simulated pucks per fit
+FIT_WORLDS = 150           # simulated pucks per fit
 
 HIDDEN, BATCH = 256, 256
 UPDATES_PER_STEP = 0.5
@@ -91,17 +92,25 @@ class Agent:
 
 # --- where to practise ----------------------------------------------------------------------------
 class Worlds:
-    """middle: {"friction", "mass"}. spread: ("none",), ("even", factor) or ("bell", std), log scale."""
+    """middle: the numbers of GUESS. spread: ("none",), ("even", SPREAD) or ("bell", std), log scale.
+    engine: "drake" only for arm 6, the ceiling, which practises in the test reality itself."""
 
-    def __init__(self, middle=GUESS, spread=("none",), films=False):
+    def __init__(self, middle=GUESS, spread=("none",), films=False, engine="mujoco"):
         self.middle, self.spread, self.films = middle, spread, films
-        self.sim, self.bank, self.film_steps = MujocoSlide(**middle), [], 0
+        self.bank, self.film_steps = [], 0
+        if engine == "drake":
+            assert spread[0] == "none" and not films
+            from payoff.slide_drake import DrakeSlide
+            self.sim = DrakeSlide(middle["friction"], middle["mass"])
+        else:
+            self.sim = MujocoSlide(**middle)
 
     def draw(self, rng):
         kind, *size = self.spread
         if kind == "none":
             return dict(self.middle)
-        log = rng.uniform(-1, 1, 2) * math.log(size[0]) if kind == "even" else rng.normal(0, size[0], 2)
+        n = len(self.middle)
+        log = rng.uniform(-1, 1, n) * np.log([size[0][k] for k in self.middle]) if kind == "even" else rng.normal(0, size[0], n)
         return {k: v * math.exp(x) for (k, v), x in zip(self.middle.items(), log)}
 
     def add_film(self, rng):
@@ -223,7 +232,7 @@ def score(agent, sim, episodes, first=0, films=None):
 
 # --- calibration -----------------------------------------------------------------------------------
 def fit(recording, sim=None, worlds=FIT_WORLDS, seed=0):
-    """{"friction", "mass"} by CMA-ES over their logs, from the first guess. A weak pull to the guess
+    """The numbers of GUESS by CMA-ES over their logs, from the first guess. A weak pull to the guess
     keeps a number that the films don't show (mass) from wandering off."""
     sim = sim or MujocoSlide()
     names, middle = list(GUESS), np.log(list(GUESS.values()))
@@ -234,7 +243,7 @@ def fit(recording, sim=None, worlds=FIT_WORLDS, seed=0):
         return float(len(recording) * miss + ((x / FIT_PRIOR) ** 2).sum())
 
     # seed + 1: CMA-ES reads seed 0 as "take one from the clock"
-    search = cma.CMAEvolutionStrategy([0.0, 0.0], 0.3, {"maxfevals": worlds, "seed": seed + 1, "verbose": -9,
+    search = cma.CMAEvolutionStrategy([0.0] * len(names), 0.3, {"maxfevals": worlds, "seed": seed + 1, "verbose": -9,
                                                         "bounds": [-1.5, 1.5]})
     search.optimize(loss)
     return dict(zip(names, (float(v) for v in np.exp(middle + search.result.xbest))))

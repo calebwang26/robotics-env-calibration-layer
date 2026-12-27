@@ -4,10 +4,10 @@ Same table, puck, hand shape, start, observations & actions as payoff/slide_env.
 how motion is computed: Drake's contact solver, with stiff contacts & true Coulomb friction, instead
 of MuJoCo's soft ones. Built from scratch; no arm, but a hand on three driven sliders:
 
-    drive     MuJoCo drags its hand by a weld that acts like a critically damped spring with a time
-              constant of 0.02 s; the sliders' motors get the same spring & damper
-    reach     a stretched arm pulls the hand back. In MuJoCo that depends on the distance from the
-              shoulder only, so PULL is a table of it, measured there in free motion
+    drive     MuJoCo drags its hand by a weld, which acts like a spring & damper; the sliders'
+              motors get a spring & damper fitted to it
+    reach     a stretched arm pulls the hand back a little, the more so the further it is from the
+              shoulder; also fitted
     puck      a ring of small balls under a cylinder. One flat disc on a table would touch at a
               single point & rock. Only the ring touches the table, only the cylinder the hand, so
               the two frictions can differ as they do in MuJoCo (0.1 & 1)
@@ -23,7 +23,7 @@ from pydrake.multibody.tree import PdControllerGains, PrismaticJoint, SpatialIne
 from pydrake.systems.analysis import Simulator
 from pydrake.systems.framework import DiagramBuilder
 
-from payoff.slide_env import (CONTROL_DT, GUESS, HAND_START, HAND_Z, MAX_MOVE, REST_Z, SlideTask)
+from payoff.slide_env import (CONTROL_DT, GUESS, HAND_START, HAND_Z, MAX_MOVE, REST_Z, SETTLE, SlideTask)
 
 TIME_STEP = 0.001                     # s. At MuJoCo's 0.002 a puck now & then rocks when hit & stops far too early
 RADIUS, HEIGHT = 0.025, 0.04          # the puck
@@ -33,11 +33,12 @@ FINGERS = (0.027, 0.0298, 0.077)      # both fingers together, as one block
 FINGERS_UP = 0.02                     # m, the block's center above the point called "hand"
 HAND_FRICTION = 1.0
 HAND_MASS = 300.0                     # kg. Large, as MuJoCo's weld hardly gives way to a 2 kg puck
-STIFF, DAMP = 2770.0, 105.0           # per kg: a time constant of 0.02 s, critically damped
 SHOULDER = np.array([0.486, 0.746])
-PULL_AT = np.array([0.56, 0.60, 0.64, 0.68, 0.72, 0.76, 0.80, 0.84, 0.88, 0.92])         # m from the shoulder
-PULL = np.array([0.1, 0.4, 1.0, 2.4, 5.3, 8.3, 11.3, 17.0, 25.0, 31.5]) / 1000           # m lost per step
-TRACKED = 0.65                        # the hand covers this share of the way to its target in a step
+# Fitted to MuJoCo's hand in free motion (24 random paths, no puck): half of the steps agree to
+# 0.24 mm, 99% to 2.3 mm. Holds up to 0.73 m from the shoulder, which the fence & the task ensure.
+STIFF, DAMP = 2662.0, 107.3           # per kg
+PULL, PULL_FROM = 0.207, 0.62         # the hand's target moves back by PULL * (distance - PULL_FROM)^2
+
 
 
 class DrakeSlide(SlideTask):
@@ -93,7 +94,9 @@ class DrakeSlide(SlideTask):
             joint.set_translation(context, x)
         self.drive_to(HAND_START)
         self.simulator.Initialize()
-        return self.observe()
+        for _ in range(SETTLE):  # as in MuJoCo
+            obs = self.move(np.zeros(2))
+        return obs
 
     def hand(self):
         return self.plant.GetPositions(self.context)[self.q]
@@ -105,7 +108,7 @@ class DrakeSlide(SlideTask):
         hand = self.hand()[:2]
         out = hand - SHOULDER
         far = np.linalg.norm(out)
-        self.drive_to(hand + MAX_MOVE * a - np.interp(far, PULL_AT, PULL) / TRACKED * out / far)
+        self.drive_to(hand + MAX_MOVE * a - PULL * max(0.0, far - PULL_FROM) ** 2 * out / far)
         self.steps += 1
         # A quarter time step late, so that rounding never makes it one physics step more or less.
         self.simulator.AdvanceTo(self.steps * CONTROL_DT + TIME_STEP / 4)
