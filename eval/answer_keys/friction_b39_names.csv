@@ -1,0 +1,111 @@
+source,role,name,material,group,reason
+factbook,object,aluminum,aluminum,metal,as named
+factbook,object,aluminum foil,aluminum,metal,as named
+factbook,object,card (paper),paper,paper,as named
+factbook,object,cardboard,cardboard,paper,as named
+factbook,object,granite,granite,stone,as named
+factbook,object,key chain (rubber),rubber,rubber,as named
+factbook,object,key chain (steel),steel,metal,as named
+factbook,object,leather,leather,leather,as named
+factbook,object,nickel (coin),,metal,not named closely enough for a table entry
+factbook,object,paper,paper,paper,as named
+factbook,object,penny,copper,metal,as named
+factbook,object,plastic,,plastic,not named closely enough for a table entry
+factbook,object,rabbit fur,,fabric,not named closely enough for a table entry
+factbook,object,roll of transparent tape,,plastic,not named closely enough for a table entry
+factbook,object,rubber,rubber,rubber,as named
+factbook,surface,aluminum foil,aluminum,metal,as named
+factbook,surface,glass,glass,glass,as named
+factbook,surface,granite,granite,stone,as named
+factbook,surface,paper,paper,paper,as named
+factbook,surface,pine board,pine,wood,as named
+factbook,surface,rubber,rubber,rubber,as named
+idpp,object,disk,,plastic,material as in friction_mapping.csv
+idpp,object,lego,abs,plastic,material as in friction_mapping.csv
+idpp,object,paper-box,cardboard,paper,material as in friction_mapping.csv
+idpp,object,pencil-box,,metal,material as in friction_mapping.csv
+idpp,object,wooden-box,wood,wood,material as in friction_mapping.csv
+idpp,surface,gray-towel,fabric,fabric,material as in friction_mapping.csv
+idpp,surface,kitchen-paper,paper,paper,material as in friction_mapping.csv
+idpp,surface,plastic-paperboard,cardboard,paper,material as in friction_mapping.csv
+idpp,surface,red-towel,fabric,fabric,material as in friction_mapping.csv
+idpp,surface,table,wood,wood,material as in friction_mapping.csv
+idpp,surface,table-cloth,,fabric,material as in friction_mapping.csv
+nerf2physics,object,felt pad,,fabric,material as in friction_mapping.csv
+nerf2physics,surface,brick,brick,stone,material as in friction_mapping.csv
+nerf2physics,surface,cardboard,corrugated_cardboard,paper,material as in friction_mapping.csv
+nerf2physics,surface,carpet,carpet,fabric,material as in friction_mapping.csv
+nerf2physics,surface,drawer,painted_metal,metal,material as in friction_mapping.csv
+nerf2physics,surface,gray_mat,fabric,fabric,material as in friction_mapping.csv
+nerf2physics,surface,table,,wood,material as in friction_mapping.csv
+yale,object,"DVD case, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"Eraser, rubber",rubber,rubber,as named
+yale,object,"Pen, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"Pliers, rubber grip",rubber,rubber,it lies on the grips
+yale,object,"Screwdriver, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"aerosol spray can, steel",steel,metal,as named
+yale,object,baking pan (non-stick metal),,metal,non-stick coating not named
+yale,object,"beverage bottle, disp. plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"beverage bottle, glass (empty)",glass,glass,as named
+yale,object,"beverage bottle, glass (full)",glass,glass,as named
+yale,object,"binder clip, steel",steel,metal,as named
+yale,object,"book, paperback, paper",paper,paper,as named
+yale,object,"bowl, ceramic",ceramic,ceramic,as named
+yale,object,"bowl, glass",glass,glass,as named
+yale,object,"box of crackers, cardboard",cardboard,paper,as named
+yale,object,"box of tissues, paper",cardboard,paper,a folding box is paperboard
+yale,object,"camera, digital, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"can of preserved food, steel",steel,metal,as named
+yale,object,"card deck, paper",paper,paper,as named
+yale,object,"cellular telephone, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"clothes iron, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"coffee can (full), tin",steel,metal,tinplate is steel
+yale,object,"cooking pot w/handle, steel",steel,metal,as named
+yale,object,"cup/glass, glass",glass,glass,as named
+yale,object,"dinner plate, ceramic",ceramic,ceramic,as named
+yale,object,"eating utensil, stainless steel",stainless_steel,metal,as named
+yale,object,"eyeglasses, plastic frame",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"hairbrush, wooden",wood,wood,as named
+yale,object,"hammer, wood handle",wood,wood,as named; the steel head touches too
+yale,object,"hot glue gun, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"jar, glass",glass,glass,as named
+yale,object,"juice carton (empty), paper",cardboard,paper,"a carton is paperboard, often coated"
+yale,object,"lighter, metal flip-top",,metal,which metal is not stated
+yale,object,"lipstick tube, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"makeup compact, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"marker, felt-tip, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"measuring cup, glass",glass,glass,as named
+yale,object,"med. bottle (empty), plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"medicine box, paper",cardboard,paper,a folding box is paperboard
+yale,object,"mug, ceramic",ceramic,ceramic,as named
+yale,object,"nail polish bottle, glass",glass,glass,as named
+yale,object,"paintbrush, large, wood",wood,wood,as named
+yale,object,"phone receiver, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"pitcher, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,plastic container,,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"remote control, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"salt/pepper shaker, glass",glass,glass,as named
+yale,object,"scissors, metal w/soft grips",,metal,metal not named & grips soft: which part touches is not stated
+yale,object,"skillet, metal",,metal,which metal is not stated
+yale,object,"soap box, w/soap, paper",cardboard,paper,a folding box is paperboard
+yale,object,"soda can (empty), tin",aluminum,metal,"soda cans are aluminium, whatever the paper's 'tin'"
+yale,object,"spatula, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"spray bottle, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"stapler, metal w/rubber base",rubber,rubber,it stands on the rubber base
+yale,object,"toothbrush, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"toothpaste tube, plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"tweezers, anodized metal",aluminum,metal,anodized metal is usually aluminium
+yale,object,"umbrella, foldable, cloth",fabric,fabric,as named
+yale,object,"vase, glass",glass,glass,as named
+yale,object,"wallet, leather",leather,leather,as named
+yale,object,"water bottle, non-disp. plastic",,plastic,which plastic is not stated & the table has no generic plastic
+yale,object,"wine bottle (empty), glass",glass,glass,as named
+yale,object,"wine bottle (full), glass",glass,glass,as named
+yale,object,"wine glass, glass",glass,glass,as named
+yale,object,"wristwatch, leather band",leather,leather,as named
+yale,surface,glass,glass,glass,as named
+yale,surface,granite,granite,stone,as named
+yale,surface,linoleum,,linoleum,furniture linoleum; no such entry
+yale,surface,stainless steel,stainless_steel,metal,as named
+yale,surface,unfinished wood,wood,wood,as named
+yale,surface,veneer,wood,wood,birch veneer in the paper
