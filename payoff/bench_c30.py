@@ -4,6 +4,7 @@ run: no box of the experiment is pushed. The pushes below use C6's old YCB objec
     uv sync --group slide
     uv run --group slide python -m payoff.bench_c30 objects       # which boxes, & how good Part B's saved guesses are
     uv run --group slide python -m payoff.bench_c30 sensitivity   # what a wrong weight, friction or center costs (4 min)
+    uv run --group slide python -m payoff.bench_c30 room          # how far each arm gets after 1, 2 & 3 pushes, no training
     uv run --group slide python -m payoff.bench_c30 engines       # do MuJoCo & Drake agree on the same shoves? (1 min)
     uv run --group slide python -m payoff.bench_c30 speed         # milliseconds per shove, one core
     uv run --group slide python -m payoff.bench_c30 cost          # hours & dollars, from the speeds measured
@@ -451,27 +452,36 @@ def speed():
     print(f"Drake {1e3 * (time.perf_counter() - clock) / n:.0f} ms per shove, waiting for rest")
 
 
-def cost(drake_ms=140.0):
-    print("| | boxes x seeds | policies | core-hours | hours | dollars |\n|---|---|---|---|---|---|")
+def cost(pushes, drake_ms=140.0):
+    """pushes: per episode. Practice is counted in pushes & every test goes on to 3, so it hardly matters here."""
+    print("| | boxes x seeds | trainings | core-hours | hours | dollars |\n|---|---|---|---|---|---|")
     total = 0.0
-    for name, n, seeds in (("pilot", 8, 3), ("full", 64, 3)):
-        practice = n * seeds * sum(MS[kind] * pushes for _, kind, pushes in PLAN) + 3 * STARTS * MS["many worlds"] * (name == "pilot")
-        tests = n * seeds * (len(PLAN) + 1) * TARGETS * 3 * (drake_ms + 1.6)
-        core_hours = (practice + tests) / 3.6e6
-        longest = max(MS[kind] * pushes for _, kind, pushes in PLAN) / 3.6e6 + (STARTS * MS["many worlds"] / 3.6e6) * (name == "pilot")
-        hours = core_hours / CORES + longest + 0.3   # the last jobs leave cores idle; setup
+    for name, n, seeds, check in (("pilot", 8, 3, 500), ("full", 64, 3, 100)):
+        extra = pushes * (6 * 100 + 4 * check)                    # the points of a learning curve
+        one = lambda kind, amount: MS[kind] * (amount + extra)  # noqa: E731
+        practice = n * seeds * sum(one(kind, amount) for _, kind, amount in PLAN) + seeds * one("many worlds", STARTS)
+        jobs, scores = n * seeds * len(PLAN), n * seeds * (len(PLAN) + 1)
+        if name == "pilot":   # weight 1.5x off, the control box, & arm 4 with another box's test pushes
+            practice += n * seeds * one("one world", B) + seeds * (one("one world", B) + one("many worlds", LONG))
+            jobs, scores = jobs + n * seeds + 2 * seeds, scores + 2 * n * seeds
+        core_hours = (practice + scores * TARGETS * 3 * (drake_ms + 1.6)) / 3.6e6
+        # A starting policy, then the last training, leave cores idle; 0.4 h for setup, tests & speed check, once.
+        hours = core_hours / CORES + (MS["many worlds + test pushes"] * LONG + MS["many worlds"] * STARTS) / 3.6e6 + 0.4 * (name == "pilot")
         total += hours * DOLLARS
-        print(f"| {name} | {n} x {seeds} | {n * seeds * len(PLAN)} | {core_hours:.0f} | {hours:.1f} | {hours * DOLLARS:.1f} |")
-    print(f"together ${total:.0f}")
+        print(f"| {name} | {n} x {seeds} | {jobs} | {core_hours:.0f} | {hours:.1f} | {hours * DOLLARS:.2f} |")
+    print(f"together ${total:.2f}")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("what", choices=("objects", "sensitivity", "room", "engines", "speed", "cost"))
     ap.add_argument("--processes", type=int, default=2)
+    ap.add_argument("--pushes", type=int, default=2, help="per episode, for `cost`")
     a = ap.parse_args()
-    if a.what in ("objects", "speed", "cost"):
-        return {"objects": objects, "speed": speed, "cost": cost}[a.what]()
+    if a.what == "cost":
+        return cost(a.pushes)
+    if a.what in ("objects", "speed"):
+        return {"objects": objects, "speed": speed}[a.what]()
     began = time.perf_counter()
     with ProcessPoolExecutor(a.processes) as pool:
         {"sensitivity": sensitivity, "room": room, "engines": engines}[a.what](pool)
