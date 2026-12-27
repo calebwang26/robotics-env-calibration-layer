@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import torch
 
 pytest.importorskip("gymnasium_robotics")
 pytest.importorskip("pydrake")
@@ -21,7 +22,7 @@ SPEEDS = {"mujoco": 1000, "drake": 300, "updates": 200, "updates with films": 20
 
 
 def go(folder, stage="auto", hours=5.0, tests=()):
-    runner = r.Runner(str(folder), 4, hours, TINY, replace(TINY, stage="full"), tests)
+    runner = r.Runner(str(folder), 4, 0.5, hours, TINY, replace(TINY, stage="full"), tests)
     if not runner.folder.has("speed.json"):
         runner.folder.write("speed.json", SPEEDS)
     code = r.finish(runner, stage)
@@ -63,6 +64,19 @@ def test_every_ending_of_one_run(tmp_path, monkeypatch):
 
     done = results(tmp_path, "full")
     assert go(tmp_path) == (0, "done report") and results(tmp_path, "full") == done
+
+    # the machine is lost & the copy of the folder is incomplete: the same report comes out
+    gone = ["start/s0.pt", "record/drake_p0.json", "train/arm5x1_s0_drake_p0.pt", "train/arm3x4_s0.pt", "score/arm5x1_s0_drake_p0.json"]
+    cut = ["train/arm7x1_s0_both_p1.pt", "score/arm7x1_s0_mujoco_p1.json", "record/mujoco_p1.json"]
+    for name in gone:
+        (tmp_path / "full" / name).unlink()
+    for name in cut:
+        path = tmp_path / "full" / name
+        path.write_bytes(path.read_bytes()[:-20])
+    (tmp_path / "report.md").unlink()
+    assert go(tmp_path) == (0, "done report") and (tmp_path / "report.md").read_text() == text
+    redone = {k for k, v in results(tmp_path, "full").items() if v != done[k]}
+    assert redone == {f"full/{name}" for name in gone + cut}
 
 
 def test_too_little_time_stops_before_any_job(tmp_path):
@@ -126,11 +140,11 @@ def test_auto_stops_if_a_test_fails_or_is_skipped(tmp_path, body, says):
 
 
 def test_auto_runs_both_test_files_by_default(tmp_path):
-    runner = r.Runner(str(tmp_path), 1, 1)
+    runner = r.Runner(str(tmp_path), 1, 1, 1)
     assert [os.path.basename(t) for t in runner.tests] == ["test_c29.py", "test_run_c29.py"] and all(map(os.path.exists, runner.tests))
 
 
-def made_up_pilot(root, control=0.5, drake=None, curve5=None, curve7=None, plan=r.PILOT):
+def made_up_pilot(root, control=0.5, drake=None, curve5=None, curve7=None, plan=r.PILOT, cores=64, price=2.55):
     """A finished pilot with invented scores that pass every gate; `control` is the control puck's success."""
     folder = r.Folder(str(root))
     success = {"0": 0.2, "1": 0.3, "2": 0.5, "3": 0.7, "4": 0.7, "5": 0.75, "6": 0.9, "7": 0.5}
@@ -153,8 +167,9 @@ def made_up_pilot(root, control=0.5, drake=None, curve5=None, curve7=None, plan=
     for j in r.record_jobs(plan):
         good = pucks[j.puck]["friction"] * (1.02 if j.puck < plan.pucks else 1 + 10 * control)
         folder.write(j.file(plan), {"fit": {"friction": good}})
+    folder.write_twice("spent.json", {"hours": 1.0, "dollars": 1.0, "machines": []})
     folder.write("speed.json", {"mujoco": 1430, "drake": 324, "updates": 218, "updates with films": 214})
-    return r.Runner(str(root), 64, 100, tests=())
+    return r.Runner(str(root), cores, price, 100, tests=())
 
 
 def test_the_control_puck_counts_in_no_gate_and_no_comparison(tmp_path):
@@ -195,11 +210,58 @@ def test_pucks_are_added_only_as_far_as_the_money_goes(tmp_path):
 
 
 def test_the_whole_run_never_passes_100_dollars(tmp_path):
-    runner = r.Runner(str(tmp_path), 64, 1000)
-    assert (runner.max_hours + r.SETUP_HOURS) * r.DOLLARS_PER_HOUR == pytest.approx(100)
-    assert not runner.affordable(77 / r.DOLLARS_PER_HOUR) and runner.affordable(59 / r.DOLLARS_PER_HOUR)
-    runner.before = 20.0  # 20 h & $51 spent earlier: the 59 dollars no longer fit
-    assert not runner.affordable(59 / r.DOLLARS_PER_HOUR)
+    runner = r.Runner(str(tmp_path), 64, 2.55, 1000)
+    assert runner.paid() + runner.left() * 2.55 == pytest.approx(100, abs=0.01)
+    assert not runner.affordable(77 / 2.55) and runner.affordable(59 / 2.55)
+    runner.before["dollars"] = 51.0  # spent earlier: the 59 dollars no longer fit
+    assert not runner.affordable(59 / 2.55)
+
+
+def test_spending_on_earlier_machines_counts(tmp_path, monkeypatch):
+    monkeypatch.setattr(r.socket, "gethostname", lambda: "first")
+    one = r.Runner(str(tmp_path), 64, 2.0, 30)
+    one.began -= 10 * 3600
+    one.note_spending()
+    again = r.Runner(str(tmp_path), 64, 2.0, 30)  # the same machine: its setup counts once
+    assert again.spent() == pytest.approx(10.4, abs=0.01) and again.paid() == pytest.approx(20.8, abs=0.01)
+    monkeypatch.setattr(r.socket, "gethostname", lambda: "second")
+    two = r.Runner(str(tmp_path), 32, 0.5, 30)
+    assert two.spent() == pytest.approx(10.8, abs=0.01) and two.paid() == pytest.approx(21.0, abs=0.01)
+    assert two.left() == pytest.approx(19.2, abs=0.01)
+    (tmp_path / "spent.json").write_text('{"hours": 1')  # cut short: its copy is used
+    assert r.Runner(str(tmp_path), 32, 0.5, 30).spent() == pytest.approx(10.8, abs=0.01)
+    (tmp_path / "copy_of_spent.json").write_text("")
+    lost = r.Runner(str(tmp_path), 32, 0.5, 30)
+    assert r.finish(lost, "auto") == 1  # never starts again from zero hours
+    assert "FAILED: there are results but no readable spent.json" in (tmp_path / "status.txt").read_text()
+
+
+def test_a_cheaper_machine_makes_the_run_cheaper_not_bigger(tmp_path):
+    plans = {}
+    for name, cores, price in (("agreed", 64, 2.55), ("spot", 32, 0.5)):
+        runner = made_up_pilot(tmp_path / name, drake=lambda j: 0.35 * (1 if j.puck % 2 else -1) if j.arm in "25" else 0, cores=cores, price=price)
+        r.finish(runner, "gates")
+        gates = json.loads((tmp_path / name / "gates.json").read_text())
+        plans[name] = gates["full plan"], gates["gates"]["6"]["value"]
+    assert plans["agreed"][0] == plans["spot"][0] and plans["agreed"][0]["pucks"] > 48
+    assert plans["spot"][1] < plans["agreed"][1] / 2
+
+
+def test_a_file_cut_short_counts_as_missing(tmp_path):
+    folder = r.Folder(str(tmp_path))
+    folder.write("a.pt", {"weights": {"x": torch.arange(5000.0)}})
+    folder.write("b.json", list(range(500)))
+    for name in ("a.pt", "b.json"):
+        whole = (tmp_path / name).read_bytes()
+        assert folder.has(name) and r.Folder(str(tmp_path)).has(name)
+        for size in (0, 10, len(whole) // 2, len(whole) - 1):
+            (tmp_path / name).write_bytes(whole[:size])
+            assert not folder.has(name), (name, size)
+        damaged = bytearray(whole)
+        damaged[len(whole) // 2] ^= 255
+        if name == "a.pt":
+            (tmp_path / name).write_bytes(damaged)
+            assert not folder.has(name)
 
 
 def test_the_searched_guesses_miss_as_much_as_measured():

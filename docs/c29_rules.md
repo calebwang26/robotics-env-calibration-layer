@@ -180,7 +180,7 @@ So with friction alone a gap of 2 to 5 cm stays, next to a success radius of 5 c
 
 That is $34.70 for the full run by `bench_c29`. **The runner's own estimate** adds arm 7, the longer checks & a margin of 1.2, & schedules every job on 64 processes. It is the one gate 6 uses:
 
-| | trainings | at the Mac's speeds | cores half as fast |
+| 64 cores, $2.55 an hour | trainings | at the Mac's speeds | cores half as fast |
 |---|---|---|---|
 | pilot | 210 | 1.1 h, $2.70 | 2.1 h, $5.40 |
 | pilot, if gate 3 doubles arm 3's practice | 213 | 1.8 h, $4.50 | 3.5 h, $9.00 |
@@ -188,7 +188,15 @@ That is $34.70 for the full run by `bench_c29`. **The runner's own estimate** ad
 | full, 56 pucks | 3,240 | 10.9 h, $27.70 | 21.5 h, $54.80 |
 | full, 64 pucks | 3,688 | 12.3 h, $31.40 | 24.4 h, $62.10: gate 6 stops it |
 
-`run_c29 auto` measures the speeds on the rented machine for a minute first & uses those. The $100 cap counts the hours the runner was running plus 0.4 h of setup; hours in which the machine stands idle are not seen by it. Everything has ARM Linux packages (Drake's needs glibc 2.34, e.g. Ubuntu 22.04 or newer).
+**On 32 cores at $0.50 an hour:**
+
+| | at the Mac's speeds | cores half as fast |
+|---|---|---|
+| pilot | 1.9 h, $1.00 | 3.8 h, $1.90 |
+| full, 48 pucks | 18.5 h, $9.20 | 36.6 h, $18.30 |
+| full, 56 pucks | 21.4 h, $10.70 | 42.3 h, $21.20 |
+
+`run_c29 auto` measures the speeds on the rented machine for a minute first & uses those. Hours in which a machine stands idle are not seen by the runner. Everything has ARM Linux packages (Drake's needs glibc 2.34, e.g. Ubuntu 22.04 or newer).
 
 **Room,** a check during development, on two made-up pucks & one seed. Success in Drake, 300 targets:
 
@@ -230,18 +238,21 @@ Nothing is bought automatically in any case.
 
 ## Running it
 
-A fresh c8g.16xlarge with Ubuntu 24.04 (ARM), at least 30 GB of disk, the working folder copied by rsync without `.git` & `.venv`. In that folder:
+On Ubuntu 24.04 (ARM), at least 30 GB of disk, the working folder copied by rsync without `.git` & `.venv`. Planned: a spot c8g.8xlarge, 32 cores at about $0.50 an hour. In that folder:
 
 ```
 sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libglib2.0-0 tmux
 curl -LsSf https://astral.sh/uv/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"
 uv sync --frozen --group slide
-uv run --frozen --group slide python -m pytest -q tests/test_c29.py tests/test_run_c29.py
-tmux new -d -s c29 'uv run --frozen --group slide python -m payoff.run_c29 auto --max-hours 30 --processes 64 >> c29.log 2>&1'
+tmux new -d -s c29 'uv run --frozen --group slide python -m payoff.run_c29 auto --cores 32 --dollars-per-hour 0.50 --max-hours 60 >> c29.log 2>&1'
 tail -n 5 data/c29/status.txt
 ```
 
-30 hours are $76.50. The last line of `status.txt` says how it ended. After a crash or a reboot, the same `tmux` line goes on where it was. Copy `data/c29/` back before the machine is deleted.
+`auto` first runs C29's own tests on the machine & stops if one fails or is skipped. The last line of `status.txt` says how the run ended.
+
+**If the machine is lost:** copy `data/c29/` to a new one & give the same command. A file that was cut short counts as missing & is made again. Hours & dollars of earlier machines are in `spent.json` & count, plus 0.4 h of setup per machine; what happened after the last copy is not seen. Without a readable `spent.json` or its copy, the runner refuses to start.
+
+**A cheaper machine makes the run cheaper, not bigger.** Gate 6 & the $100 use the real price. Pucks & practice are only added if the result would also cost $60 or less on the machine the sizes were agreed for (64 cores, $2.55 an hour).
 
 ## Limits, stated now
 

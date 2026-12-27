@@ -1,12 +1,14 @@
 """C29, step 2: the whole experiment of docs/c29_rules.md as one unattended command.
 
-    uv run --group slide python -m payoff.run_c29 auto --max-hours 30
+    uv run --group slide python -m payoff.run_c29 auto --cores 32 --dollars-per-hour 0.50 --max-hours 60
 
     auto     tests on this machine -> speed check -> estimate -> pilot -> gates -> (only if all pass) full run -> report
     pilot, gates, full, report    one stage; each refuses to start if what it needs is missing
 
 Everything is written to data/c29/ (not in git), one file per finished job, each in one move, so a
-run that was stopped goes on where it was: the same command again. Nothing is ever done twice.
+run that was stopped goes on where it was: the same command again. Nothing is ever done twice. The machine
+may vanish: copy the folder to a new one & give the same command. A file that is cut short counts as missing.
+Hours & dollars of earlier machines are kept in spent.json & count.
 
     status.txt      what is happening, line by line. `auto` always ends in `done report`, `STOPPED by
                     gate N: ...` or `FAILED: ...`; whoever watches the machine can shut it down then.
@@ -24,10 +26,12 @@ import json
 import math
 import multiprocessing
 import os
+import socket
 import subprocess
 import sys
 import time
 import traceback
+import zipfile
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass, replace
@@ -37,7 +41,7 @@ import numpy as np
 import torch
 
 from payoff.bench_c18 import both
-from payoff.bench_c29 import CORES, DOLLARS_PER_HOUR, SETUP_HOURS, speeds
+from payoff.bench_c29 import CORES, DOLLARS_PER_HOUR, SETUP_HOURS, speeds  # the first two: only for REFERENCE
 from payoff.slide_env import FRAMES, GUESS, STEPS, SUCCESS_RADIUS, TEST_PUSHES, MujocoSlide, film
 from payoff.slide_train import (FILM_EVERY, FIRST_FILMS, FIT_WORLDS, NARROW, SPREAD, UPDATES_PER_STEP, Agent, Worlds,
                                 film_numbers, fit, score, train)
@@ -47,6 +51,9 @@ REALITIES = ("mujoco", "drake")
 LIMITS = {"ceiling": 70, "room": 20, "last fifth": 3, "reads": 10, "fit": 0.10, "good fits": 7 / 8, "dollars": 60.0,
           "half-width": 7}
 TOTAL_CAP = 100.0        # dollars: setup, speed check, pilot & full run together
+# The machine the sizes were agreed for: 64 cores at $2.55 an hour. More pucks or practice must fit $60 there too, so
+# that a cheaper machine makes the run cheaper, not bigger.
+REFERENCE = (CORES, DOLLARS_PER_HOUR)
 MARGIN = 1.2             # on every estimate made from speeds measured on the same machine
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = tuple(os.path.join(HERE, "tests", f) for f in ("test_c29.py", "test_run_c29.py"))
@@ -127,7 +134,7 @@ class Folder:
     """data/c29, or a test's own folder."""
 
     def __init__(self, root):
-        self.root = root
+        self.root, self.whole = root, set()
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
@@ -137,11 +144,13 @@ class Folder:
         path = self.path(name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         part = f"{path}.{os.getpid()}.part"
-        if name.endswith(".pt"):
-            torch.save(value, part)
-        else:
-            with open(part, "w") as f:
-                json.dump(value, f, indent=1)
+        with open(part, "wb") as f:
+            if name.endswith(".pt"):
+                torch.save(value, f)
+            else:
+                f.write(json.dumps(value, indent=1).encode())
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(part, path)
 
     def read(self, name):
@@ -151,7 +160,35 @@ class Folder:
             return json.load(f)
 
     def has(self, name):
-        return os.path.exists(self.path(name))
+        """Is the file there & whole? One cut short (a copy that was interrupted) counts as missing."""
+        try:
+            stat = os.stat(self.path(name))
+        except FileNotFoundError:
+            return False
+        key = (name, stat.st_size, stat.st_mtime_ns)
+        if key not in self.whole:
+            try:
+                if name.endswith(".pt"):  # a zip file with a checksum per part
+                    with zipfile.ZipFile(self.path(name)) as z:
+                        good = z.testzip() is None
+                else:
+                    self.read(name)
+                    good = True
+            except (zipfile.BadZipFile, ValueError, EOFError, OSError):
+                good = False
+            if not good:
+                return False
+            self.whole.add(key)
+        return True
+
+    # For the two files that must not be lost: a copy next to each, written after it.
+    def write_twice(self, name, value):
+        self.write(name, value)
+        self.write("copy_of_" + name, value)
+
+    def read_twice(self, name):
+        """None if neither is there & whole."""
+        return next((self.read(n) for n in (name, "copy_of_" + name) if self.has(n)), None)
 
 
 # --- jobs ------------------------------------------------------------------------------------------
@@ -337,19 +374,41 @@ class Failed(Exception):
 
 
 class Runner:
-    def __init__(self, root, processes, max_hours, pilot=PILOT, full=FULL, tests=TESTS):
-        self.folder, self.processes, self.tests = Folder(root), processes, tests
-        self.max_hours = min(max_hours, TOTAL_CAP / DOLLARS_PER_HOUR - SETUP_HOURS)  # never above the cap
+    def __init__(self, root, cores, dollars_per_hour, max_hours, pilot=PILOT, full=FULL, tests=TESTS):
+        self.folder, self.cores, self.price, self.max_hours, self.tests = Folder(root), cores, dollars_per_hour, max_hours, tests
         self.pilot_plan, self.full_plan = pilot, full
         os.makedirs(root, exist_ok=True)
         for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
             os.environ[name] = "1"  # the job processes inherit it: one thread each
-        # Hours already spent count too, also those of a run that was stopped before.
-        self.before = self.folder.read("spent.json")["hours"] if self.folder.has("spent.json") else 0.0
-        self.began = time.time()
+        self.began, self.problem = time.time(), None
+        self.before = self.folder.read_twice("spent.json")
+        if self.before is None:
+            self.before = {"hours": 0.0, "dollars": 0.0, "machines": []}
+            if any(os.path.exists(self.folder.path(x)) for x in ("pilot", "full", "spent.json", "copy_of_spent.json")):
+                self.problem = ("there are results but no readable spent.json, so nobody knows what was spent. Write it by hand: "
+                                '{"hours": ..., "dollars": ..., "machines": []}')
+        machine = socket.gethostname()
+        if machine not in self.before["machines"]:  # its setup, before this program started, was paid for too
+            self.before = {"hours": self.before["hours"] + SETUP_HOURS, "dollars": self.before["dollars"] + SETUP_HOURS * dollars_per_hour,
+                           "machines": [*self.before["machines"], machine]}
+
+    def elapsed(self):
+        return (time.time() - self.began) / 3600
 
     def spent(self):
-        return self.before + (time.time() - self.began) / 3600
+        """Hours so far, on all machines."""
+        return self.before["hours"] + self.elapsed()
+
+    def paid(self):
+        """Dollars so far, on all machines, each at its own price."""
+        return self.before["dollars"] + self.elapsed() * self.price
+
+    def left(self):
+        """Hours that may still be used: --max-hours & the $100, whichever ends first."""
+        return min(self.max_hours - self.spent(), (TOTAL_CAP - self.paid()) / self.price)
+
+    def note_spending(self):
+        self.folder.write_twice("spent.json", {"hours": self.spent(), "dollars": self.paid(), "machines": self.before["machines"]})
 
     def status(self, line):
         with open(self.folder.path("status.txt"), "a") as f:
@@ -359,7 +418,7 @@ class Runner:
     def do(self, plan, jobs, label):
         """All jobs that aren't done yet, the longest first. A job that crashes is tried once more."""
         todo = sorted((j for j in jobs if not self.folder.has(j.file(plan))), key=lambda j: -seconds(plan, j, self.rates()))
-        self.status(f"{plan.stage} {label}: {len(todo)} of {len(jobs)} jobs to do, {self.spent():.2f} h spent")
+        self.status(f"{plan.stage} {label}: {len(todo)} of {len(jobs)} jobs to do, {self.spent():.2f} h & ${self.paid():.2f} spent")
         for attempt in (1, 2):
             crashed = self.attempt(plan, todo)
             if not crashed:
@@ -376,7 +435,7 @@ class Runner:
 
     def pool(self):
         # "spawn": a forked copy of a process that has used torch can hang.
-        return ProcessPoolExecutor(self.processes, mp_context=multiprocessing.get_context("spawn"))
+        return ProcessPoolExecutor(self.cores, mp_context=multiprocessing.get_context("spawn"))
 
     def attempt(self, plan, jobs):
         """Runs the jobs; returns the crashed ones as (job, reason). Out of time: kills what runs & stops."""
@@ -392,13 +451,13 @@ class Runner:
                     why = "the process pool broke"
                 if why:
                     crashed.append((futures[future], why))
-            self.folder.write("spent.json", {"hours": self.spent()})
-            if self.spent() > self.max_hours and waiting:
+            self.note_spending()
+            if self.left() < 0 and waiting:
                 running = list(pool._processes.values())
                 pool.shutdown(wait=False, cancel_futures=True)
                 for p in running:
                     p.terminate()
-                raise Stopped(f"STOPPED by gate 6: out of time, {self.spent():.1f} h spent, limit {self.max_hours:.1f} h")
+                raise Stopped(f"STOPPED by gate 6: out of time or money, {self.spent():.1f} h & ${self.paid():.2f} spent, limits {self.max_hours:.1f} h & ${TOTAL_CAP:.0f}")
         pool.shutdown()
         return [(j, why) for j, why in crashed if not self.folder.has(j.file(plan))]
 
@@ -406,15 +465,21 @@ class Runner:
     def rates(self):
         return self.folder.read("speed.json")
 
-    def estimate(self, plan, jobs=None):
+    def estimate(self, plan, cores=None):
         """Hours from now for what a plan still lacks, with MARGIN."""
-        steps = [jobs] if jobs is not None else [start_jobs(plan), record_jobs(plan), train_jobs(plan), score_jobs(plan)]
+        steps = [start_jobs(plan), record_jobs(plan), train_jobs(plan), score_jobs(plan)]
         return MARGIN * sum(finish_hours([seconds(plan, j, self.rates()) for j in step if not self.folder.has(j.file(plan))],
-                                         self.processes) for step in steps)
+                                         cores or self.cores) for step in steps)
+
+    def fits_reference(self, plan):
+        """Would the plan stay within gate 6 on the machine the sizes were agreed for?"""
+        cores, price = REFERENCE
+        return self.estimate(plan, cores) * price <= LIMITS["dollars"]
 
     def make_room(self, hours, what):
-        if self.spent() + hours > self.max_hours:
-            raise Stopped(f"STOPPED by gate 6: {what} needs about {hours:.1f} h, {self.spent():.1f} h are spent, limit {self.max_hours:.1f} h")
+        if hours > self.left():
+            raise Stopped(f"STOPPED by gate 6: {what} needs about {hours:.1f} h, but only {self.left():.1f} h are left "
+                          f"({self.spent():.1f} h & ${self.paid():.2f} spent, limits {self.max_hours:.1f} h & ${TOTAL_CAP:.0f})")
 
     # --- stages ---
     def test(self):
@@ -435,17 +500,17 @@ class Runner:
             raise Failed(f"the tests must all run & pass on this machine first ({n}); see tests.txt")
 
     def speed(self):
-        if not self.folder.has("speed.json"):
+        if not self.folder.has("speed.json") or self.rates().get("cores", self.cores) != self.cores:
             with self.pool() as pool:
-                found = list(pool.map(speeds, range(self.processes)))
-            self.folder.write("speed.json", {k: float(np.mean([f[k] for f in found])) for k in found[0]})
+                found = list(pool.map(speeds, range(self.cores)))
+            self.folder.write("speed.json", {**{k: float(np.mean([f[k] for f in found])) for k in found[0]}, "cores": self.cores})
         self.status("speed: " + ", ".join(f"{k} {v:.0f}" for k, v in self.rates().items()) + " per second & process")
 
     def stage(self, plan):
         if not self.folder.has("speed.json"):
             self.speed()
         hours = self.estimate(plan)
-        self.status(f"{plan.stage}: about {hours:.1f} h to go, ${hours * DOLLARS_PER_HOUR:.2f} at ${DOLLARS_PER_HOUR} an hour")
+        self.status(f"{plan.stage}: about {hours:.1f} h to go, ${hours * self.price:.2f} at ${self.price} an hour on {self.cores} cores")
         self.make_room(hours, f"the {plan.stage}")
         self.do(plan, start_jobs(plan), "starting policies")
         weak = [s for s in range(plan.seeds) if self.folder.read(Job("start", s).file(plan))["success"] < plan.start_limit]
@@ -479,14 +544,14 @@ class Runner:
             self.do(plan, score_jobs(plan), "scores after doubled practice")
             found = compute_gates(self.folder, plan)
         full, hours, width = self.size_full_run(plan, "" if found["3, arm 7"]["pass"] else "arm 7 had not finished learning")
-        dollars = hours * DOLLARS_PER_HOUR
+        dollars = hours * self.price
         found["6"] = {"what": f"cost of the full run with {full.pucks} pucks, $", "value": round(dollars, 2),
-                      "limit": f"<= {LIMITS['dollars']:.0f}, & its {hours:.1f} h fit into the {self.max_hours - self.spent():.1f} h left",
+                      "limit": f"<= {LIMITS['dollars']:.0f}, & its {hours:.1f} h fit into the {self.left():.1f} h left",
                       "pass": bool(self.affordable(hours))}
         found["7"] = {"what": f"predicted half-width of the main interval with {full.pucks} pucks, points", "value": round(width, 1),
                       "limit": f"<= {LIMITS['half-width']}, with as many pucks as gate 6 allows", "pass": bool(width <= LIMITS["half-width"])}
         stops = [n for n, g in found.items() if not g["pass"] and n != "3, arm 7"]
-        self.folder.write("gates.json", {"gates": found, "all pass": not stops, "full plan": asdict(full)})
+        self.folder.write_twice("gates.json", {"gates": found, "all pass": not stops, "full plan": asdict(full)})
         for n, g in found.items():
             self.status(f"gate {n} {'passed' if g['pass'] else 'FAILED'}: {g['what']}: {g['value']} (limit {g['limit']})")
         if full.no_search:
@@ -496,12 +561,13 @@ class Runner:
 
     def if_it_fits(self, longer, plan):
         """The pilot plan with more practice if that & the full run it leads to can be paid, else the plan as it is."""
-        extra, full = self.estimate(longer), self.estimate(replace(self.full_plan, long3=longer.long3, long7=longer.long7))
-        fits = full * DOLLARS_PER_HOUR <= LIMITS["dollars"] and self.spent() + extra + full <= self.max_hours
+        after = replace(self.full_plan, long3=longer.long3, long7=longer.long7)
+        extra, full = self.estimate(longer), self.estimate(after)
+        fits = full * self.price <= LIMITS["dollars"] and extra + full <= self.left() and self.fits_reference(after)
         return longer if fits else plan
 
     def affordable(self, hours):
-        return hours * DOLLARS_PER_HOUR <= LIMITS["dollars"] and self.spent() + hours <= self.max_hours
+        return hours * self.price <= LIMITS["dollars"] and hours <= self.left()
 
     def size_full_run(self, plan, no_search):
         """(the full plan, its hours, its predicted half-width in points). Pucks are added 8 at a time, which keeps
@@ -511,7 +577,7 @@ class Runner:
         full = replace(self.full_plan, long3=plan.long3, long7=1 if no_search else plan.long7, no_search=no_search)
         while half_width(gap, full) > LIMITS["half-width"]:
             more = replace(full, pucks=full.pucks + 8)
-            if not self.affordable(self.estimate(more)):
+            if not self.affordable(self.estimate(more)) or not self.fits_reference(more):
                 break
             full = more
         hours, width = self.estimate(full), half_width(gap, full)
@@ -522,15 +588,19 @@ class Runner:
                 return without
         return full, hours, width
 
+    def agreed_plan(self):
+        gates = self.folder.read_twice("gates.json")
+        if not gates or not gates["all pass"]:
+            raise Failed("the full run needs a gates.json in which every gate passed")
+        return Plan(**gates["full plan"])
+
     def full(self):
         """Refuses unless the gates' own file says that all of them passed."""
-        if not self.folder.has("gates.json") or not self.folder.read("gates.json")["all pass"]:
-            raise Failed("the full run needs a gates.json in which every gate passed")
-        self.stage(Plan(**self.folder.read("gates.json")["full plan"]))
+        self.stage(self.agreed_plan())
         self.status("full done")
 
     def report(self):
-        plan = Plan(**self.folder.read("gates.json")["full plan"])
+        plan = self.agreed_plan()
         text = write_report(self.folder, plan, self)
         with open(self.folder.path("report.md"), "w") as f:
             f.write(text)
@@ -540,7 +610,8 @@ class Runner:
         if self.tests:
             self.test()
         self.speed()
-        if not (self.folder.has("gates.json") and self.folder.read("gates.json")["all pass"]):
+        gates = self.folder.read_twice("gates.json")
+        if not gates or not gates["all pass"]:
             self.pilot()
             self.gates()
         self.full()
@@ -748,13 +819,15 @@ def what_would_settle(gap, plan, runner):
         if half_width(gap, bigger) <= 5:
             hours = runner.estimate(bigger)
             return (f"To settle it (an interval of ±5 points): a fresh run of about {bigger.pucks} pucks & {bigger.seeds} seeds, "
-                    f"{hours:.0f} h, ${hours * DOLLARS_PER_HOUR:.0f}.")
+                    f"{hours:.0f} h, ${hours * self.price:.0f}.")
     return "Even 40 times as many pucks would not give an interval of ±5 points."
 
 
 def finish(runner, stage):
     """Runs a stage; whatever happens, the status file ends in one clear line. Returns the exit code."""
     try:
+        if runner.problem:
+            raise Failed(runner.problem)
         getattr(runner, stage)()
     except Stopped as stop:
         runner.status(str(stop))
@@ -765,7 +838,8 @@ def finish(runner, stage):
         runner.status(f"FAILED: {e}" if isinstance(e, Failed) else f"FAILED: {type(e).__name__}: {e}")
         return 1
     finally:
-        runner.folder.write("spent.json", {"hours": runner.spent()})
+        if not runner.problem:
+            runner.note_spending()
     runner.status("done report" if stage in ("auto", "report") else f"done {stage}")
     return 0
 
@@ -774,10 +848,11 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("stage", choices=("auto", "test", "speed", "pilot", "gates", "full", "report"))
     p.add_argument("--max-hours", type=float, required=True, help="for the whole run, earlier starts included")
-    p.add_argument("--processes", type=int, default=CORES)
+    p.add_argument("--cores", type=int, required=True, help="processes at once, one thread each")
+    p.add_argument("--dollars-per-hour", type=float, required=True, help="price of this machine")
     p.add_argument("--folder", default=os.path.join("data", "c29"))
     a = p.parse_args(argv)
-    raise SystemExit(finish(Runner(a.folder, a.processes, a.max_hours), a.stage))
+    raise SystemExit(finish(Runner(a.folder, a.cores, a.dollars_per_hour, a.max_hours), a.stage))
 
 
 if __name__ == "__main__":
