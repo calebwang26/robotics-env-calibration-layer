@@ -338,6 +338,7 @@ class Settings:
     max_kl: float = 0.03      # stop a round's updates once the policy has changed this much
     std: tuple = (0.3, 0.3, 0.4)  # how randomly it tries at first, per action
     chunk: int = 64           # episodes simulated at once when each has its own world
+    entropy: float = 0.0      # a bonus for staying random (C30's dev runs only; 0 changes nothing)
 
 
 RATE_END = 0.05
@@ -385,10 +386,13 @@ def ppo(policy, critic, optimizer, batch, settings, generator):
     for _ in range(settings.epochs):
         kls = []
         for i in torch.randperm(len(obs), generator=generator).split(settings.minibatch):
-            log_prob = policy(obs[i]).log_prob(actions[i]).sum(1)
+            chances = policy(obs[i])
+            log_prob = chances.log_prob(actions[i]).sum(1)
             ratio = (log_prob - old[i]).exp()
             gain = torch.minimum(ratio * advantage[i], ratio.clamp(1 - settings.clip, 1 + settings.clip) * advantage[i])
             loss = -gain.mean() + 0.5 * (critic(obs[i])[:, 0] - returns[i]).pow(2).mean()
+            if settings.entropy:
+                loss = loss - settings.entropy * chances.entropy().sum(1).mean()
             optimizer.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_([*policy.parameters(), *critic.parameters()], 1.0)
