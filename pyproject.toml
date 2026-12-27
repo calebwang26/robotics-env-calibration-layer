@@ -32,6 +32,10 @@ explicit = true
 dev = [
     "pytest>=9.2.0",
 ]
+slide = [
+    "drake>=1.60 ; sys_platform != 'win32'",
+    "gymnasium-robotics>=1.4.3",
+]
 
 # `uv run python -m pytest` finds the tests & can import the repo's packages.
 [tool.pytest.ini_options]
