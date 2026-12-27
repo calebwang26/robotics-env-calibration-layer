@@ -80,7 +80,16 @@ The logic is written & tested against a stand-in (`rig.pushes.run_push`). **Not 
 
 A box so light that it slides below 0.05 N (50 g at friction 0.1) would never be "touched"; the search then stops with an error.
 
-### Placement rules found while testing
+### Markers, lights & camera
+
+Decided by the owner, 2026-12-26, before any part was tried:
+
+- **Box:** ArUco 4x4 marker, 40 mm black square, 56 mm with its white edge. **Carriage:** a second one, 30 mm (42 mm with its edge). Printed on matte paper at 100% & glued flat, no clear tape. Measure the black square & put that in `rig.toml`; weigh the box with its marker on.
+- **Lights:** two, at the side of the picture, one near the top & one near the bottom.
+- **Camera:** fixed about 65 cm above the table, focus & exposure locked, with the whole push, both markers & both lights in view.
+- Still open: pushing along X or Y, whichever keeps the beam from hiding the markers.
+
+Rules found while testing:
 
 - **Lights at the side** of the picture, one near the top & one near the bottom. At the middle, a box pushed along Y covered one, & those recordings were refused.
 - **The whole push in the picture**, marker included, with room to spare: a box pushed out of view is refused too.

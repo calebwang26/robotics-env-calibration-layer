@@ -34,10 +34,11 @@ top_speed = 0.2               # m/s
 [camera]
 calibration = "camera.json"
 lights = [[640, 40, 6], [640, 680, 6]]   # pixels: x, y, radius; a disc inside each light
-# A second marker, moving with the carriage. Optional, but it gives a better start time.
-# carriage_marker = 3
-# carriage_marker_mm = 30.0
-# carriage_marker_height_mm = 60.0
+# A second marker, moving with the carriage: a better start time, & the only way to measure a gap
+# between rod & box at the start. Without one, delete these three lines.
+carriage_marker = 3
+carriage_marker_mm = 30.0
+carriage_marker_height_mm = 60.0   # above the table, measured
 
 [force]
 calibration = "force.json"
