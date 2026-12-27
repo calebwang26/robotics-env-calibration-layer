@@ -423,14 +423,14 @@ def engines(pool, n=20):
 
 
 # --- cost -----------------------------------------------------------------------------------------------------
-# ms per practice push & core, learning included: C24's own training on a c8g.16xlarge with 64 processes, by kind of
-# arm (its scans are not lighter than boxes). Drake: `speed` on the Mac, times 1.5 for a slower, full machine.
-MS = {"one world": 1.6, "many worlds": 1.75, "many worlds + test pushes": 2.05}
-B, LONG = 250_000, 1_000_000         # practice pushes: arms with one or nearly one world; arms with many
+# ms per practice push & core, learning included, & per Drake shove: run_c30's speed check on a 32-core ARM spot
+# machine, 2026-12-27, next to 8 other busy processes, so rather slow.
+MS = {"one world": 2.23, "many worlds": 2.14, "many worlds + test pushes": 2.55}
+B = LONG = 1_000_000                 # practice pushes, the same for every arm
 PLAN = [("1 uncalibrated", "one world", B), ("2 randomized", "many worlds", LONG), ("3 search only", "many worlds", LONG),
         ("4 randomized + test pushes", "many worlds + test pushes", LONG), ("5 calibrated", "one world", B),
         ("6 ceiling", "one world", B), ("2b randomized, knows the size", "many worlds", LONG)]
-STARTS, TARGETS, CORES, DOLLARS = 1_000_000, 100, 64, 2.55
+STARTS, TARGETS, CORES, DOLLARS = 1_000_000, 100, 32, 0.50
 
 
 def speed():
@@ -452,7 +452,7 @@ def speed():
     print(f"Drake {1e3 * (time.perf_counter() - clock) / n:.0f} ms per shove, waiting for rest")
 
 
-def cost(pushes, drake_ms=50.0):
+def cost(pushes, drake_ms=89.0):
     """pushes: per episode. Practice is counted in pushes & every test goes on to 3, so it hardly matters here."""
     print("| | boxes x seeds | trainings | core-hours | hours | dollars |\n|---|---|---|---|---|---|")
     total = 0.0

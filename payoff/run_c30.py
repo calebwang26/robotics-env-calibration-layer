@@ -71,7 +71,7 @@ class Plan:
     boxes: int = PILOT_BOXES
     seeds: int = 3
     start_practice: int = 1_000_000   # pushes
-    short: int = 250_000          # arms 1, 5 & 6
+    short: int = 1_000_000        # arms 1, 5 & 6: the same, see "Changed" in the rules
     long: int = 1_000_000         # arms 2, 2b, 3 & 4
     targets: int = 100            # per policy & engine
     extra: int = 2                # pushes after the planned ones, report only

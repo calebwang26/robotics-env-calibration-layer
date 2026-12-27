@@ -6,7 +6,7 @@ Written 2026-12-26 by a coding agent, before any scored run. Nothing here has pu
 - A small policy learns to shove a boxed shop product to a target with **2 pushes** & one look in between. It practises in MuJoCo & is tested in Drake.
 - **A. Search only against randomized** (no test pushes) & **B. calibrated against randomized with the same test pushes.**
 - Wrong weight & wrong friction cost about the same here (1.5x off: about 10 cm either way with one push). A center of mass taken to be in the middle costs 2 cm.
-- Pilot: 8 boxes. Full: 64 boxes, 3 seeds. About $27, at most $35.
+- Pilot: 8 boxes. Full: 64 boxes, 3 seeds, or more by gate 7. About $20 on a 32-core spot machine, at most $35.
 - **A rough check without training suggests that neither A nor B will show a clear winner** ("Measured"). The clear effect there is the test pushes themselves.
 
 **Question.** Starting from the same trained policy, does more practice in a simulator set to an object's *looked-up or guessed* numbers (no test pushes) beat practice in a randomized one? And with test pushes, does practice in a calibrated simulator beat a randomized policy that sees the same pushes? Tested in a different physics engine.
@@ -73,15 +73,15 @@ All continue from the same starting policy of their seed, which practised on ran
 | arm | practises in | pushes |
 |---|---|---|
 | 0 start | nothing more | - |
-| 1 uncalibrated | one default for all boxes: 0.45 kg, friction 0.33, centered | 250,000 |
+| 1 uncalibrated | one default for all boxes: 0.45 kg, friction 0.33, centered | 1 million |
 | 2 randomized | weight evenly (log) from 0.03 to 3 kg; friction from Part B's default & its spread; center of mass, std 7% | 1 million |
 | 2b randomized, knows the size | as 2, but weight = size x density, median 313 kg/m³, log std 0.92 (B36's 88 products) | 1 million |
 | **3 search only** | as 2, but weight from Part B's guess & friction from the table, **each with its stated spread** | 1 million |
 | 4 randomized + test pushes | as 2, & the policy reads 5 test pushes on its box | 1 million |
-| 5 calibrated | fitted to the same 5 test pushes (6 searches, the best match kept), then 10% spread. **The fit starts from arm 2's ranges, not from Part B** | 250,000 |
-| 6 ceiling | true numbers | 250,000 |
+| 5 calibrated | fitted to the same 5 test pushes (6 searches, the best match kept), then 10% spread. **The fit starts from arm 2's ranges, not from Part B** | 1 million |
+| 6 ceiling | true numbers | 1 million |
 
-- **Arms 2, 3 & 4 differ only in what they know,** & get the same practice. Arm 5 knows exactly what arm 4 knows.
+- **All arms get the same practice, 1 million pushes** (see "Changed"), so arms 1 to 6 differ only in what they know. Arm 5 knows exactly what arm 4 knows.
 - **Test pushes:** the same 5 for every box, 1, 2, 4, 8 & 16 N in fixed directions, a little off-center, each from the same start, filmed in Drake with 2 mm & 1 degree of noise. The MuJoCo scores use the same films. Never chosen by a score.
 - **The ceiling practises in MuJoCo.** Practice in Drake would take about 40 times as long per push. So arm 6 also pays for the engine gap.
 
@@ -195,15 +195,26 @@ In C24's saved scores, differences between arms varied by 18 to 24 points from o
 
 ## Time & cost
 
-`bench_c30 cost`. Practice: 1.6 to 2.05 ms per push & core, C24's own training on this machine with 64 processes. Drake: 34 ms per shove on the Mac, 50 assumed.
+Speeds measured by the runner's own check on a 32-core ARM spot machine, $0.50 an hour (2026-12-27), next to 8 other busy processes, so rather slow. Per practice push & core, learning included: 2.23 ms with one world, 2.14 with many, 2.55 with test pushes. Drake: 89 ms per shove.
 
-| | trainings | core-hours | hours on c8g.16xlarge | dollars |
-|---|---|---|---|---|
-| pilot | 198 | 64 | 2.5 | 6.27 |
-| full | 1,344 | 463 | 8.3 | 21.13 |
-| **both** | | | | **about 27** |
+The runner's estimate from these speeds, its 20% margin included (a fit is taken to last 20 s; `bench_c30 cost` gives a rougher one without the margin):
 
-The runner puts 20% on top of what it measures on the rented machine: about $33 of the $35. **If that machine is about 10% slower than assumed, gate 8 stops the run before the pilot.** Doubling the four long arms (gate 4) would add about $20, so at $2.55 an hour a failed gate 4 most likely ends the run. A cheaper machine changes no gate or limit, only what fits into the $35 (gate 7's table, gate 4's doubling).
+| | trainings | hours on 32 cores | dollars |
+|---|---|---|---|
+| pilot | 198 | 6.0 | 2.98 |
+| full, 64 boxes x 3 seeds | 1,344 | 32.6 | 16.32 |
+| setup | | 0.4 | 0.20 |
+| **together** | | **39.0** | **19.50** |
+
+Gate 7's table at this price, pilot & setup included:
+
+| boxes | 3 seeds | 5 seeds | 6 seeds |
+|---|---|---|---|
+| 64 | $19.50, 39 h | $30.14, 60 h | $35.46, does not fit |
+| 96 | $27.48, 55 h | $43.44, does not fit | $51.42, does not fit |
+| 122 | $34.27, 69 h | $54.44, does not fit | $64.65, does not fit |
+
+With 122 boxes only $0.73 is left. Doubling the four long arms (gate 4) would bring 64 boxes & 3 seeds to about $31. **On the 64-core machine at $2.55 an hour the run no longer fits:** about $53 at these speeds. A cheaper machine changes no gate or limit, only what fits into the $35 (gate 7's table, gate 4's doubling).
 
 **If the machine is lost,** the same command goes on from a copy of the results folder on another one. Files that are missing or cut short are made again with the same random numbers.
 
@@ -276,3 +287,11 @@ That Drake counts was the author's choice, made in the same commit, before the r
 The differences between the last four are within luck. The rough check under "Measured" used the first version for its arm 5, so it may have been a little too hard on arm 5.
 
 **The size of the full run, 2026-12-26,** before the pilot: gate 7 may now take a larger size if the price allows. Decided from spreads & price only.
+
+**Practice, 2026-12-27.** Every arm now practises 1 million pushes. Before, arms 1, 5 & 6 had 250,000, since they practise in one world or nearly one. Decided from the unscored `dev` run on 4 made-up boxes & 3 seeds, before any scored run:
+
+- The starting policies reach 99, 98 & 99% on 500 fresh targets, so gate 0's 80% is no worry.
+- **Arm 5 was still learning at 250,000.** Its curve, % within 2 cm in practice, mean of 12 trainings: 23.6, 56.8, 69.4, 73.6, 79.4, 80.7, 81.7, 83.9, 86.2, 86.6. The last two checks are 3.6 points above the two before; gate 4 allows 3, & would have stopped the pilot.
+- With equal practice, "arm 5 got less practice" can't explain a result either.
+
+Gate 4 & its limit are unchanged.
