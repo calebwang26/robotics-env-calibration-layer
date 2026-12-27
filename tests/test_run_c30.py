@@ -17,7 +17,7 @@ from payoff import run_c30 as r  # noqa: E402
 TINY = r.Plan(pushes=r.PILOT.pushes, extra=1, boxes=2, seeds=1, start_practice=512, short=512, long=512, targets=2, start_targets=16, checks=4,
               check_episodes=1, last_episodes=1, bank=64, start_limit=0.0)
 TINY_FULL = replace(TINY, stage="full")
-EASY = {"ceiling": -1, "weight": -101, "room": -101, "last fifth": 101, "reads": -101, "fit": 1e9, "good fits": 0,
+EASY = {"wanted half-width": -1, "ceiling": -1, "weight": -101, "room": -101, "last fifth": 101, "reads": -101, "fit": 1e9, "good fits": 0,
         "half-width": 1e9, "dollars": 35.0, "control": 101}
 MS = {"one": 1.0, "many": 1.0, "films": 1.0, "drake": 1.0, "fit": 1.0}
 
@@ -219,6 +219,28 @@ def test_doubling_is_once_for_all_four_and_only_if_it_fits(finished, tmp_path, m
             with pytest.raises(r.Stopped, match="gate 4"):
                 runner.gates()
             assert not calls
+
+
+def test_the_size_is_chosen_from_spreads_and_price_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(r, "LIMITS", {**EASY, "wanted half-width": 7, "half-width": 9})
+    rng = np.random.default_rng(0)
+    noise = rng.normal(0, 0.25, (8, 1)) + rng.normal(0, 0.01, (8, 3))
+    noise = (noise - noise.mean()) * 0.25 / noise.mean(1).std(ddof=1)
+
+    def chosen(price, spread=1.0, mean=0.0):
+        runner = r.Runner(str(tmp_path), 64, price, 1e6, tests=())
+        runner.folder.write("speed.json", {"machine": r.this_machine(), "cores": 64, "ms": {**MS, "one": 1.6, "many": 1.75, "films": 2.05, "drake": 50}})
+        runner.ledger = [{"machine": "x", "dollars per hour": price, "hours": 0.0}]
+        runner.before, runner.began = 0.0, r.time.time()
+        return runner.size({"A": spread * noise + mean, "B": spread * noise / 2 - mean}, r.FULL)
+    plan, table = chosen(2.55)
+    assert (plan.boxes, plan.seeds) == (64, 3) and len(table) == 9
+    assert chosen(2.55, mean=0.3) == (plan, table)                      # who is ahead changes nothing
+    assert table[0]["A"] == pytest.approx(196 * 0.25 / 8, abs=0.3)
+    plan, table = chosen(0.1, 1.35)                                    # cheap: a larger size, the cheapest that does it
+    assert (plan.boxes, plan.seeds) == (96, 3) and table[0]["A"] > 7 >= table[3]["A"]
+    plan, table = chosen(2.55, 1.35)                                   # it does not fit: the first rule, ±9
+    assert (plan.boxes, plan.seeds) == (64, 3) and not table[3]["fits"] and table[0]["A"] <= 9
 
 
 def test_verdicts_and_advice_are_the_rules():

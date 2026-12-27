@@ -159,36 +159,36 @@ class Bank:
 
 
 # --- arm 5's fit ------------------------------------------------------------------------------------------------
-SCREEN, STARTS, TRIES = 1000, 4, 300
+STARTS, TRIES = 6, 300
 
 
 class FitFrom(MapCalibrator):
-    """C7's fit with C8's polish, searching from a given point (`at`, in search units) with small first steps."""
-    at = None
+    """C7's fit with C8's polish. The first search starts in the middle of what is known, every other one (seed not a
+    multiple of 100) at a point drawn from it."""
 
     def start(self, estimate):
-        return self.at, np.full(4, 0.04)
+        middle, step = super().start(estimate)
+        if self.seed % 100 == 0:
+            return middle, step
+        mean, std = self.prior(estimate)
+        drawn = mean + std * np.random.default_rng([3003, self.seed]).standard_normal(4)
+        return np.clip((drawn - self.low) / self.span, 0.01, 0.99), step
 
 
-def fit(sim, pushes, seed, screen=SCREEN, starts=STARTS, tries=TRIES):
-    """Weight, friction & center of mass from the filmed test pushes. One search often gets stuck, as hard shoves
-    end very differently for nearly the same numbers. So: score `screen` worlds drawn from arm 4's ranges, search on from the best
-    `starts`, keep the one that explains the films best. It knows nothing arm 4 doesn't."""
+def fit(sim, pushes, seed, starts=STARTS, tries=TRIES):
+    """Weight, friction & center of mass from the filmed test pushes. One search often gets stuck, as hard shoves end
+    very differently for nearly the same numbers, so several start apart & the best match wins. What is known at the
+    start are arm 4's ranges, so it knows nothing arm 4 doesn't."""
     as_share = lambda s: math.sqrt(math.expm1(s * s))  # noqa: E731  a log std as a share of the median
     kg, wide = math.sqrt(FLAT[0] * FLAT[1]), math.log(FLAT[1] / FLAT[0]) / math.sqrt(12)
     said = {"mass": (kg, kg * as_share(wide), "kg"),
             "friction": (DEFAULT["friction"], DEFAULT["friction"] * as_share(FRICTION_LOG_STD), "dimensionless"),
             "com_x": (0.0, COM_STD * sim.size[0], "m"), "com_y": (0.0, COM_STD * sim.size[1], "m")}
-    know = ObjectEstimate(id="box", dimensions_m=sim.size, params={n: ParamEstimate(m, s, u, "default") for n, (m, s, u) in said.items()})
-    first = FitFrom(sim, tries, seed)
-    (mean, std), loss = first.prior(know), first.objective(know, pushes)
-    units = np.clip((mean + std * np.random.default_rng([3003, seed]).standard_normal((screen, 4)) - first.low) / first.span, 0.01, 0.99)
-    scores = np.concatenate([first.score(u, loss, pushes) for u in np.array_split(units, math.ceil(screen / 64))])
+    known = ObjectEstimate(id="box", dimensions_m=sim.size, params={n: ParamEstimate(m, s, u, "default") for n, (m, s, u) in said.items()})
     best = None
-    for k, i in enumerate(np.argsort(scores)[:starts]):
+    for k in range(starts):
         search = FitFrom(sim, tries, 100 * seed + k, polish=True)
-        search.at = units[i]
-        found = search(know, pushes)
+        found = search(known, pushes)
         if best is None or search.best_loss < best[0]:
             best = search.best_loss, {n: p.mean for n, p in found.params.items()}
     return best[1]

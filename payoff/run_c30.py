@@ -24,6 +24,7 @@ that order; `Runner.do` hands them to one process each. The shape is C29's runne
 """
 
 import argparse
+import heapq
 import json
 import math
 import multiprocessing
@@ -50,10 +51,11 @@ from payoff.metrics import SUCCESS_RADIUS
 ENGINES = ("drake", "mujoco")
 # The gates' limits, from the rules. No option changes them.
 LIMITS = {"ceiling": 60, "weight": 10, "room": 15, "last fifth": 3, "reads": 10, "fit": 0.15, "good fits": 7 / 8,
-          "half-width": 9, "dollars": 35.0, "control": 5}
+          "wanted half-width": 7, "half-width": 9, "dollars": 35.0, "control": 5}
 MARGIN = 1.2                  # on every estimate
 NEW_MACHINE_HOURS = 0.4
-MAX_BOXES = 120               # in the full run: 64 & up to 56 spare ones
+MAX_BOXES = 122               # in the full run: 64 & up to 58 spare ones
+TABLE_BOXES, TABLE_SEEDS = (64, 96, 122), (3, 5, 6)   # the sizes gates.json shows with their precision & price
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = tuple(os.path.join(HERE, "tests", f) for f in ("test_bench_c30.py", "test_shove_train.py", "test_run_c30.py"))
 TWICE = ("spent.json", "gates.json", "speed.json")
@@ -575,21 +577,41 @@ class Runner:
                 self.do(plan, train_jobs(plan), "doubled practice")
                 self.do(plan, score_jobs(plan), "scores after doubled practice")
                 found = compute_gates(self.folder, plan)
-        gaps = [difference(self.folder, plan, a, b, "drake") for a, b in (("3", "2"), ("5", "4"))]
-        full = replace(self.full_plan, long=plan.long)
-        width = lambda p: max(half_width(g, p) for g in gaps)  # noqa: E731
-        while width(full) > LIMITS["half-width"] and full.boxes + 8 <= MAX_BOXES and self.fits(self.estimate(replace(full, boxes=full.boxes + 8))):
-            full = replace(full, boxes=full.boxes + 8)
+        # From here on only the spreads of the differences & the price count, never which arm is ahead.
+        gaps = {name: difference(self.folder, plan, a, b, "drake") for name, a, b in (("A", "3", "2"), ("B", "5", "4"))}
+        full, sizes = self.size(gaps, replace(self.full_plan, long=plan.long))
+        width = lambda p: max(half_width(g, p) for g in gaps.values())  # noqa: E731
         hours = self.estimate(full)
         found["7"] = {"what": f"the wider predicted half-width of the two comparisons with {full.boxes} boxes, points", "value": round(width(full), 1),
-                      "limit": f"<= {LIMITS['half-width']}", "pass": bool(width(full) <= LIMITS["half-width"])}
+                      "seeds": full.seeds, "limit": f"<= {LIMITS['half-width']}", "pass": bool(width(full) <= LIMITS["half-width"])}
         found["8"] = {"what": "pilot & full run together", "value": self.money(hours), "limit": f"<= ${LIMITS['dollars']:g}", "pass": bool(self.fits(hours))}
-        self.folder.write("gates.json", {"gates": found, "all pass": all(g["pass"] for g in found.values()), "full plan": asdict(full), "pilot plan": asdict(plan)})
+        self.folder.write("gates.json", {"sizes": sizes, "gates": found, "all pass": all(g["pass"] for g in found.values()), "full plan": asdict(full), "pilot plan": asdict(plan)})
+        for s in sizes:
+            self.status("size: {boxes} boxes, {seeds} seeds: A ±{A}, B ±{B} points, ${dollars}, {hours} h, {fits}".format(
+                **{**s, "fits": "fits" if s["fits"] else "does not fit"}))
         for n, g in found.items():
             self.status(f"gate {n} {'passed' if g['pass'] else 'FAILED'}: {g['what']}: {g['value']} (limit {g['limit']})")
         for n, g in found.items():
             if not g["pass"]:
                 raise Stopped(f"STOPPED by gate {n}: {g['what']}: {g['value']}, limit {g['limit']}")
+
+    def size(self, gaps, plan):
+        """(the full run's plan, the table of sizes). The cheapest size of the table that predicts at most ±7 points for
+        A & B & fits the money; if there is none, the first rule: 64 boxes & 3 seeds, 8 boxes more until ±9."""
+        width = lambda p: max(half_width(g, p) for g in gaps.values())  # noqa: E731
+        table, good = [], []
+        for boxes_, seeds in ((b, s) for b in TABLE_BOXES for s in TABLE_SEEDS):
+            p = replace(plan, boxes=boxes_, seeds=seeds)
+            hours = self.estimate(p)
+            table.append({"boxes": boxes_, "seeds": seeds, **{n: round(half_width(g, p), 1) for n, g in gaps.items()},
+                          "hours": round(hours, 1), "dollars": round(hours * self.price, 2), "fits": self.fits(hours)})
+            if self.fits(hours) and width(p) <= LIMITS["wanted half-width"]:
+                good.append((hours, p))
+        if good:
+            return min(good, key=lambda x: x[0])[1], table
+        while width(plan) > LIMITS["half-width"] and plan.boxes + 8 <= MAX_BOXES and self.fits(self.estimate(replace(plan, boxes=plan.boxes + 8))):
+            plan = replace(plan, boxes=plan.boxes + 8)
+        return plan, table
 
     def passed(self):
         if self.folder.damaged("gates.json"):
@@ -658,10 +680,10 @@ def seconds(plan, job, ms):
 
 def finish_hours(jobs, processes):
     """When the last job ends if each free process takes the longest job left."""
-    busy = np.zeros(processes)
+    busy = [0.0] * processes
     for t in sorted(jobs, reverse=True):
-        busy[busy.argmin()] += t
-    return float(busy.max()) / 3600
+        heapq.heapreplace(busy, busy[0] + t)
+    return max(busy) / 3600
 
 
 # --- numbers from the files ---------------------------------------------------------------------------------------

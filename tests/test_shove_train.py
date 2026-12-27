@@ -1,5 +1,7 @@
 """C30's learner (payoff/shove_train.py): the worlds, the inputs & the two engines behind one interface."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -75,3 +77,13 @@ def test_a_tipped_box_is_lost():
     assert np.isnan(box.state((0.1, 0.0, 0.3, 1.0))).all()
     fine = box.state((0.1, 0.2, 0.3, 0.0))
     assert fine[BOX_XY] == pytest.approx([0.1, 0.2]) and yaw_of(fine[BOX_QUAT]) == pytest.approx(0.3)
+
+
+def test_the_fit_does_not_get_stuck():
+    """A Rubik's cube, for which a single search ended at 1.8 times the weight."""
+    size, true = (0.057, 0.057, 0.057), {"friction": 0.25, "mass": 0.094, "com_x": -0.0096, "com_y": 0.004}
+    sim = st.BoxSim(size)
+    seen = st.film(sim, sim.model_with(true), 1, np.random.default_rng(7))[0]
+    found = st.fit(sim, replace(st.test_pushes(sim), seen=seen), 7)
+    assert found["mass"] == pytest.approx(true["mass"], rel=0.15)
+    assert found["mass"] * found["friction"] == pytest.approx(true["mass"] * true["friction"], rel=0.15)

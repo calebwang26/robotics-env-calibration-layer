@@ -78,7 +78,7 @@ All continue from the same starting policy of their seed, which practised on ran
 | 2b randomized, knows the size | as 2, but weight = size x density, median 313 kg/m³, log std 0.92 (B36's 88 products) | 1 million |
 | **3 search only** | as 2, but weight from Part B's guess & friction from the table, **each with its stated spread** | 1 million |
 | 4 randomized + test pushes | as 2, & the policy reads 5 test pushes on its box | 1 million |
-| 5 calibrated | fitted to the same 5 test pushes, then 10% spread. **The fit starts from arm 2's ranges, not from Part B** | 250,000 |
+| 5 calibrated | fitted to the same 5 test pushes (6 searches, the best match kept), then 10% spread. **The fit starts from arm 2's ranges, not from Part B** | 250,000 |
 | 6 ceiling | true numbers | 250,000 |
 
 - **Arms 2, 3 & 4 differ only in what they know,** & get the same practice. Arm 5 knows exactly what arm 4 knows.
@@ -119,7 +119,11 @@ Reported, deciding nothing: **4 minus 2 & 5 minus 3 (what test pushes are worth)
 4. **Flat curves in practice:** the mean of a curve's last two checks (90 & 100% of practice) is at most 3 points above that of the two before (70 & 80%), averaged per arm, for every arm; 500 episodes per check. If only arms 2, 2b, 3 or 4 fail & every other gate passes, all four get twice the practice, once, if the total stays within $35. Otherwise the run stops.
 5. **Arm 4 uses the pushes:** with another box's recordings it loses at least 10 points.
 6. **The fit works:** test pushes filmed in MuJoCo, where the truth is known in the same engine: weight x friction & weight each within 15% for at least 7 of 8 boxes.
-7. **Precise enough:** the intervals predicted for the full run, from the pilot's spreads, are at most ±9 points. If not, boxes are added from the spare ones, within the cost gate.
+7. **Precise enough:** the intervals of A & B predicted for the full run are at most ±9 points. **The size is chosen like this,** from the pilot's spreads & the machine's price only, never from which arm is ahead:
+   - `gates.json` lists the predicted intervals of A & B, hours & dollars for 64, 96 & 122 boxes with 3, 5 & 6 seeds.
+   - The full run takes the cheapest of these nine that predicts at most ±7 points for both & fits the $35 & `--max-hours`.
+   - If none does: 64 boxes & 3 seeds, with 8 more boxes at a time until ±9 is reached, as far as the money goes.
+   - Predicted half-width = 1.96 x sqrt(spread of box means² / boxes + spread of seed means² / seeds). Three seeds give only a rough idea of the second spread.
 8. **Cost:** pilot & full together at most $35 & within `--max-hours`, with 20% on top of every estimate. Hours on earlier machines count, each at its own price, plus 0.4 h per new machine. Checked before the pilot, before the full run & all the time.
 
 The pilot makes no claim about which arm is better. **If all gates pass, the full run starts by itself** (owner's go in advance). Any failure stops everything.
@@ -131,7 +135,7 @@ The pilot makes no claim about which arm is better. **If all gates pass, the ful
 | | boxes | seeds | targets per policy |
 |---|---|---|---|
 | pilot | 8 | 3 | 100 |
-| full | 64 | 3 | 100 |
+| full | 64, or more by gate 7 | 3, or more by gate 7 | 100 |
 
 In C24's saved scores, differences between arms varied by 18 to 24 points from object to object, & by 7 from seed to seed within an object. With 25 & 7, half of the seed part shared by all boxes (each seed has one starting policy): 1.96 x sqrt(0.25²/64 + 0.05²/3) = **about ±8 points.** So a true difference of about 12 points is found 80% of the time; one of 5 usually is not. With all 122 boxes it would be ±7, for twice the money. C24's 6 objects would have given ±21.
 
@@ -199,9 +203,13 @@ In C24's saved scores, differences between arms varied by 18 to 24 points from o
 | full | 1,344 | 463 | 8.3 | 21.13 |
 | **both** | | | | **about 27** |
 
-The runner puts 20% on top of what it measures on the rented machine: about $33 of the $35. **If that machine is about 10% slower than assumed, gate 8 stops the run before the pilot.** Doubling the four long arms (gate 4) would add about $20, so at $2.55 an hour a failed gate 4 most likely ends the run. A cheaper machine changes no size, gate or rule, only what fits into the $35.
+The runner puts 20% on top of what it measures on the rented machine: about $33 of the $35. **If that machine is about 10% slower than assumed, gate 8 stops the run before the pilot.** Doubling the four long arms (gate 4) would add about $20, so at $2.55 an hour a failed gate 4 most likely ends the run. A cheaper machine changes no gate or limit, only what fits into the $35 (gate 7's table, gate 4's doubling).
 
-**Not included:** a report-only arm 3 with the weight guess alone would add about 110 core-hours, **about $4.50**. It is not in the plan unless the master agent says so.
+**If the machine is lost,** the same command goes on from a copy of the results folder on another one. Files that are missing or cut short are made again with the same random numbers.
+
+**Before the pilot, unscored:** `run_c30 dev` trains 3 starting policies & then arms 4 & 5 on 4 made-up boxes, with seeds & boxes nobody else uses, to see whether the starting policy reaches its 80% & whether the curves get flat. If it falls short, the learner or the practice changes, under "Changed", not the gate.
+
+**Not included:** a report-only arm 3 with the weight guess alone (about $4.50). Decided against by the master agent.
 
 ## What each outcome says about buying an arm
 
@@ -253,3 +261,18 @@ That Drake counts was the author's choice, made in the same commit, before the r
 | sap, 1 ms | 0, 0 | 26 |
 
 "sap" keeps to the limit too; "similar" was taken because its method is less like MuJoCo's. All Drake numbers in this file were measured again with it: the gap between the engines went from 1.1 to 0.5 cm in the median (200 shoves). A test now checks the friction limit in every step.
+
+**Arm 5's fit, 2026-12-26.** The first version searched once, with 300 tries. On old YCB objects that often got stuck: for a Rubik's cube the true numbers explained the filmed pushes far better (259) than the fit's answer did (3,334; lower is better). So the five test pushes say enough, & they stay as they are, for arms 4 & 5 alike; the search was the problem. Now it starts from 6 points drawn from arm 2's ranges & keeps the best match. Chosen on 10 old YCB objects, 2 draws each, by how close the numbers come to the truth. No policy & no box of the experiment was involved. Gate 6 is unchanged.
+
+| search | weight & weight x friction within 15%, MuJoCo films | Drake films | mean abs log error of weight, Drake | seconds per box |
+|---|---|---|---|---|
+| first version: 1 start, 300 tries | 7 of 10 (1 draw each) | 6 of 10 | 0.15 | 1.5 |
+| 1 start, 300 tries, polished (C8) | 15 of 20 | 13 of 20 | 0.18 | 1.5 |
+| 3 starts | 19 of 20 | 18 of 20 | 0.07 | 4.5 |
+| **6 starts** | **20 of 20** | 17 of 20 | 0.09 | 9 |
+| 3 starts, 600 tries | 19 of 20 | 17 of 20 | 0.09 | 9 |
+| 1,000 random worlds, then the best 4 searched on | 19 of 20 | 15 of 20 | 0.10 | 11 |
+
+The differences between the last four are within luck. The rough check under "Measured" used the first version for its arm 5, so it may have been a little too hard on arm 5.
+
+**The size of the full run, 2026-12-26,** before the pilot: gate 7 may now take a larger size if the price allows. Decided from spreads & price only.
