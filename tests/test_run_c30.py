@@ -229,6 +229,18 @@ def test_verdicts_and_advice_are_the_rules():
     assert r.advice(r.BEATS, True, r.BEATS, False)[1].startswith("Don't buy") and r.advice(r.BEATS, True, r.WORSE, True)[1].startswith("Don't buy")
 
 
+def test_dev_uses_nobody_elses_seeds_or_boxes(tmp_path, monkeypatch):
+    seeds = [{r.train_seed(p, s, again) for s in range(p.seeds) for again in (False, True)} for p in (r.PILOT, r.FULL, r.DEV)]
+    assert len(set.union(*seeds)) == sum(map(len, seeds))
+    monkeypatch.setattr(r, "OPTIONS", {k: r.OPTIONS[k] for k in ("", "entropy bonus")})
+    runner = r.Runner(str(tmp_path), 2, 1.0, 5.0, tests=())
+    runner.folder.write("speed.json", {"machine": r.this_machine(), "cores": 2, "ms": MS})
+    monkeypatch.setattr(r, "DEV", replace(TINY, stage="dev", boxes=1))
+    assert r.finish(runner, "dev") == 0   # there is no boxes.json: it can't have looked at the experiment's
+    text = (tmp_path / "dev.md").read_text()
+    assert "as planned" in text and "entropy bonus" in text and "then arm 4" in text and "then arm 5" in text
+
+
 def test_any_skipped_test_stops_the_run(tmp_path):
     for name, body in (("skips", "import pytest\n@pytest.mark.skip\ndef test_a(): pass\ndef test_b(): pass"), ("passes", "def test_a(): pass")):
         path = tmp_path / f"test_{name}.py"

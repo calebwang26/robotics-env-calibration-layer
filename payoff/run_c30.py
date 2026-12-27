@@ -4,6 +4,7 @@
     uv run --group slide python -m payoff.run_c30 auto --max-hours 14 --cores 64 --dollars-per-hour 2.55
 
     auto      tests on this machine -> speed check -> pilot -> gates -> (only if all pass) full run -> report
+    dev       unscored, first: can the starting policy reach 80%? On made-up boxes, in data/c30_dev/
     prepare   writes data/c30/boxes.json: sizes, listed weights, Part B's guesses, borrowed frictions. No push
 
 Everything is in data/c30/ (not in git), one file per finished job. **If the machine is lost:** put a copy of that
@@ -43,7 +44,7 @@ import torch
 from payoff import shove_train as st
 from payoff.bench_c18 import both
 from payoff.bench_c30 import COM_LIMIT, COM_STD, DEFAULT, DENSITY, FLAT, FRICTION_LOG_STD, NARROW, PILOT as PILOT_BOXES
-from payoff.bench_c30 import boxes, fitted, friction_pairs, test_pushes
+from payoff.bench_c30 import boxes, friction_pairs, test_pushes
 from payoff.metrics import SUCCESS_RADIUS
 
 ENGINES = ("drake", "mujoco")
@@ -82,7 +83,13 @@ class Plan:
 
 PILOT = Plan(pushes=2, extra=1)
 FULL = replace(PILOT, stage="full", boxes=64, last_episodes=100)   # no gate reads its curves
-STREAM = {"pilot": 1, "full": 2, "settle": 3}
+STREAM = {"pilot": 1, "full": 2, "settle": 3, "dev": 4}
+
+# `dev`: unscored, on made-up boxes. Can the starting policy reach its 80%, & do arms 4 & 5 stop learning in time?
+DEV = replace(PILOT, stage="dev", boxes=4, start_limit=0.0, last_episodes=500)
+# Ways to help a weak starting policy: (practice as a multiple of the plan's, changed learner settings).
+OPTIONS = {"": (1, {}), "3x practice": (3, {}), "4x episodes a round": (1, {"episodes": 2048}), "wider tries": (1, {"std": (0.5, 0.5, 0.6)}),
+           "entropy bonus": (1, {"entropy": 0.003}), "half the learning rate": (1, {"rate": 5e-4})}
 
 NAMES = {"0": "0 start", "1": "1 uncalibrated", "2": "2 randomized", "2b": "2b randomized, knows the size", "3": "3 search only",
          "4": "4 randomized + test pushes", "5": "5 calibrated", "6": "6 ceiling", "6w": "6 with weight 1.5x off"}
@@ -108,7 +115,19 @@ def make_boxes(found, pairs):
 
 def the_box(folder, plan, k):
     """Box k of a plan; -1 is the negative control, whose true numbers are the default."""
+    if plan.stage == "dev":
+        return dev_boxes(plan.boxes)[k]
     return CONTROL if k < 0 else folder.read("boxes.json")[k + (0 if plan.stage == "pilot" else PILOT_BOXES)]
+
+
+def dev_boxes(n):
+    """Made-up boxes for `dev`: a shop box's size, weight & friction from the same ranges, none of them real."""
+    rng, out = np.random.default_rng([3015]), []
+    for size in st.start_sizes(rng)[:n]:
+        com = COM_STD * rng.standard_normal(2) * size[:2]
+        out.append({"size": list(size), "true": {"friction": float(np.exp(rng.uniform(*np.log((0.12, 0.5))))),
+                                                 "mass": float(np.exp(rng.uniform(*np.log((0.1, 1.5))))), "com_x": float(com[0]), "com_y": float(com[1])}})
+    return out
 
 
 def targets(plan, box):
@@ -193,10 +212,11 @@ class Job:
     engine: str = ""
     retry: bool = False
     swapped: bool = False         # arm 4 reads another box's test pushes (gate 5)
+    option: str = ""              # dev only: a key of OPTIONS
 
     def file(self, plan):
         if self.what == "start":
-            return f"{plan.stage}/start/s{self.seed}{'_retry' if self.retry else ''}.pt"
+            return f"{plan.stage}/start/s{self.seed}{'_retry' if self.retry else ''}{'_' * bool(self.option)}{self.option.replace(' ', '-')}.pt"
         if self.what == "record":
             return f"{plan.stage}/record/{self.engine}_b{self.box}.json"
         name = f"arm{self.arm}" + (f"_{plan.long // 1000}k" if self.arm in LONG else "") + f"_s{self.seed}_b{self.box}"
@@ -294,7 +314,9 @@ def crash_for_a_test(folder, name):
 def do_start(folder, plan, job):
     """Many made-up box sizes, one world. Tested on 500 fresh targets, on sizes it has not practised with."""
     default, seed = st.exact(DEFAULT, (1.0, 1.0)), train_seed(plan, job.seed, job.retry)
-    made = st.train(None, default, plan.start_practice, seed, plan.pushes, checks=plan.checks, check_episodes=plan.check_episodes)
+    more, changed = OPTIONS[job.option]
+    made = st.train(None, default, more * plan.start_practice, seed, plan.pushes, checks=plan.checks, check_episodes=plan.check_episodes,
+                    settings=replace(st.SETTINGS, **changed))
     sizes = st.start_sizes(np.random.default_rng([3012, seed]))
     each = math.ceil(plan.start_targets / len(sizes))
     hit = [st.score(made["weights"], "mujoco", s, DEFAULT, st.targets(each, np.random.default_rng([3013, seed, i])), seed, plan.pushes)[:, 0]
@@ -308,7 +330,7 @@ def do_record(folder, plan, job):
     real, model, _ = st.reality(job.engine, box["size"], box["true"])
     seen = st.film(real, model, 1, np.random.default_rng([3014, STREAM[plan.stage], job.box, ENGINES.index(job.engine)]))[0]
     sim = st.BoxSim(box["size"])
-    out = {"inputs": st.film_inputs(sim, seen[None])[0].tolist(), "fit": fitted(sim, replace(test_pushes(sim), seen=seen), job.box)}
+    out = {"inputs": st.film_inputs(sim, seen[None])[0].tolist(), "fit": st.fit(sim, replace(test_pushes(sim), seen=seen), job.box)}
     sim.close(), real.close()
     return out
 
@@ -486,6 +508,39 @@ class Runner:
         steps = (start_jobs(plan), record_jobs(plan), train_jobs(plan), score_jobs(plan))
         return MARGIN * sum(finish_hours([seconds(plan, j, self.rates()) for j in self.left(plan, step)], self.cores) for step in steps)
 
+    # --- unscored: is the learner good enough? ---
+    def dev(self, plan=None):
+        """Starting policies as planned & with each option, 3 seeds each; then arms 4 & 5 as planned on 4 made-up
+        boxes. Seeds & boxes are nobody else's. It decides nothing by itself & touches no box of the experiment."""
+        plan = plan or DEV
+        self.speed()
+        self.do(plan, start_jobs(plan), "starting policies as planned")
+        self.report_dev(plan)
+        rest = [Job("start", s, option=o) for o in OPTIONS if o for s in range(plan.seeds)]
+        self.do(plan, record_jobs(plan), "test pushes & fits")
+        self.do(plan, rest + [Job("train", s, a, b) for a in "45" for s in range(plan.seeds) for b in range(plan.boxes)], "options & arms 4 & 5")
+        self.report_dev(plan)
+
+    def report_dev(self, plan):
+        curve = lambda jobs: np.array([[c for _, c in self.folder.read(j.file(plan))["curve"]] for j in jobs])  # noqa: E731
+        text = ["| starting policy | pushes | % on 500 fresh targets, by seed | mean curve, % | minutes |", "|---|---|---|---|---|"]
+        for o, (more, _) in OPTIONS.items():
+            jobs = [Job("start", s, option=o) for s in range(plan.seeds)]
+            if not self.left(plan, jobs):
+                found = [self.folder.read(j.file(plan)) for j in jobs]
+                text.append(f"| {o or 'as planned'} | {more * plan.start_practice:,} | {', '.join(f'{100 * f['success']:.0f}' for f in found)} | "
+                            f"{' '.join(f'{100 * c:.0f}' for c in curve(jobs).mean(0))} | {np.mean([f['seconds'] for f in found]) / 60:.0f} |")
+        for a in "45":
+            jobs = [Job("train", s, a, b) for s in range(plan.seeds) for b in range(plan.boxes)]
+            if not self.left(plan, jobs):
+                c = curve(jobs)
+                text.append(f"| then arm {a}, {plan.boxes} made-up boxes | {practice(plan, a):,} | in practice: last two checks minus the two before "
+                            f"{100 * (c[:, -2:].mean() - c[:, -4:-2].mean()):+.1f} points | {' '.join(f'{100 * x:.0f}' for x in c.mean(0))} | |")
+        with open(self.folder.path("dev.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(text) + "\n")
+        for line in text:
+            self.status(line)
+
     # --- stages ---
     def stage(self, plan):
         hours = self.estimate(plan)
@@ -583,7 +638,7 @@ def speeds(pushes):
     sim = st.BoxSim(size)
     seen = st.film(sim, sim.model_with(DEFAULT), 1, np.random.default_rng(0))[0]
     clock = time.perf_counter()
-    fitted(sim, replace(push, seen=seen), 0)
+    st.fit(sim, replace(push, seen=seen), 0)
     out["fit"] = 1e3 * (time.perf_counter() - clock)
     return out
 
@@ -595,7 +650,7 @@ def seconds(plan, job, ms):
     if job.what == "score":
         return plan.targets * (plan.pushes + plan.extra) * ms["drake" if job.engine == "drake" else "one"] / 1e3 + 3
     if job.what == "start":
-        return (plan.start_practice + (plan.checks * plan.check_episodes + plan.start_targets) * plan.pushes) * ms["many"] / 1e3 + 5
+        return (OPTIONS[job.option][0] * plan.start_practice + (plan.checks * plan.check_episodes + plan.start_targets) * plan.pushes) * ms["many"] / 1e3 + 5
     kind = "films" if job.arm == "4" else "many" if job.arm in (*LONG, "5") else "one"
     checks = plan.pushes * ((plan.checks - 4) * plan.check_episodes + 4 * plan.last_episodes)
     return (practice(plan, job.arm) + checks + (5 * plan.bank if job.arm == "4" else 0)) * ms[kind] / 1e3 + 5
@@ -710,6 +765,10 @@ def show(numbers):
     return "{:+.1f} points [{:+.1f}, {:+.1f}]".format(*numbers)
 
 
+REPORTED = {("4", "2"): "what test pushes add to randomizing", ("5", "3"): "what test pushes add to searching", ("5", "1"): "",
+            ("5", "0"): "", ("3", "1"): "", ("3", "6"): "", ("6", "2"): ""}
+
+
 def settle(gap, plan):
     """How large a run would give an interval of +-5 points, by the spreads just seen."""
     for k in range(1, 41):
@@ -724,7 +783,7 @@ def write_report(folder, plan):
     says = {}
     for engine in ENGINES:
         gap = {(a, b): compare(difference(folder, plan, a, b, engine)) for a, b in
-               (("3", "2"), ("3", "2b"), ("5", "4"), ("3", "1"), ("3", "6"), ("5", "0"), ("5", "1"), ("6", "2"))}
+               (("3", "2"), ("3", "2b"), ("5", "4"), *REPORTED)}
         a, b = verdict(*gap["3", "2"]), verdict(*gap["5", "4"])
         says[engine] = a, b, gap
         text += [f"## {'Drake, the headline' if engine == 'drake' else 'MuJoCo with the true numbers (report only)'}", "",
@@ -736,7 +795,7 @@ def write_report(folder, plan):
             d = distances(folder, plan, arm, engine)
             text.append(f"| {NAMES[arm]} | {100 * (d[..., 0] < SUCCESS_RADIUS).mean():.1f} | {100 * np.median(d[..., 0]):.1f} |"
                         + "".join(f" {100 * (d[..., k] < SUCCESS_RADIUS).mean():.1f} |" for k in range(1, plan.extra + 1)))
-        text += [""] + [f"- Arm {x} minus arm {y}: {show(gap[x, y])}." for x, y in (("3", "1"), ("3", "6"), ("5", "0"), ("5", "1"), ("6", "2"))]
+        text += ["", "Reported, deciding nothing:", ""] + [f"- Arm {x} minus arm {y}{f', {why}' * bool(why)}: {show(gap[x, y])}." for (x, y), why in REPORTED.items()]
         off = np.array([abs(math.log(o["guess"] / o["true"]["mass"])) for o in (the_box(folder, plan, k) for k in range(plan.boxes))])
         by, close = difference(folder, plan, "3", "2", engine).mean(1), off < math.log(1.5)
         text += ["- A by how good Part B's weight guess was: " + "; ".join(
@@ -776,18 +835,19 @@ def finish(runner, stage="auto"):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=("prepare", "auto"))
+    p.add_argument("stage", choices=("prepare", "auto", "dev"))
     p.add_argument("--max-hours", type=float, help="for the whole run, on all machines together")
     p.add_argument("--cores", type=int, help="processes at once")
     p.add_argument("--dollars-per-hour", type=float, help="this machine's price")
-    p.add_argument("--folder", default=os.path.join("data", "c30"))
+    p.add_argument("--folder", help="data/c30, or data/c30_dev for dev")
     a = p.parse_args(argv)
+    a.folder = a.folder or os.path.join("data", "c30_dev" if a.stage == "dev" else "c30")
     if a.stage == "prepare":
         Folder(a.folder).write("boxes.json", make_boxes(boxes(), friction_pairs()))
         return
     if not (a.max_hours and a.cores and a.dollars_per_hour):
-        p.error("auto needs --max-hours, --cores & --dollars-per-hour")
-    raise SystemExit(finish(Runner(a.folder, a.cores, a.dollars_per_hour, a.max_hours)))
+        p.error("this needs --max-hours, --cores & --dollars-per-hour")
+    raise SystemExit(finish(Runner(a.folder, a.cores, a.dollars_per_hour, a.max_hours), a.stage))
 
 
 if __name__ == "__main__":

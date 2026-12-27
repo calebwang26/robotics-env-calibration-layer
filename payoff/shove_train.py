@@ -20,9 +20,10 @@ import mujoco
 import numpy as np
 import torch
 
+from estimates import ObjectEstimate, ParamEstimate
 from payoff import train_push as tp
-from payoff.bench_c30 import test_pushes
-from payoff.calibrate import OBSERVE_EVERY
+from payoff.bench_c30 import COM_STD, DEFAULT, FLAT, FRICTION_LOG_STD, test_pushes
+from payoff.calibrate import OBSERVE_EVERY, MapCalibrator
 from payoff.env import BOX_ID, BOX_QUAT, BOX_XY, N_STATE, Simulator, box_error, initial_state, make_model
 from payoff.metrics import SUCCESS_RADIUS
 from payoff.real_objects import COM_LIMIT, TARGET_DISTANCE
@@ -97,18 +98,19 @@ class DrakeBox:
     def close(self):
         pass
 
-    def state(self, seen):
+    def state(self, seen, flat=True):
+        """flat: a box that lies tilted has tipped over & counts as lost. A film only shows where it is."""
         x, y, turn, tilt = seen
         out = np.zeros(N_STATE)
         out[BOX_XY], out[3], out[BOX_QUAT] = [x, y], self.size[2] / 2, [math.cos(turn / 2), 0, 0, math.sin(turn / 2)]
-        return out if tilt < 0.1 else np.full(N_STATE, np.nan)   # tipped over: box_error counts it as lost
+        return out if tilt < 0.1 or not flat else np.full(N_STATE, np.nan)
 
     def push(self, models, states, pusher_xy, force_xy, whole_path=False):
         out = []
         for s, p, f in zip(states, pusher_xy, force_xy):
             at = (*s[BOX_XY], float(tp.yaw_of(s[BOX_QUAT])))
             got = self.world.push(at, p, f, settle=not whole_path, film=0.04 if whole_path else 0.0)
-            out.append([self.state(g) for g in got] if whole_path else self.state(got))
+            out.append([self.state(g, flat=False) for g in got] if whole_path else self.state(got))
         return np.array(out)
 
 
@@ -154,6 +156,42 @@ class Bank:
         self.next = (self.next + new) % self.size
         pick = rng.integers(0, self.size, n)
         return [self.numbers[i] for i in pick], self.seen[pick]
+
+
+# --- arm 5's fit ------------------------------------------------------------------------------------------------
+SCREEN, STARTS, TRIES = 1000, 4, 300
+
+
+class FitFrom(MapCalibrator):
+    """C7's fit with C8's polish, searching from a given point (`at`, in search units) with small first steps."""
+    at = None
+
+    def start(self, estimate):
+        return self.at, np.full(4, 0.04)
+
+
+def fit(sim, pushes, seed, screen=SCREEN, starts=STARTS, tries=TRIES):
+    """Weight, friction & center of mass from the filmed test pushes. One search often gets stuck, as hard shoves
+    end very differently for nearly the same numbers. So: score `screen` worlds drawn from arm 4's ranges, search on from the best
+    `starts`, keep the one that explains the films best. It knows nothing arm 4 doesn't."""
+    as_share = lambda s: math.sqrt(math.expm1(s * s))  # noqa: E731  a log std as a share of the median
+    kg, wide = math.sqrt(FLAT[0] * FLAT[1]), math.log(FLAT[1] / FLAT[0]) / math.sqrt(12)
+    said = {"mass": (kg, kg * as_share(wide), "kg"),
+            "friction": (DEFAULT["friction"], DEFAULT["friction"] * as_share(FRICTION_LOG_STD), "dimensionless"),
+            "com_x": (0.0, COM_STD * sim.size[0], "m"), "com_y": (0.0, COM_STD * sim.size[1], "m")}
+    know = ObjectEstimate(id="box", dimensions_m=sim.size, params={n: ParamEstimate(m, s, u, "default") for n, (m, s, u) in said.items()})
+    first = FitFrom(sim, tries, seed)
+    (mean, std), loss = first.prior(know), first.objective(know, pushes)
+    units = np.clip((mean + std * np.random.default_rng([3003, seed]).standard_normal((screen, 4)) - first.low) / first.span, 0.01, 0.99)
+    scores = np.concatenate([first.score(u, loss, pushes) for u in np.array_split(units, math.ceil(screen / 64))])
+    best = None
+    for k, i in enumerate(np.argsort(scores)[:starts]):
+        search = FitFrom(sim, tries, 100 * seed + k, polish=True)
+        search.at = units[i]
+        found = search(know, pushes)
+        if best is None or search.best_loss < best[0]:
+            best = search.best_loss, {n: p.mean for n, p in found.params.items()}
+    return best[1]
 
 
 # --- episodes -------------------------------------------------------------------------------------------------
@@ -224,7 +262,7 @@ AGAIN_STD = (0.15, 0.15, 0.2)      # how randomly an already trained policy star
 
 
 def train(size, spec, pushes_total, seed, pushes, start=None, films=False, checks=10, check_episodes=100, last_episodes=None,
-          bank_size=BANK):
+          bank_size=BANK, settings=SETTINGS):
     """Practise in `spec`'s worlds. size None: the starting policy, on many made-up sizes. Returns {"weights", "critic",
     "curve": [(pushes, share within 2 cm in practice)], "seconds"}. last_episodes: of each of the last four checks."""
     torch.set_num_threads(1)
@@ -233,14 +271,14 @@ def train(size, spec, pushes_total, seed, pushes, start=None, films=False, check
     sims = [BoxSim(s) for s in (start_sizes(rng) if size is None else [size])]
     bank = Bank(sims[0], spec, rng, bank_size) if films else None
     n_obs = tp.OBS_DIM + SIZES + (tp.TEST_DIM if films else 0)
-    policy, critic = tp.Policy(n_obs, SETTINGS), tp.layers(n_obs, SETTINGS.hidden, 1, 1.0)
+    policy, critic = tp.Policy(n_obs, settings), tp.layers(n_obs, settings.hidden, 1, 1.0)
     if start is not None:
         policy.load_state_dict(widened(start["weights"], n_obs)), critic.load_state_dict(widened(start["critic"], n_obs))
         policy.log_std.data[:] = torch.log(torch.tensor(AGAIN_STD))
-    optimizer = torch.optim.Adam([*policy.parameters(), *critic.parameters()], lr=SETTINGS.rate, eps=1e-5)
-    rounds, clock, curve = max(checks, round(pushes_total / (SETTINGS.episodes * pushes))), time.perf_counter(), []
+    optimizer = torch.optim.Adam([*policy.parameters(), *critic.parameters()], lr=settings.rate, eps=1e-5)
+    rounds, clock, curve = max(checks, round(pushes_total / (settings.episodes * pushes))), time.perf_counter(), []
     marks = {round(rounds * (i + 1) / checks): i for i in range(checks)}
-    each = SETTINGS.episodes // len(sims)
+    each = settings.episodes // len(sims)
 
     def many(act, n, r, distance):
         parts = [play(s, spec, act, n, pushes, r, bank, distance) for s in sims]
@@ -248,16 +286,16 @@ def train(size, spec, pushes_total, seed, pushes, start=None, films=False, check
 
     for k in range(rounds):
         for group in optimizer.param_groups:
-            group["lr"] = SETTINGS.rate * (1 - (1 - tp.RATE_END) * k / rounds)
+            group["lr"] = settings.rate * (1 - (1 - tp.RATE_END) * k / rounds)
         obs, actions, log_prob, alive, distances = many(lambda o: policy.act(o, tries), each, rng, PRACTICE_DISTANCE)
         values = tp.value_of(distances)
         returns = (values[:, -1:] - values[:, :-1]).astype(np.float32)
         tp.ppo(policy, critic, optimizer, [x.reshape(-1, *x.shape[2:]) for x in (obs, actions, log_prob, returns, alive)],
-               SETTINGS, tries)
+               settings, tries)
         if k + 1 in marks:
             n = last_episodes if last_episodes and marks[k + 1] >= checks - 4 else check_episodes
             check = many(policy.act, max(1, n // len(sims)), np.random.default_rng([3001, seed]), TARGET_DISTANCE)[-1]
-            curve.append(((k + 1) * SETTINGS.episodes * pushes, float((check[:, -1] < SUCCESS_RADIUS).mean())))
+            curve.append(((k + 1) * settings.episodes * pushes, float((check[:, -1] < SUCCESS_RADIUS).mean())))
     for s in sims:
         s.close()
     return {"weights": policy.state_dict(), "critic": critic.state_dict(), "curve": curve, "seconds": time.perf_counter() - clock}
