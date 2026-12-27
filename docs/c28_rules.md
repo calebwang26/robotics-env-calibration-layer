@@ -1,6 +1,6 @@
 # C28: is "shove & slide" a fair test of the calibration layer? (plan & rules)
 
-Draft, 2026-12-26, for Titanicspike & Caleb to agree on. Written before any C28 code & before anything is run. Commit it before the code. **Everything here is simulated.** No policy training, no AWS, no paid API calls, no arm bought, nothing measured by hand.
+Written by Titanicspike, 2026-12-26; agreed by Caleb the same day, unchanged. Written before any C28 code & before anything is run. Commit it before the code. **Everything here is simulated.** No policy training, no AWS, no paid API calls, no arm bought, nothing measured by hand.
 
 **Why.** The plan is to train the same robot brain in uncalibrated, randomized & calibrated simulation, then compare them on a real SO-101 arm. That only tests this project if the task depends on what the project calibrates: **friction, mass & center of mass**. Can stacking barely does. C24's pushing does, but its pusher applies a chosen *force*, while the SO-101's motors go to a chosen *position*. A position-driven hand may hide mass.
 
