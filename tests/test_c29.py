@@ -131,5 +131,5 @@ def test_a_short_training_repeats_exactly(films, monkeypatch):
 def test_a_simulator_sent_to_another_process_stays_the_same():
     """gymnasium's own way of copying brings back the stock scene, without any message."""
     world = MujocoSlide(0.15, 1.4, 0.008)
-    ends = [hit(w, (0.1, 0), 0.0, 1.0, 3)[-1, PUCK] for w in (world, pickle.loads(pickle.dumps(world)))]
+    ends = [hit(w, (0.1, 0), 0.0, 1.0, 3, total=STEPS)[-1, PUCK] for w in (world, pickle.loads(pickle.dumps(world)))]
     np.testing.assert_array_equal(*ends)
