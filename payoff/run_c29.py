@@ -50,6 +50,7 @@ REALITIES = ("mujoco", "drake")
 # The gates' limits, from the rules. No option changes them.
 LIMITS = {"ceiling": 70, "room": 20, "last fifth": 3, "reads": 10, "fit": 0.10, "good fits": 7 / 8, "dollars": 60.0,
           "half-width": 7}
+NO_STOP = ("3, arm 6", "3, arm 7")  # checks that are reported but can't stop the run
 TOTAL_CAP = 100.0        # dollars: setup, speed check, pilot & full run together
 # The machine the sizes were agreed for: 64 cores at $2.55 an hour. More pucks or practice must fit $60 there too, so
 # that a cheaper machine makes the run cheaper, not bigger.
@@ -75,6 +76,7 @@ class Plan:
     steps: int = 150_000             # B
     long: int = 4                    # the longer run of arms 2 & 3, in B
     long3: int = 4                   # arm 3's; 8 after gate 3 has doubled it
+    ceiling_flat: bool = True        # else the report calls arm 6 "at least this high"
     long7: int = 1                   # arm 7's practice, in B; doubled once if its curves are still rising
     no_search: str = ""              # why the full run goes on without arm 7, if it does
     episodes: int = 200              # test episodes per policy & reality
@@ -550,10 +552,11 @@ class Runner:
                       "pass": bool(self.affordable(hours))}
         found["7"] = {"what": f"predicted half-width of the main interval with {full.pucks} pucks, points", "value": round(width, 1),
                       "limit": f"<= {LIMITS['half-width']}, with as many pucks as gate 6 allows", "pass": bool(width <= LIMITS["half-width"])}
-        stops = [n for n, g in found.items() if not g["pass"] and n != "3, arm 7"]
-        self.folder.write_twice("gates.json", {"gates": found, "all pass": not stops, "full plan": asdict(full)})
+        stops = [n for n, g in found.items() if not g["pass"] and n not in NO_STOP]
+        self.folder.write_twice("gates.json", {"gates": found, "all pass": not stops,
+                                               "full plan": asdict(replace(full, ceiling_flat=bool(found["3, arm 6"]["pass"])))})
         for n, g in found.items():
-            self.status(f"gate {n} {'passed' if g['pass'] else 'FAILED'}: {g['what']}: {g['value']} (limit {g['limit']})")
+            self.status(f"gate {n} {'passed' if g['pass'] else 'not met, goes on' if n in NO_STOP else 'FAILED'}: {g['what']}: {g['value']} (limit {g['limit']})")
         if full.no_search:
             self.status(f"the full run goes without arm 7: {full.no_search}")
         for n in stops:
@@ -691,10 +694,12 @@ def compute_gates(folder, plan):
         gains[f"arm {arm}"] = points(end - before)
     half, whole = (curve_ends(folder, plan, "3", k)[1] for k in (plan.long3 // 2, plan.long3))
     gains[f"arm 3, {plan.long3 // 2} B to {plan.long3} B"] = points(whole - half)
-    arm7 = gains.pop("arm 7")
+    arm6, arm7 = gains.pop("arm 6"), gains.pop("arm 7")
     steep = [k for k, v in gains.items() if not v <= LIMITS["last fifth"]]  # so that a missing number (nan) fails too
     out["3"] = {"what": "flat curves: points gained from the 70% & 80% checks to the 90% & 100% checks", "value": gains, "limit": "<= 3 each",
                 "pass": not steep, "only arm 3": bool(steep) and all(k.startswith("arm 3") for k in steep) and plan.long3 == plan.long}
+    out["3, arm 6"] = {"what": "flat curves of arm 6 (reported, no gate: a ceiling that still rises only makes gates 1 & 2 harder)",
+                       "value": arm6, "limit": "<= 3", "pass": arm6 <= LIMITS["last fifth"]}
     out["3, arm 7"] = {"what": "flat curves of arm 7 (never stops the run: arm 7 is left out instead)", "value": arm7, "limit": "<= 3",
                        "pass": arm7 <= LIMITS["last fifth"]}
     reads = points((successes(folder, plan, "3", "mujoco")[:plan.pucks] - successes(folder, plan, "3", "mujoco", swapped=True)).mean())
@@ -779,7 +784,7 @@ def write_report(folder, plan, runner):
                 s = 100 * successes(folder, plan, arm, r, size)
                 against = "" if arm == "5" else "{:+.1f} [{:+.1f}, {:+.1f}]".format(*compare(
                     (successes(folder, plan, "5", r) - successes(folder, plan, arm, r, size))[:plan.pucks]))
-                text.append(f"| {NAMES[arm]} | {0 if arm == '0' else size} | {s[:-1].mean():.1f} | {s[-1].mean():.1f} | {against} |")
+                text.append(f"| {NAMES[arm]}{'' if arm != '6' or plan.ceiling_flat else ', still learning: at least this high'} | {0 if arm == '0' else size} | {s[:-1].mean():.1f} | {s[-1].mean():.1f} | {against} |")
         groups = []
         for bits, name in ((0, "both too high"), (1, "friction too low, mass too high"), (2, "friction too high, mass too low"), (3, "both too low")):
             rows = [p for p in range(plan.pucks) if p & 3 == bits]

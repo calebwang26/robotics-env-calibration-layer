@@ -46,7 +46,7 @@ def test_every_ending_of_one_run(tmp_path, monkeypatch):
     code, last = go(tmp_path)
     assert code == 2 and last.startswith("STOPPED by gate 2: ")
     gates = json.loads((tmp_path / "gates.json").read_text())
-    assert not gates["all pass"] and set(gates["gates"]) == {*"1234567", "3, arm 7"}
+    assert not gates["all pass"] and set(gates["gates"]) == {*"1234567", *r.NO_STOP}
     assert all({"value", "limit", "pass"} <= set(g) for g in gates["gates"].values())
     assert not (tmp_path / "full").exists()  # nothing of the full run is touched before all gates pass
     after = results(tmp_path, "pilot")
@@ -144,7 +144,7 @@ def test_auto_runs_both_test_files_by_default(tmp_path):
     assert [os.path.basename(t) for t in runner.tests] == ["test_c29.py", "test_run_c29.py"] and all(map(os.path.exists, runner.tests))
 
 
-def made_up_pilot(root, control=0.5, drake=None, curve5=None, curve7=None, plan=r.PILOT, cores=64, price=2.55):
+def made_up_pilot(root, control=0.5, drake=None, curve5=None, curve7=None, curve6=None, plan=r.PILOT, cores=64, price=2.55):
     """A finished pilot with invented scores that pass every gate; `control` is the control puck's success."""
     folder = r.Folder(str(root))
     success = {"0": 0.2, "1": 0.3, "2": 0.5, "3": 0.7, "4": 0.7, "5": 0.75, "6": 0.9, "7": 0.5}
@@ -158,6 +158,8 @@ def made_up_pilot(root, control=0.5, drake=None, curve5=None, curve7=None, plan=
         curve = [0.1] * 6 + [0.75] * 4
         if j.arm == "5" and curve5:
             curve = curve5
+        if j.arm == "6" and curve6:
+            curve = curve6
         if j.arm == "7" and curve7:
             curve = curve7
         if j.puck == plan.pucks:
@@ -340,3 +342,24 @@ def test_a_report_without_arm_7_says_not_tested(tmp_path):
     assert text.count("arm 7 minus arm 2: not tested: arm 7 had not finished learning") == 2  # once per reality
     assert "best case" not in text and "| 7 search" not in text and "Arm 5 minus arm 3" in text
     assert "On the claim without test pushes, from Drake: not tested" in text
+
+
+def test_a_ceiling_that_still_rises_is_reported_but_stops_nothing(tmp_path):
+    runner = made_up_pilot(tmp_path, curve6=RISING)
+    assert r.finish(runner, "gates") == 0
+    gates = json.loads((tmp_path / "gates.json").read_text())
+    assert gates["all pass"] and gates["gates"]["3"]["pass"] and not gates["gates"]["3, arm 6"]["pass"]
+    plan = r.Plan(**gates["full plan"])
+    assert not plan.ceiling_flat
+    made_up_pilot(tmp_path, plan=plan)
+    assert r.write_report(runner.folder, plan, runner).count("6 ceiling, still learning: at least this high") == 2
+
+
+@pytest.mark.parametrize("arm", "12345")
+def test_every_other_arm_that_still_rises_stops_the_run(tmp_path, arm):
+    runner = made_up_pilot(tmp_path)
+    for j in r.train_jobs(r.PILOT):
+        if j.arm == arm:
+            runner.folder.write(j.file(r.PILOT), {"curve": [(0, c) for c in RISING]})
+    found = r.compute_gates(runner.folder, r.PILOT)
+    assert not found["3"]["pass"] and found["3"]["only arm 3"] == (arm == "3")

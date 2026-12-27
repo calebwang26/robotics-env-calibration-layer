@@ -119,13 +119,15 @@ Arm 2 has more practice than arm 7 here (4B). The difference at equal practice i
 
 1. Ceiling: arm 6 reaches at least 70% in both realities. Otherwise targets are unreachable or the learner is too weak.
 2. Room: arm 6 beats arm 1 by at least 20 points in Drake. Otherwise friction doesn't matter enough.
-3. Flat curves, in practice: at most 3 points gained from the checks at 70% & 80% of the practice to those at 90% & 100% (means of two, 500 episodes each, averaged over the arm's policies), for every arm, in the run the comparisons use (4B for arms 2 & 3). For arm 3 also at most 3 points between 2B & 4B, each the mean of its last two checks. If arm 3 fails, its budget is doubled once, for the pilot & the full run, if the total still fits.
+3. Flat curves, in practice: at most 3 points gained from the checks at 70% & 80% of the practice to those at 90% & 100% (means of two, 500 episodes each, averaged over the arm's policies), for arms 1 to 5, in the run the comparisons use (4B for arms 2 & 3). For arm 3 also at most 3 points between 2B & 4B, each the mean of its last two checks. If arm 3 fails, its budget is doubled once, for the pilot & the full run, if the total still fits.
 4. Arm 3 really uses the recordings: with another puck's recordings it loses at least 10 points in the MuJoCo reality.
 5. The fit works: in the MuJoCo reality the fitted friction is within 10% for at least 7 of the 8 pucks.
 6. The full run, with the number of pucks gate 7 needs, is predicted at $60 or less, & setup, speed check, pilot & full run together stay under $100.
 7. The main interval is predicted at ±7 points or narrower (formula under "Sizes").
 
 The control puck counts in none of these gates, & not in the main comparison.
+
+**Arm 6's curves are reported, not a gate.** If they still rise, it is called "at least this high" wherever it appears. The ceiling is in no comparison, & a ceiling that is too low only makes gates 1 & 2 harder to pass.
 
 **Arm 7 can't stop the run,** as the main comparison doesn't use it. Its curves are checked as in gate 3, but on their own. If they still rise, its practice is doubled once, if the pilot's extra runs & the full run can be paid. If they can't, or the curves still rise, the full run goes on without arm 7 & reports "7 minus 2: not tested: arm 7 had not finished learning". The same if arm 7 would take the money for pucks the main comparison needs, with that reason. An arm 7 that has not finished learning is never reported as a loss for search.
 
@@ -281,6 +283,7 @@ The first version was committed before the code. After the code ran, still witho
 - **Drake's hand was fitted again** to MuJoCo's free motion (median error 0.24 mm per step, 99% under 2.3 mm).
 - **A copied simulator turned back into the stock scene.** Sending a `MujocoSlide` to another process dropped contact softness, cone & friction without a message. Only a throwaway script did that. It now rebuilds itself with its own numbers, & a test checks it.
 - **Gate 3 compares pairs of checks with 500 episodes each** (was: single checks, 100 episodes). In a simulation by the reviewer, a policy that no longer learns failed the old version 19% of the time per arm by test luck alone, & fails the new one 0.2% of the time. WOBBLE
+- **Arm 6 left gate 3.** In four runs on made-up pucks it still gained +7.4, 0.0, +4.7 & +1.1 points by gate 3's measure (mean 3.3, limit 3). It is in no comparison, & rising curves there can't flatter calibration. Decided before the pilot.
 - **Arm 7 is new,** asked for by the owner & Titanicspike before any scored run, & 7 minus 2 replaces 5 minus 2 as the second comparison.
 - **Gate 7 & the $100 cap are new.** Adding pucks was a sentence before; now it is a formula, a gate & code.
 - **A full run follows by itself** if all gates pass, & gate 3's one doubling needs no question.
