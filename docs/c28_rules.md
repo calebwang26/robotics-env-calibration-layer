@@ -1,6 +1,6 @@
 # C28: is "shove & slide" a fair test of the calibration layer? (plan & rules)
 
-Written by Titanicspike, 2026-12-26; agreed by Caleb the same day, unchanged. Written before any C28 code & before anything is run. Commit it before the code. **Everything here is simulated.** No policy training, no AWS, no paid API calls, no arm bought, nothing measured by hand.
+Written by Titanicspike, 2026-12-26; agreed by Caleb the same day, then amended the same day after a review (see "Amendment" at the end). Written & amended before any C28 code & before anything is run. Commit it before the code. **Everything here is simulated.** No policy training, no AWS, no paid API calls, no arm bought, nothing measured by hand.
 
 **Why.** The plan is to train the same robot brain in uncalibrated, randomized & calibrated simulation, then compare them on a real SO-101 arm. That only tests this project if the task depends on what the project calibrates: **friction, mass & center of mass**. Can stacking barely does. C24's pushing does, but its pusher applies a chosen *force*, while the SO-101's motors go to a chosen *position*. A position-driven hand may hide mass.
 
@@ -12,7 +12,7 @@ Written by Titanicspike, 2026-12-26; agreed by Caleb the same day, unchanged. Wr
 
 One box at rest on a table. The hand shoves it once, stops, & the box slides on alone. **Success: at rest within 2 cm & 15 degrees of the target.** A box that tips over 30 degrees or ends 1 m off counts as a failure.
 
-A shove has three settings: direction, sideways offset & strength. Strength is hand speed, spring compression or force, depending on the pusher.
+A shove has three settings: direction, sideways offset & strength. Strength is hand speed (P1), spring compression (P2), force (P3) or how far the hand travels (P4, always at 5 cm/s).
 
 **Targets.** For each target, a random shove is simulated with the true numbers & no noise, & the place & angle where the box stops become the target. So every target can be reached. It is kept if the box moved 10 to 22 cm, turned at most 45 degrees, & covered at least half the distance after the hand let go. Targets are drawn per pusher.
 
@@ -51,21 +51,33 @@ A constant motor delay is left out: it only moves the shove in time, & the box i
 
 ## Rows
 
-A planner (C3's search, 64 candidates x 4 rounds) picks the shove in a world built from the *believed* numbers. The shove is then made in the *true* world. No learning is needed to see what a wrong number costs. Same boxes, targets & noise in every row, so comparisons are paired.
+A planner (C3's search, 64 candidates x 4 rounds) picks the shove in a world built from the *believed* numbers. The shove is then made in the *true* world. No learning is needed to see what a wrong number costs.
+
+**What the planner aims for,** in every row: the lowest log(1 + the larger of distance / 2 cm & angle / 15 degrees), averaged over its worlds where it has several. That is the success rule made smooth. C3's own cost (distance plus a small penalty for turning) is not used, because it aims at something else than what is scored. The log keeps a few worlds with a lost box from deciding the average.
+
+**Directions of the errors.** Mass & friction can be wrong the same way or opposite ways, & opposite errors partly cancel: a box believed too heavy but too slippery gets nearly the right shove. So nothing is left to luck: each box's 4 targets take the 4 combinations (both up, both down, & the two opposite ones), in every row with a wrong mass or friction.
+
+Same boxes, targets & noise in every row, so comparisons are paired.
 
 | row | the planner believes |
 |---|---|
 | **truth** | all numbers right: the ceiling |
-| **mass wrong** | mass x1.5 or /1.5, half each |
-| **friction wrong** | friction x1.5 or /1.5, half each |
+| **mass wrong** | mass x1.5 or /1.5, two targets each |
+| **friction wrong** | friction x1.5 or /1.5, two targets each |
 | **center wrong** | center of mass in the middle of the box |
 | **all wrong** | the three together: stands for uncalibrated |
 | **all close** | mass & friction 10% off, up or down; center of mass 5% of the side off in a random direction: stands for calibrated |
-| **randomized** | 16 worlds spread around "all wrong" (mass & friction by a log std of 0.4, center of mass by 14% of the side), & the shove that does best on average |
+| **randomized** | 16 worlds spread around "all wrong" (mass & friction by a log std of 0.4, center of mass by 14% of the side), & the shove that does best on average. It sees no test shoves |
+| **fitted** (P1 & P2 only) | one set of numbers, fitted to 5 test shoves by `payoff/calibrate.py`'s search, starting from "all wrong" |
+| **randomized + tests** (P1 & P2 only) | worlds spread as in "randomized", weighted by how well each explains *the same* 5 test shoves; 16 are drawn by weight, & the shove that does best on average over them |
+
+**The test shoves.** 5 per box, the same for both rows: random shoves with that row's pusher, drawn like the ones that make the targets, in the true world with all the noise above. Both rows see only what was asked for & the box's pose before & after, looked at with the same error. Both may simulate 2,000 sets of numbers per episode, & both know the size of the noise.
 
 **Why these sizes.** x1.5 is C3's mass error & close to what Part B's guesses miss by; for friction it is an error of 0.05 to 0.23, mostly kinder than the mean errors of 0.17 to 0.20 found on measured pairs. A centered guess is what the pipeline uses today. 10% is A22's "good enough" bar. The 5% is a guess.
 
-**"Randomized" is a stand-in.** A trained policy may cope with a spread of worlds better than this planner does.
+**Why the last two rows.** "Randomized" makes one blind shove, so it cannot learn anything about the box, while calibration rests on test shoves. Beating it is a low bar. The fair opponent gets the same test shoves; C24's pilot had such a policy (its arm 4) & called it "the opponent to get right".
+
+**Both "randomized" rows are stand-ins.** A trained policy may cope with a spread of worlds better than the first, & may use the test shoves worse than the second, which is told how to use them & does not have to learn it.
 
 ## Pass/fail rules, fixed now
 
@@ -85,11 +97,16 @@ A planner (C3's search, 64 candidates x 4 rounds) picks the shove in a world bui
 
 **Rule 3. Calibration could fix it.** "All close" beats "all wrong" by at least 20 points, with the interval's lower end above 10.
 
-**Rule 4. It could beat randomization.** "All close" beats "randomized" by at least 10 points, with the interval's lower end above 0. This is the comparison that counts: beating bad numbers is easy.
+**Rule 4. It holds up against randomization.** Both parts are needed:
+
+- **4a. Blind randomization is beaten.** "All close" beats "randomized" by at least 10 points, with the interval's lower end above 0.
+- **4b. The fair opponent does not win.** "Fitted" minus "randomized + tests": the interval's lower end is above -10 points.
+
+4b asks for "not worse", not for a win, because both rows know the same things; what calibration may add is that a policy need not *learn* to use test shoves, & a planner cannot show that. If "fitted" is ahead by at least 10 points with the interval above 0, say so. Otherwise **do not say that calibration beats randomization**: say that it beats *blind* randomization.
 
 A pusher **passes** if rules 1, 3 & 4 hold & friction & center of mass both matter. If mass matters too, it is a **full pass**.
 
-**One extension.** If a rule 2 verdict is unclear for P1 or P2, 100 fresh boxes are added once, for all its rows, & everything is judged again on all 200. Still unclear then counts as "not shown to matter".
+**One extension.** If a rule 2 verdict is unclear for P1 or P2, or 4b's interval contains -10, 100 fresh boxes are added once, for all its rows, & everything is judged again on all 200. Still unclear then counts as "not shown to matter", & for 4b as a fail.
 
 ## What we do with the answer
 
@@ -100,23 +117,25 @@ The first line that fits is the decision.
 | P1 full pass | Use the plain arm. Go on to the training experiment, in simulation |
 | P2 full pass | Use the spring. Before that, check that one can be built |
 | P1 or P2 passes, but not for mass | Use it (P1 if both pass), & claim friction & center of mass only. **Do not say the experiment tests mass** |
-| Neither passes | Don't train on this task & don't buy an arm for it. Report which rule failed, then pick another task under new rules |
+| Neither passes | Don't train on this task & don't buy an arm for it. Report which rule failed, then pick another task under new rules. If only 4b failed, the task may be fine & the method not: compare against adapting to test shoves before anything else |
 
-Even a full pass does **not** mean buying the arm. That waits until calibrated training beats well-trained randomization in simulation.
+Even a full pass does **not** mean buying the arm. That waits until calibrated training beats well-trained randomization in simulation. **The training experiment must include a randomized policy that sees the same test shoves.**
 
 ## Also reported, deciding nothing
 
 - **Two shoves with a look between:** truth, all wrong, all close & randomized, for P1 & P2. If a second look wipes out the gap, the training experiment must use one shove.
 - **No shove noise, & twice as much.** This says how repeatable the real arm must be.
+- **"All wrong" & "all close" split by direction:** mass & friction wrong the same way, & opposite ways.
+- **How far off "fitted" is** in friction, mass & center of mass. This says whether the 10% & 5% assumed for "all close" are within reach of each pusher.
 - Median distance & angle error, lost boxes, & drops split by light & heavy boxes.
 - How often P1 hits its torque or speed limit.
 
-**Guess, stated now:** P1 passes for friction & center of mass, with mass unclear or not mattering. P2 is a full pass. Rule 4 is the one most likely to fail.
+**Guess, stated now:** P1 passes for friction & center of mass, with mass unclear or not mattering. P2 is a full pass. Rule 4 is the one most likely to fail. *(Titanicspike's, made before the amendment, about what is now 4a.)* The reviewer's guess for 4b: about equal, for both pushers.
 
 ## Work & compute
 
-1. Build P1 & P2; reuse P3, the planner & the noise from `payoff/`.
-2. Tests: "all wrong" with zero error equals "truth" exactly; a sliding box stops where the friction formula says; the motor never exceeds its torque-speed line; every target is hit when its own shove is replayed without noise.
+1. Build P1 & P2; reuse P3, the planner's search (with the aim above), `payoff/calibrate.py`'s search & the noise from `payoff/`.
+2. Tests: "all wrong" with zero error equals "truth" exactly; a sliding box stops where the friction formula says; the motor never exceeds its torque-speed line; every target is hit when its own shove is replayed without noise; the 4 directions of error are equally common; "fitted" & "randomized + tests" are given identical test shoves.
 3. Development on 10 boxes that are not scored, to make the arm move properly & to time the run. The task, error sizes & rules above do not change.
 4. **One scored run**; crash fixes only, each stated.
 5. Results in `RESULTS.md`, whatever they are.
@@ -127,7 +146,17 @@ CPU only, on Titanicspike's machine; the GPU is not touched. Rough expectation: 
 
 - **MuJoCo on both sides.** This shows what is at stake if the numbers are wrong, not that a real arm will behave this way.
 - **The robot is known exactly,** which is kind to calibration. Real motor errors come on top.
-- **It assumes calibration gets within 10%.** It does not show that an SO-101 can: if mass hardly shows in the task, it hardly shows in test pushes with the same hand either.
+- **Rules 3 & 4a assume calibration gets within 10%.** Only "fitted" tests it, in simulation: if mass hardly shows in the task, it hardly shows in test pushes with the same hand either.
 - **Plain boxes with invented numbers.** The real test needs objects whose data is online, by the project's rule (YCB is the first choice), & some of those must be lopsided. A pass here must be repeated on their scans.
 - A win on this task would show that calibration helps **where physics matters**, not that it helps robots in general. Stacking can stay as a second task to show the other side.
-- Seven rows, four pushers, no correction for many comparisons.
+- Nine rows, four pushers, no correction for many comparisons.
+
+## Amendment, 2026-12-26, before any code
+
+From the master agent's review. Nothing in C28 had been built or run. No earlier threshold, error size or noise size changed.
+
+1. **A fair opponent:** the rows "fitted" & "randomized + tests", & rule 4b. Rule 4 is now 4a.
+2. **Error directions balanced** instead of drawn, & reported apart.
+3. **Spelled out:** what the planner aims for, & what "strength" means for P4.
+
+What prompted 1 & 2 was a rough calculation of sliding distance alone (no angle, offset or center of mass; hand & spring treated as simple masses). Share of shoves within 2 cm, plain arm / spring: calibrated within 10% 78 / 71%, blind randomization 18 / 24%, randomization after one test shove 91 / 91%. With the spring, "all wrong" gave 84% where the errors were opposite & 0% where they were not. **These are not results,** only reasons to change the rules.
