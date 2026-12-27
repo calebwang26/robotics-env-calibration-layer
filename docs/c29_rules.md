@@ -1,5 +1,11 @@
 # C29: does post-training in calibrated simulation win? (rules, step 1)
 
+**PARKED 2026-12-27, before any scored run; C30 (weight & friction) goes first.**
+- **Done:** the task in both engines, the learner & the fit (#111); on branch `c29-runner`, no PR: the unattended runner `payoff/run_c29.py`, its gates, arm 7, spot machines, & the fix of Drake's contact setting.
+- **Tests:** `9355b25` (before the contact fix) passed all 42 on the Mac & on ARM Linux. After the fix only the Drake tests ran, not both files.
+- **Left to measure:** whether arm 7 is flat at 1B (else 2B from the start) & arm 1's gain (`arm7.py`, last sent to AWS); Drake's speed after the fix; whether contact softness is still needed as a third number.
+- **Left to do:** both test files on this commit, a comment on #111 that its room check is superseded by the one below, the PR, then the pilot.
+
 Written 2026-12-26 by a coding agent, before any C29 code was committed. **In review: no scored run until the master agent agrees.** The owner approved the pilot &, if every gate passes, the full run in advance (2026-12-26), within $100 of AWS. What was tried beforehand, in throwaway scripts, is listed at the end.
 
 **Question.** Starting from the same trained policy, does more training in a *calibrated* simulator beat more training in an uncalibrated & in a randomized one, when the test is done in a different physics engine?
@@ -30,7 +36,7 @@ The policy sees the usual 25 numbers plus the target. Reward: 0 within 5 cm, els
 
 **Contact softness** is the time a MuJoCo contact takes to push the puck up to the hand's speed. In a short tap a soft contact launches the puck slower. It is part of the experiment because without it calibration could not follow Drake at all (see "Changed").
 
-**Mass is not really tested.** A mass 1.5 times off moves the puck by about 0.1 cm in the median hit & at most 2.6 cm (friction: 11 to 17 cm in the median), since the hand is so much stiffer than the puck. The fit cannot find it either. It stays in as a check. **No claim is about mass.**
+**Mass is not really tested.** A mass 1.5 times off moves the puck by about 0.1 cm in the median hit in MuJoCo & 0.6 cm in Drake, at most 3.4 cm (friction: 11 to 17 cm in the median), since the hand is so much stiffer than the puck. The fit cannot find it either. It stays in as a check. **No claim is about mass.**
 
 ## Test pushes
 
@@ -152,26 +158,26 @@ If the difference between arms varies by 15 points from puck to puck & 5 from se
 
 sp is the standard deviation of the 8 puck means, ss that of the 3 seed means. Starting from 48 pucks, 8 are added at a time until the half-width is 7 points or less. If the money (gate 6) runs out first, the run stops at gate 7 & says so. **Both spreads are rough:** with 8 pucks, sp may really be from 0.7 to 2 times what is measured; with 3 seeds, ss from 0.5 to 6 times. So ±7 is a plan, not a promise. The final interval is computed from the full run's own data.
 
-## Measured (M1 Pro, 2026-12-26, commit `f4cde0a`)
+## Measured (M1 Pro, 2026-12-26, commit `f4cde0a`; the engines, fits & room again after the contact fix, 2026-12-27)
 
 All with `payoff/bench_c29.py`. The Mac was in use, so treat speeds as rough.
 
-**The engines.** 40 scripted hits, same commands & same friction in both; mean slide 21 to 49 cm. MuJoCo's contact softness is at the first guess.
+**The engines.** 40 scripted hits, same commands & same friction in both; mean slide 23 to 49 cm. MuJoCo's contact softness is at the first guess.
 
 | friction in Drake | apart at the same friction, median | best MuJoCo friction | apart then |
 |---|---|---|---|
-| 0.067 | 4.9 cm | 0.067 | 4.9 cm |
-| 0.10 | 3.6 cm | 0.11 | 2.7 cm |
-| 0.15 | 2.7 cm | 0.17 | 2.1 cm |
+| 0.067 | 3.9 cm | 0.067 | 3.9 cm |
+| 0.10 | 2.6 cm | 0.10 | 2.6 cm |
+| 0.15 | 2.3 cm | 0.15 | 2.3 cm |
 
-So with friction alone a gap of 2 to 5 cm stays, next to a success radius of 5 cm. Fitting contact softness too closes part of it: the made-up slippery puck's test pushes were off by 8.1 cm without it & 3.4 cm with it.
+So a gap of 2 to 4 cm stays at the true friction, next to a success radius of 5 cm. This is milder than before the contact fix (2.7 to 4.9 cm). Before the fix, the made-up slippery puck's test pushes were off by 8.1 cm without contact softness & 3.4 cm with it; not measured again since.
 
-**The fit,** 10 made-up pucks per reality. MuJoCo reality: friction within 4%, contact softness within 5%, mass not found (it stays near 2 kg). Drake: friction always 5 to 18% above the number set there & contact softness 6 to 11 ms, which is the engine gap being absorbed. About 15 s per fit.
+**The fit,** 10 made-up pucks per reality. MuJoCo reality: friction within 4%, contact softness within 5%, mass not found (it stays near 2 kg). Drake: friction 2% below to 14% above the number set there & contact softness 6 to 10 ms, which is the engine gap being absorbed. About 15 s per fit.
 
 | per second & core | 1 process | 6 at once |
 |---|---|---|
 | MuJoCo steps, policy included | 1,795 | 1,430 |
-| Drake steps, policy included | 402 | 324 |
+| Drake steps, policy included (before the contact fix) | 402 | 324 |
 | learner updates (1 per 2 steps) | 330 | 218 |
 
 **Cost** (`bench_c29 cost`), from the "6 at once" speeds:
@@ -200,17 +206,31 @@ That is $34.70 for the full run by `bench_c29`. **The runner's own estimate** ad
 
 `run_c29 auto` measures the speeds on the rented machine for a minute first & uses those. Hours in which a machine stands idle are not seen by the runner. Everything has ARM Linux packages (Drake's needs glibc 2.34, e.g. Ubuntu 22.04 or newer).
 
-**Room,** a check during development, on two made-up pucks & one seed. Success in Drake, 300 targets:
+**Room,** a check during development, on two made-up pucks & two seeds, each with its own starting policy. Success in Drake, 200 targets per policy (seed 11 / seed 12):
 
-| policy | sticky (friction 0.15) | slippery (0.067) |
-|---|---|---|
-| 0 start | 15% | 1% |
-| 1 uncalibrated | 36% | 0% |
-| 3 randomized, sees the test pushes, 2B | 65% | 56% |
-| 5 calibrated, narrow | 76% | 61% |
-| 6 ceiling | 83% | 90% |
+| policy | sticky (friction 0.15) | slippery (0.067) | mean |
+|---|---|---|---|
+| 0 start | 38.0% / 33.5% | 1.0% / 0.0% | 18.1% |
+| 1 uncalibrated | 43.5% / 46.5% | 0.0% / 0.0% | 22.5% |
+| 3 randomized, sees the test pushes, 4B | 67.5% / 65.0% | 74.0% / 80.0% | 71.6% |
+| 5 calibrated, narrow | 67.5% / 72.5% | 49.5% / 36.5% | 56.5% |
+| 6 ceiling (at least this high) | 70.0% / 78.5% | 87.0% / 77.0% | 78.1% |
 
-So the test has room: wrong numbers cost 47 to 90 points. **It does not say that 5 beats 3:** one seed, two pucks, & arm 3 had half its practice. One flaw: the starting policy behind all rows had been trained with the stock scene's contact by mistake (see "Changed"). The check is being repeated with proper ones.
+The test has room: ceiling minus uncalibrated is 55.6 points on average (limit 20) & 26 to 87 in the four cases. **It does not say whether 5 beats 3.** Two pucks & two seeds decide nothing, & the policies were trained before the contact fix: arm 5 around fits to the old Drake's recordings & arm 6 in the old Drake, while arm 3 read new recordings. That is unfair to arms 5 & 6. Scored in the old Drake, the same policies gave 14.8, 21.4, 69.4, 64.9 & 88.1%.
+
+**Starting policies:** 12 of 12 seeds reach 80% on 500 fresh targets in MuJoCo (89.4% to 97.2%).
+
+**Gate 3's measure on made-up pucks,** points gained, limit 3:
+
+| arm | runs | mean | std from run to run |
+|---|---|---|---|
+| 1 uncalibrated | 2 | +2.2 | 0.1 |
+| 3 randomized, sees the test pushes, 4B | 2 | +0.5 | 0.4 |
+| 5 calibrated, narrow | 11 | +0.3 | 4.0 |
+| 6 ceiling (no gate) | 4 | +3.3 | 3.4 |
+| 7 search only | not measured yet | | |
+
+A single run varies by about 4 points, so the gate rests on averages: the pilot has 48 calibrated policies for arm 5, but only 3 for arm 1.
 
 ## What this says about buying an arm
 
@@ -277,12 +297,13 @@ The first version was committed before the code. After the code ran, still witho
 
 - **More pucks & seeds** (24 & 6 before), as the measured cost allows it.
 - **"No difference" is now ±10 points,** not ±5. With the first sizes the interval was ±7, so that verdict could never have been reached. ±10 is also what C28's amended rules propose for "must not lose".
+- **Drake's contact setting is "similar", not "lagged"** (2026-12-27), because it keeps friction within its limit. With "lagged" friction went far over it in single steps while the hand hit (over a whole hit: 2 to 3% too much table friction). A freely sliding puck did not show it. Over 225 hits the puck's end is off by 0.7 cm (median; 8% by over 2 cm) against a step 8 times finer; with "lagged" it was 1.35 cm & 24%. The hand's free motion is the same in both, so it was not refitted. Half the step would leave 0.45 cm but halve Drake's speed, which could break gate 6.
 - **Drake's time step is 1 ms,** half of MuJoCo's. At 2 ms a hit puck sometimes rocked & stopped far too early (8 of 225 hits), & one such test push ruined a fit. At 1 ms: 0 of 225.
 - **Contact softness is a third number, & two of the five test pushes are taps.** With friction & mass alone, calibrated policies failed in Drake on the made-up pucks (4% on the slippery one). The cause was Drake's stiffer contact. Arms 2 & 3 randomize the new number too, so they gain from it as well.
 - **The puck & hand rest for 5 steps** before each episode, since the first move after a reset fell short in MuJoCo.
 - **Drake's hand was fitted again** to MuJoCo's free motion (median error 0.24 mm per step, 99% under 2.3 mm).
 - **A copied simulator turned back into the stock scene.** Sending a `MujocoSlide` to another process dropped contact softness, cone & friction without a message. Only a throwaway script did that. It now rebuilds itself with its own numbers, & a test checks it.
-- **Gate 3 compares pairs of checks with 500 episodes each** (was: single checks, 100 episodes). In a simulation by the reviewer, a policy that no longer learns failed the old version 19% of the time per arm by test luck alone, & fails the new one 0.2% of the time. WOBBLE
+- **Gate 3 compares pairs of checks with 500 episodes each** (was: single checks, 100 episodes). In a simulation by the reviewer, a policy that no longer learns failed the old version 19% of the time per arm by test luck alone, & fails the new one 0.2% of the time. The limit stays at 3: 11 calibrated runs on made-up pucks gained 0.3 on average (see "Measured").
 - **Arm 6 left gate 3.** In four runs on made-up pucks it still gained +7.4, 0.0, +4.7 & +1.1 points by gate 3's measure (mean 3.3, limit 3). It is in no comparison, & rising curves there can't flatter calibration. Decided before the pilot.
 - **Arm 7 is new,** asked for by the owner & Titanicspike before any scored run, & 7 minus 2 replaces 5 minus 2 as the second comparison.
 - **Gate 7 & the $100 cap are new.** Adding pucks was a sentence before; now it is a formula, a gate & code.

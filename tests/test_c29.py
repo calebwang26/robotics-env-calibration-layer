@@ -10,9 +10,10 @@ import pytest
 pytest.importorskip("gymnasium_robotics", reason="needs `uv sync --group slide`")
 pytest.importorskip("pydrake", reason="needs `uv sync --group slide` (no Windows package)")
 
+from payoff import slide_drake  # noqa: E402
 from payoff.slide_drake import DrakeSlide  # noqa: E402
 from payoff.slide_env import (FENCE, FILM_DIM, GUESS, HAND_START, OBS_DIM, PUCK, STEPS, TARGET,  # noqa: E402
-                              TARGET_X, MujocoSlide, draw_task, film, hit)
+                              TARGET_X, TEST_PUSHES, MujocoSlide, draw_task, film, hit)
 from payoff.slide_train import SPREAD, Agent, Worlds, film_numbers, fit, score, train  # noqa: E402
 
 G = 9.81
@@ -94,11 +95,43 @@ def test_friction_matters_far_more_than_mass():
         assert by_friction > 0.08 and by_mass < by_friction / 3
 
 
-def test_a_hit_puck_does_not_rock_in_drake():
-    """With a time step of 2 ms this very hit made the puck tilt & stop 22 cm short."""
-    path = hit(DrakeSlide(0.15, 1.4), (0.09, -0.03), -math.atan2(3, 9), 1.0, 6, total=STEPS)
-    assert np.abs(path[:, 11:13]).max() < 0.01
-    assert path[-1, 3] == pytest.approx(1.42, abs=0.03)
+def test_friction_in_drake_never_exceeds_its_limit():
+    """At every physics step & every contact, during the hit too. Drake's "lagged" setting breaks this during hits,
+    though not while the puck slides freely."""
+    friction = 0.0667
+    world = DrakeSlide(friction, 1.4)
+    contacts, fingers, worst = world.plant.get_contact_results_output_port(), world.sliders[-1].child_body().index(), {}
+
+    def look(_):
+        found = contacts.Eval(world.context)
+        for i in range(found.num_point_pair_contacts()):
+            c = found.point_pair_contact_info(i)
+            force, normal = c.contact_force(), c.point_pair().nhat_BA_W
+            press = abs(force @ normal)
+            by_hand = fingers in (c.bodyA_index(), c.bodyB_index())
+            limit = (1.0 if by_hand else friction) * press
+            if press > 1e-3:
+                share = np.linalg.norm(force - (force @ normal) * normal) / limit
+                worst[by_hand] = max(share, worst.get(by_hand, 0))
+
+    world.simulator.set_monitor(look)
+    hit(world, *STRAIGHT, total=STEPS)
+    hit(world, (0.09, -0.03), -math.atan2(3, 9), 1.0, 6, total=STEPS)
+    assert set(worst) == {False, True} and max(worst.values()) < 1.001
+
+
+def test_drake_hits_barely_depend_on_the_time_step(monkeypatch):
+    """The test pushes end where a 4 times finer step puts them, & the puck doesn't rock. In 225 hits on five pucks
+    the error against a step 8 times finer was 0.7 cm (median) & at most 5.9 cm."""
+    ends = []
+    for step in (slide_drake.TIME_STEP, slide_drake.TIME_STEP / 4):
+        monkeypatch.setattr(slide_drake, "TIME_STEP", step)
+        world = DrakeSlide()
+        paths = np.array([hit(world, *push, total=STEPS) for push in TEST_PUSHES])
+        assert np.abs(paths[:, :, 11:13]).max() < 0.03  # rad
+        ends.append(paths[:, -1, PUCK][:, :2])
+    apart = np.linalg.norm(ends[0] - ends[1], axis=1)
+    assert np.median(apart) < 0.02 and apart.max() < 0.04
 
 
 def test_fit_finds_friction_and_contact(mujoco_world):

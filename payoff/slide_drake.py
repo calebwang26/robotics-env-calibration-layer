@@ -25,7 +25,12 @@ from pydrake.systems.framework import DiagramBuilder
 
 from payoff.slide_env import (CONTROL_DT, GUESS, HAND_START, HAND_Z, MAX_MOVE, REST_Z, SETTLE, SlideTask)
 
-TIME_STEP = 0.001                     # s. At MuJoCo's 0.002 a puck now & then rocks when hit & stops far too early
+# "similar" keeps friction within its limit at every step. "lagged" uses the pressure of the step before, which breaks
+# the limit while the hand hits: often far over it for a step, 2 to 3% too much table friction over a whole hit.
+CONTACT = "similar"
+# s. In 225 hits a step 8 times finer moves the puck's end by 0.7 cm (median; 8% by over 2 cm). The hand touches the
+# puck for about 3 ms, so the hit is what a finer step changes. Half the step would halve the speed & leave 0.45 cm.
+TIME_STEP = 0.001
 RADIUS, HEIGHT = 0.025, 0.04          # the puck
 BALL, BALLS = 0.003, 8                # the ring under it
 TABLE_CENTER, TABLE = (1.32441906, 0.75018422, 0.2), (1.25, 0.9, 0.4)
@@ -35,7 +40,8 @@ HAND_FRICTION = 1.0
 HAND_MASS = 300.0                     # kg. Large, as MuJoCo's weld hardly gives way to a 2 kg puck
 SHOULDER = np.array([0.486, 0.746])
 # Fitted to MuJoCo's hand in free motion (24 random paths, no puck): half of the steps agree to
-# 0.24 mm, 99% to 2.3 mm. Holds up to 0.73 m from the shoulder, which the fence & the task ensure.
+# 0.24 mm, 99% to 2.3 mm. On fresh, rougher paths in the task's area: 0.49 & 3.1 mm. Holds up to
+# 0.73 m from the shoulder, which the fence & the task ensure.
 STIFF, DAMP = 2662.0, 107.3           # per kg
 PULL, PULL_FROM = 0.207, 0.62         # the hand's target moves back by PULL * (distance - PULL_FROM)^2
 
@@ -45,7 +51,7 @@ class DrakeSlide(SlideTask):
     def __init__(self, friction=GUESS["friction"], mass=GUESS["mass"], hand_mass=HAND_MASS):
         builder = DiagramBuilder()
         config = MultibodyPlantConfig(time_step=TIME_STEP, contact_model="point",
-                                      discrete_contact_approximation="lagged")
+                                      discrete_contact_approximation=CONTACT)
         plant, scene = AddMultibodyPlant(config, builder)
         self.plant, world = plant, plant.world_body()
         slick, grippy = CoulombFriction(friction, friction), CoulombFriction(HAND_FRICTION, HAND_FRICTION)
