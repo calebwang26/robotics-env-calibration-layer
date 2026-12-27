@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from payoff.bench_c30 import BOXES, KIND, beliefs
+from payoff.bench_c30 import BOXES, KIND, beliefs, test_pushes as five_pushes
 from payoff.env import BOX_QUAT, BOX_XY, Simulator, initial_state, pusher_start, yaw_of
 
 SIZE = (0.2, 0.12, 0.06)
@@ -51,3 +51,26 @@ def test_only_the_named_number_is_wrong():
     assert rows["weight x or / 1.5"] == {**true, "mass": pytest.approx(0.6)}
     assert rows["friction x or / 1.5"] == {**true, "friction": pytest.approx(0.3)}
     assert rows["weight as Part B's real misses"] == {**true, "mass": 0.8}
+
+
+def test_drake_never_brakes_harder_than_friction_allows():
+    """A light box shoved hard. With Drake's "lagged" contact this one stopped after 10 cm instead of 60."""
+    DrakeShove = pytest.importorskip("payoff.shove_drake", reason="needs the slide group", exc_type=ImportError).DrakeShove
+    size, true = (0.085, 0.08, 0.04), {"friction": 0.236, "mass": 0.102, "com_x": 0.0014, "com_y": 0.0105}
+    sim, drake = Simulator(1, size), DrakeShove(size, true)
+    push = five_pushes(sim)
+    beyond = []
+
+    def watch(_):
+        found = drake.plant.get_contact_results_output_port().Eval(drake.context)
+        for i in range(found.num_point_pair_contacts()):
+            c = found.point_pair_contact_info(i)
+            if "world" in [drake.plant.get_body(b).name() for b in (c.bodyA_index(), c.bodyB_index())]:
+                x, y, z = c.contact_force()
+                beyond.append(np.hypot(x, y) - true["friction"] * abs(z))
+    drake.simulator.set_monitor(watch)
+    start = np.tile(initial_state(sim.base), (3, 1))
+    there = np.array([drake.push((0, 0, 0), p, f)[:2] for p, f in zip(push.pusher_xy[:3], push.force_xy[:3])])
+    here = sim.push(sim.model_with(true), start, push.pusher_xy[:3], push.force_xy[:3])[:, 1:3]
+    assert len(beyond) > 1000 and max(beyond) < 0.05   # N
+    assert np.linalg.norm(there - here, axis=1).max() < 0.05 and np.linalg.norm(there[2]) > 0.3

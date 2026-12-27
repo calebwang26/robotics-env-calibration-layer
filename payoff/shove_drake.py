@@ -20,6 +20,9 @@ from payoff.env import (MAX_FORCE, PUSH_SECONDS, PUSH_TOTAL_SECONDS, PUSHER_BOX_
                         PUSHER_HALF_HEIGHT, PUSHER_MASS, PUSHER_RADIUS)
 
 TIME_STEP = 0.001   # s
+# Not "lagged": it takes the normal force from the step before, so a light box at speed was braked by up to 6 times
+# the friction its weight allows & stopped after 10 cm instead of 60. "similar" keeps to the limit in every step.
+CONTACT = "similar"
 PARKED = 50.0       # m; where the pusher waits between pushes
 REST_SPEED = 1e-3   # m/s (& 10 times this in rad/s): slower than this counts as at rest
 MAX_WAIT = 3.0      # s more, for a box that still slides after a push
@@ -32,7 +35,7 @@ class DrakeShove:
         self.size, self.h = size, time_step
         builder = DiagramBuilder()
         plant, scene = AddMultibodyPlant(MultibodyPlantConfig(
-            time_step=time_step, contact_model="point", discrete_contact_approximation="lagged"), builder)
+            time_step=time_step, contact_model="point", discrete_contact_approximation=CONTACT), builder)
         self.plant, world = plant, plant.world_body()
         slick = CoulombFriction(params["friction"], params["friction"])
         shove = CoulombFriction(PUSHER_BOX_FRICTION, PUSHER_BOX_FRICTION)

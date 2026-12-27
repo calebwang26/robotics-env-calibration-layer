@@ -77,7 +77,7 @@ All continue from the same starting policy of their seed, which practised on ran
 | 6 ceiling | true numbers | 250,000 |
 
 - **Arms 2, 3 & 4 differ only in what they know,** & get the same practice. Arm 5 knows exactly what arm 4 knows.
-- **Test pushes:** the same 5 for every box, 1, 2, 4, 8 & 16 N in fixed directions, a little off-center, filmed in Drake with 2 mm & 1 degree of noise. Never chosen by a score.
+- **Test pushes:** the same 5 for every box, 1, 2, 4, 8 & 16 N in fixed directions, a little off-center, each from the same start, filmed in Drake with 2 mm & 1 degree of noise. The MuJoCo scores use the same films. Never chosen by a score.
 - **The ceiling practises in MuJoCo.** Practice in Drake would take 80 times as long per push. So arm 6 also pays for the engine gap.
 
 ## Two comparisons, fixed now
@@ -109,15 +109,15 @@ Reported, deciding nothing: 3 minus 1, 3 minus 6, the MuJoCo scores, misses in c
 1. **Ceiling:** arm 6 reaches at least 60% in Drake.
 2. **Weight matters to a trained policy:** arm 6 with weight 1.5 times off (true friction & center; half the boxes up, half down; an extra arm, pilot only) loses at least 10 points.
 3. **Room:** arm 6 beats arm 2 by at least 15 points in Drake. Otherwise A cannot be won.
-4. **Flat curves in practice:** at most 3 points gained over the last fifth, averaged per arm, for every arm. If arms 2, 2b, 3 or 4 fail, all four get twice the practice, once, if the total stays within $35.
+4. **Flat curves in practice:** the mean of a curve's last two checks (90 & 100% of practice) is at most 3 points above that of the two before (70 & 80%), averaged per arm, for every arm; 500 episodes per check. If only arms 2, 2b, 3 or 4 fail & every other gate passes, all four get twice the practice, once, if the total stays within $35. Otherwise the run stops.
 5. **Arm 4 uses the pushes:** with another box's recordings it loses at least 10 points.
-6. **The fit works:** in MuJoCo, weight x friction & weight each within 15% for at least 7 of 8 boxes.
+6. **The fit works:** test pushes filmed in MuJoCo, where the truth is known in the same engine: weight x friction & weight each within 15% for at least 7 of 8 boxes.
 7. **Precise enough:** the intervals predicted for the full run, from the pilot's spreads, are at most ±9 points. If not, boxes are added from the spare ones, within the cost gate.
-8. **Cost:** pilot & full together at most $35.
+8. **Cost:** pilot & full together at most $35 & within `--max-hours`, with 20% on top of every estimate. Hours on earlier machines count, each at its own price, plus 0.4 h per new machine. Checked before the pilot, before the full run & all the time.
 
 The pilot makes no claim about which arm is better. **If all gates pass, the full run starts by itself** (owner's go in advance). Any failure stops everything.
 
-**Negative control,** in the pilot, MuJoCo only: a made-up box whose true numbers are the default. Arm 3 with a perfect guess may not beat arm 1 there by more than 5 points.
+**Negative control,** in the pilot, MuJoCo only: a made-up box whose true numbers are the default. Arm 3 with a perfect guess (& the usual stated spread) may not beat arm 1, which practises in exactly that world, by more than 5 points. If it does, something is wrong & the run stops.
 
 ## Sizes, & is the number of boxes enough?
 
@@ -140,11 +140,11 @@ In C24's saved scores, differences between arms varied by 18 to 24 points from o
 
 | | trainings | core-hours | hours on c8g.16xlarge | dollars |
 |---|---|---|---|---|
-| pilot | 168 | 60 | 2.3 | 5.90 |
-| full | 1,344 | 471 | 8.2 | 21.00 |
-| **both** | | | | **about 27** |
+| pilot | 198 | 66 | 2.5 | 6.34 |
+| full | 1,344 | 474 | 8.5 | 21.59 |
+| **both** | | | | **about 28** |
 
-The pilot's extra arm & control add about $0.50. Doubling the four long arms (gate 4) would add about $20 & break the $35 limit, so then the full run would have to shrink to about 32 boxes (about ±10 points) or wait for a new yes. Timings are redone on the rented machine first.
+The runner puts 20% on top of what it measures on the rented machine: about $33 of the $35. **If that machine is 10% slower than assumed, gate 8 stops the run before the pilot.** Doubling the four long arms (gate 4) would add about $20, so at $2.55 an hour a failed gate 4 most likely ends the run. A cheaper machine changes no size, gate or rule, only what fits into the $35.
 
 **Not included:** a report-only arm 3 with the weight guess alone would add about 110 core-hours, **about $4.50**. It is not in the plan unless the master agent says so.
 
