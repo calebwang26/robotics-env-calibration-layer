@@ -6366,3 +6366,46 @@ Idea: when the test pushes disagree with the guess, search the web again for a p
 - **Saved pages:** some usable page lists a weight for 15 of the 18 objects the search was tuned on & 3 of 14 others; within 10% of the scale for 8 & 2.
 
 Not worth building for now.
+
+## C32: search only against randomized on the simulated SO-101, before buying one (2027-01-01)
+
+**With the spring tip, practice around our guess ties with randomized practice, so the check fails & the arm should not be bought for this claim.** The rules were written before the run: search only had to beat randomized & randomized that knows the size, by at least 5 points each with an interval above 0.
+
+43 of C30's 130 product boxes fit the arm (footprint 5-20 cm, height 3-15 cm, weight x friction at most 1 N). 4 targets each, C28's planner, noise & scoring (2 cm & 15 degrees), 32 worlds per belief, 2 shoves; worlds that disagree with the first shove are dropped. No training. One scored run, no box dropped.
+
+| spring tip | 1 shove, % | 2 shoves, % | median miss after 1 / 2, cm |
+|---|---|---|---|
+| uncalibrated | 2.3 | 5.2 | 17.1 / 11.9 |
+| randomized | 8.7 | 77.9 | 6.4 / 1.1 |
+| randomized, knows the size | 12.2 | 66.3 | 6.2 / 1.1 |
+| search only | 13.4 | 77.3 | 5.2 / 1.0 |
+| true numbers | 76.7 | 98.3 | 1.1 / 0.4 |
+
+- **Search only minus randomized: -0.6 points [-9.3, +8.7], no difference that matters.** Ahead on 10 boxes, behind on 11.
+- **Search only minus randomized that knows the size: +11.0 [+0.6, +22.1], better.**
+- The setup is valid: the true numbers reach 98.3% (the rules asked for 70).
+
+### Side question: the plain tip at two motor voltages (decides nothing, by the rules)
+
+2 targets a box, so half the data.
+
+| 2 shoves, % | 5 V | 12 V |
+|---|---|---|
+| uncalibrated | 22.1 | 22.1 |
+| randomized | 46.5 | 37.2 |
+| randomized, knows the size | 46.5 | 48.8 |
+| search only | 59.3 | 53.5 |
+| true numbers | 84.9 | 84.9 |
+| search only minus randomized | +12.8 [+1.2, +25.6] | +16.3 [+3.5, +27.9] |
+| search only minus randomized, knows the size | +12.8 [0.0, +25.6] | +4.7 [-7.0, +16.3] |
+
+Here search only is ahead of randomized at both voltages. That is a lead, not a result: it was a side question, the intervals are wide, & neither voltage clears both comparisons with an interval above 0. The stronger motors did not raise success.
+
+### Limits
+
+- The same boxes & guesses as C30, so not a fresh test of the guesses. "Search only" has C30's meaning: a saved photo & a material table, no web lookup.
+- A planner, not trained policies; MuJoCo on both sides; the spring tip has not been built; the 12 V motor speed is unverified.
+- It differs from C30 (+12.8 points) in the pusher, the boxes, the planner & the simulator, so the cause of the different answer is not known.
+- Calibration from test pushes was not tested here. C28 & C30 found it level with randomization that sees the same pushes.
+
+Raw scores & the script: `data/arm_check/` (not in git).
