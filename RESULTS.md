@@ -3495,6 +3495,153 @@ Not switched on; `physest/estimator/b8.py` stays as an experiment & nothing in t
 
 Reproduce: `uv run python -m physest.estimator.b8 --score` on the saved answers (its docstring lists the steps before that).
 
+### B39, step 1: can the friction guess (no touching the object) get clearly better? (2026-12-27)
+
+**Not by much. A guess from names can't get below about 0.34 mean abs ln error (typically 1.4x off), & no offline fix beat today's table when tested on sources it had not seen.**
+
+- **The floor.** Knowing the kind of object & the exact surface, in one lab, with 64 other objects to learn from: 0.34 [0.29, 0.38]. One constant for everything: 0.41 [0.35, 0.48]. So names are worth about 0.08 [0.02, 0.15]. The rest is real spread: a remote control & a phone receiver, both "plastic" on granite, measure 0.50 & 0.14.
+- **Today's table is worse than that constant on household objects:** 0.58 on the 215 new pairs, with almost no relation to the truth (slope 0.03).
+- **Best offline gain, whole sources left out: -0.01 [-0.07, +0.05]** (table & a small regression, averaged). That is no gain.
+- **A lead, not a result:** one constant of about 0.20 beats the table on both sets that measured whole household objects, each answered from the other: -0.14 [-0.27, +0.02] & -0.16 [-0.27, -0.06]. I saw this after the planned comparison.
+- **A better constant can't make search win.** It helps a robot that knows nothing just as much.
+
+Code: `eval/answer_keys/friction_b39.py` (`uv run python -m eval.answer_keys.friction_b39`), names linked to materials in `friction_b39_names.csv`. No API calls. "ln error" is |ln(guess / measured)|: 0.1 is 10% off, 0.41 is 1.5x, 0.69 is 2x. Brackets are 95% intervals, objects drawn anew. Static values are turned into kinetic with the table's own ratio, 0.78.
+
+#### New data
+
+**Yale's "objects of daily living"** (Matheus & Dollar, IROS 2010): 65 household objects pushed on wood veneer, granite & linoleum, 7 of them also on glass, bare wood & stainless steel. 215 static values, each the mean of repeated pushes. It is nearly eight times IDPP & much closer to a robot's table. All sources found are in `docs/answer_keys.md`, "Friction sources found for B39".
+
+| | pairs | kind | role |
+|---|---|---|---|
+| Yale | 215 | static, whole objects | development |
+| Physics Factbook, students' tilt tests | 23 | static, one trial each | development |
+| IDPP | 28 | kinetic, whole objects | development (used many times before) |
+| NeRF2Physics | 6 | kinetic, felt pad | development |
+| PhyPush (arXiv 2605.26284) | at most 12 different, 47 conditions | kinetic, 4 objects | **held out, values not looked at** |
+
+**Yale was meant to be the held-out source.** I made a small picture of its pages to find the tables, & the numbers were readable. So it became a development source & PhyPush took its place.
+
+#### Comparison, leaving out one whole source at a time
+
+Mean abs ln error. The four sources count the same in the mean, so 6 felt points weigh as much as Yale's 215.
+
+| guess | Yale | Factbook | IDPP | NeRF2Physics | mean | minus today's table | minus one constant |
+|---|---|---|---|---|---|---|---|
+| today's table, both names given | 0.58 | 0.42 | 0.46 | 0.33 | 0.447 | | -0.09 [-0.18, +0.00] |
+| table, bias removed | 0.56 | 0.52 | 0.42 | 0.36 | 0.463 | +0.02 [-0.03, +0.06] | -0.08 [-0.14, -0.01] |
+| one constant | 0.52 | 0.49 | 0.50 | 0.63 | 0.537 | +0.09 [-0.00, +0.18] | |
+| table shrunk to a constant | 0.54 | 0.50 | 0.40 | 0.53 | 0.494 | +0.05 [-0.02, +0.11] | -0.04 [-0.09, +0.00] |
+| regression on 11 groups, with source effects | 0.40 | 0.46 | 0.57 | 0.46 | 0.472 | +0.02 [-0.07, +0.11] | -0.07 [-0.14, +0.01] |
+| regression & table, averaged | 0.46 | 0.47 | 0.44 | 0.39 | **0.438** | -0.01 [-0.07, +0.05] | -0.10 [-0.16, -0.03] |
+
+Bias (mean ln guess/truth), then slope of ln(guess) on ln(truth); 1 follows the truth, 0 ignores it:
+
+| guess | Yale | Factbook | IDPP | NeRF2Physics |
+|---|---|---|---|---|
+| today's table | +0.45, 0.03 | -0.09, 0.30 | +0.29, 0.25 | -0.08, 0.27 |
+| table, bias removed | +0.41, 0.03 | -0.30, 0.30 | +0.19, 0.25 | -0.30, 0.27 |
+| one constant | +0.39, 0 | -0.20, 0 | +0.44, 0 | -0.63, 0 |
+| table shrunk to a constant | +0.41, 0.02 | -0.28, 0.25 | +0.28, 0.16 | -0.53, 0.08 |
+| regression on groups | +0.26, 0.27 | -0.36, 0.70 | +0.52, 0.09 | -0.37, 0.18 |
+| regression & table, averaged | +0.34, 0.15 | -0.33, 0.50 | +0.35, 0.17 | -0.34, 0.22 |
+
+- **Removing the bias doesn't carry over,** because the bias differs by source: the two household sets sit near 0.20, the other two at 0.32 & 0.44. So a constant learned from the wrong kind of source is wrong too (0.52 on Yale), & 0.20 is right only for whole household objects.
+- **The intervals are too narrow in one way:** they draw objects anew, not sources. With four sources, another lab can move any of these numbers.
+
+#### Where the error comes from
+
+Today's table on Yale, as kinetic:
+
+| object | rows | measured, median | table, median | table's ln error |
+|---|---|---|---|---|
+| glass | 36 | 0.13 | 0.38 | 1.09 |
+| fabric | 3 | 0.20 | 0.42 | 0.69 |
+| metal | 42 | 0.19 | 0.33 | 0.58 |
+| leather | 6 | 0.42 | 0.42 | 0.54 |
+| plastic | 72 | 0.22 | 0.33 | 0.48 |
+| paper & card | 20 | 0.30 | 0.28 | 0.43 |
+| wood | 12 | 0.26 | 0.27 | 0.39 |
+| ceramic | 12 | 0.18 | 0.21 | 0.35 |
+| rubber | 12 | 0.54 | 0.38 | 0.29 |
+
+1. **Handbook values for clean glass & metal: the largest fixable part.** Real glass bottles & steel pans slide far more easily than the handbook's glass & steel. Glass alone is 3x too high.
+2. **Bias:** +0.45 on Yale. Removing it *with Yale's own mean* still leaves 0.44, no better than a constant.
+3. **Missing names:** in 125 of the 215 pairs the table lacks one side or both (plain "plastic", linoleum, unnamed metal). But pairs with both sides known are no better: 0.59 against 0.57.
+4. **Static against kinetic: not the cause.** Asked for static directly, the table is as far off (0.55).
+5. **Load: no sign of it.** Full & empty bottles measure the same (0.31 & 0.33; 0.22 & 0.22 on veneer). Only two objects, so weak evidence.
+6. **True spread inside a pair of names: the largest part, & no table can remove it.**
+
+#### The floor
+
+Yale's 194 pairs on three surfaces; each object is guessed from the other objects:
+
+| the guess knows | mean abs ln error | within 1.5x |
+|---|---|---|
+| nothing (one constant) | 0.41 [0.35, 0.48] | 59% |
+| the surface | 0.41 [0.35, 0.48] | |
+| the kind of object (glass, metal, ...) | 0.33 [0.29, 0.38] | |
+| both | **0.34 [0.29, 0.38]** | 70% |
+| *this object's* friction on the other two surfaces | 0.24 | |
+| for comparison: today's table | 0.61 | 40% |
+
+- **The surface adds nothing** among hard, smooth tops. The object does.
+- **0.24 is about the most a photo could reach** if it showed everything about the object. It needs a measurement of the object itself, so a photo will end somewhere above it.
+- **By kind:** guessable for glass (0.18) & rubber (0.17); not for metal (0.41), plastic (0.33) or paper (0.35).
+- **Other labs agree with this size.** The same two kinds of material in two sources differ by 0.39 on average (24 comparisons), & the table's own rows for one exact pair by 0.35 (68th percentile). That is about what the spread between objects predicts, so labs may add little; four sources can't settle it.
+
+#### What the task needs
+
+**About 1.1x to 1.2x (ln error 0.10 to 0.18). The best guess from names is within 1.2x for 34% of pairs.** C30 measured one point (1.5x off costs about 10 cm). `payoff/friction_need.py` fills in the smaller errors: the same planner & ten old YCB boxes in MuJoCo, 40 episodes a row, everything but friction known exactly, & nothing learned from the first push. It gives C30's number back (9.8 cm).
+
+| friction off by | ln error | 1 push: median miss, cm | within 2 cm | 2 pushes: median miss, cm | within 2 cm |
+|---|---|---|---|---|---|
+| 1x | 0 | 0.3 | 95% | 0.1 | 100% |
+| 1.1x | 0.10 | 2.1 | 40% | 0.8 | 95% |
+| 1.2x | 0.18 | 4.1 | 8% | 2.1 | 48% |
+| 1.35x | 0.30 | 7.0 | 0% | 3.5 | 20% |
+| 1.5x | 0.41 | 9.8 | 0% | 4.6 | 8% |
+
+With weight guessed too (0.44 off on C30's boxes) there is even less room. A robot that learns from its first push is less sensitive than this, but then the push does the work, not the search.
+
+#### Proposal for step 2
+
+Rules & cost are in `docs/b39_rules.md`: (1) one constant, 0.20, as the bar; (2) the model's direct guess for "this object on this surface"; (3) its average with the names regression. **About $0.10, cap $1.** (Run since: see step 2 below.) I expect at most a small gain. The held-out test has at most 12 pairs, so it will probably end as "not shown".
+
+**My recommendation:** don't count on search for friction. Give it a sensible default (about 0.20 for household objects on hard tops, more for rubber) with an honest range, & let one test push measure it. Step 2 is cheap enough to settle the question, but it won't change that.
+
+#### Limits
+
+- **Yale carries most of this,** & it is one lab, static, light pushes, one example of each object. Its numbers were read off page images. The median of the 194 matches the paper's (0.255); the mean is 0.296 against the paper's 0.300. One value (soap box on linoleum) is cut off in the PDF & left out.
+- **The links from names to materials were written after the values had been seen,** as both are on the same page. The spreads in the regression were fixed before the first scoring & not changed.
+- The table gets the right names here. From a photo it would do worse.
+- The copied values are not in the repo (`data/b39/dev.csv` on Caleb's Mac), so the script runs only there.
+- **Not opened, because the connection was too slow:** PEER 2005/05 & 2005/07, the New Zealand furniture tests, the friction-from-vision set.
+
+### B39, step 2: the model's direct friction guess against "0.20 for everything" (2026-12-27)
+
+**It fails the gate: the direct guess is clearly worse than one constant on household objects.** On Yale's 215 pairs its mean abs ln error is 0.57 against 0.41 for the constant (+0.17 [+0.06, +0.26]); averaged with the names regression, 0.46 (+0.05 [-0.04, +0.13]). The rules asked for at least 0.05 *better*. So the work stopped there: **the held-out PhyPush values were not read, & nothing changes in the live path.** This closes the search for a better friction guess.
+
+Rules: `docs/b39_rules.md`, with the prompt committed before the first call (`929dd5d`). Code: `physest/estimator/b39.py`. Model: `claude-haiku-5-5`. 320 requests, $0.051. No answer failed.
+
+Mean abs ln error (0.41 is 1.5x off). "Minus the constant" is paired, with 95% intervals; negative is better.
+
+| guess | Yale (215) | Factbook (23) | IDPP (28) | NeRF2Physics (6) | minus the constant, Yale (**the gate**) | minus the constant, IDPP |
+|---|---|---|---|---|---|---|
+| one constant, 0.20 | 0.41 | 0.59 | 0.32 | 0.79 | | |
+| direct guess | 0.57 | 0.40 | 0.62 | 0.30 | **+0.17 [+0.06, +0.26]** | +0.30 [+0.09, +0.46] |
+| direct guess & names regression, averaged | 0.46 | 0.36 | 0.59 | 0.37 | **+0.05 [-0.04, +0.13]** | +0.28 [+0.10, +0.42] |
+| names regression alone (step 1) | 0.40 | 0.46 | 0.57 | 0.46 | -0.01 [-0.09, +0.06] | +0.25 [+0.06, +0.42] |
+
+- **It makes the handbook's mistake.** The guess is about 1.7x too high on Yale & 1.8x on IDPP, & hardly follows the truth (slope 0.15 & -0.02; 1 would follow it). On Yale it is as far off as today's table (0.58).
+- **Its ranges are too narrow:** the stated 68% range holds the truth for 39% of the 272 pairs.
+- **It does better than the constant on the two small sets** (students' tilt tests & felt pads), where friction is higher. That is why the plain mean over the four sources looks better: 0.47 for the direct guess against 0.53, -0.05 [-0.15, +0.04], & 0.45 for the average, -0.08 [-0.16, -0.01]. The gate was fixed on whole household objects because those are what the robot pushes.
+- **A photo helps a little, but not enough** (reported only): on 23 IDPP pairs 0.53 with the photo, 0.61 without, -0.08 [-0.12, -0.03]. The constant has 0.31 there.
+- **Memory check: clear.** 2 of 20 answers came within 2% of the paper (5 would have fired), & the model said it remembered none.
+
+My guess before the run (0.32 to 0.40 on Yale) was too kind to the model.
+
+**Limits.** The constant was chosen on Yale & IDPP themselves, so its lead is flattered; the rules said so & kept the gate hard on purpose. Yale is one lab & static values, turned into kinetic with 0.78. One model & one wording. The 0.20 itself has not been confirmed on untouched data.
+
 ## Part C
 
 ### C3, first slice: does a better physics estimate make planned pushes land closer? (2026-12-19)
@@ -6081,3 +6228,184 @@ My guess was wrong: I expected "partly", with path start or force timing the wor
 - Pressing on harder than 0.04 mm (about 0.2 N at 5,000 N/m) was not tested.
 - Vibration is only in the reading: it does not shake the box. No stick-slip, no friction that changes with speed, no belt resonance or skipped steps, no corner pads.
 - MuJoCo on both sides & one seed per editor.
+
+## C28: is "shove & slide" a fair test of the calibration layer? (simulated) (2026-12-27)
+
+**Yes, with the spring: friction, mass & center of mass all matter a lot (full pass). With the plain arm, only friction & center of mass do.** The decision by the rules: **use the spring, after checking that one can be built.** Until then it is a design on paper. This does not mean buying an arm yet: calibrated training must first beat well-trained randomization in simulation.
+
+Rules: `docs/c28_rules.md`, fixed before the run. Code: commit `0172195`. One scored run on 100 boxes (4.7 hours, 12 processes), no crash fixes. The arm's mass verdict was unclear, so the one allowed extension was used: 100 fresh boxes, plain arm only (1.5 hours). So the arm has 200 boxes, the others 100; 4 targets a box.
+
+### Success, %
+
+| the planner believes | arm (200) | spring (100) | force, control (100) | slow path, control (100) |
+|---|---|---|---|---|
+| truth | 75.9 | 75.8 | 76.2 | 87.8 |
+| mass wrong | 67.8 | 6.2 | 1.8 | 86.8 |
+| friction wrong | 9.1 | 4.8 | 0.8 | 85.0 |
+| center wrong | 27.9 | 28.0 | 21.2 | 27.5 |
+| all wrong (uncalibrated) | 4.9 | 14.0 | 8.0 | 27.8 |
+| all close (calibrated) | 60.5 | 50.2 | 43.5 | 73.8 |
+| randomized, no test shoves | 9.0 | 6.8 | 5.8 | 30.8 |
+| fitted to 5 test shoves | 55.1 | 61.5 | - | - |
+| randomized + the same 5 test shoves | 54.9 | 56.8 | - | - |
+
+### Verdicts (points, 95% intervals)
+
+| rule | arm | spring |
+|---|---|---|
+| 1. truth at least 70% | yes | yes |
+| 2. mass: drop | 8.1 [5.1, 11.2]: **unclear, so not shown to matter** | 69.5 [64.2, 74.5]: matters |
+| 2. friction: drop | 66.8 [63.1, 70.1]: matters | 71.0 [66.2, 75.5]: matters |
+| 2. center of mass: drop | 48.0 [43.8, 52.1]: matters | 47.8 [42.5, 53.0]: matters |
+| 3. all close - all wrong | 55.6 [52.1, 59.1]: yes | 36.2 [31.0, 41.5]: yes |
+| 4. all close - randomized | 51.5 [48.0, 55.0]: yes | 43.5 [38.8, 48.2]: yes |
+| **result** | **pass, not for mass** | **full pass** |
+| method check: fitted - (randomized + tests) | 0.2 [-3.4, 3.9]: holds up | 4.8 [0.5, 9.5]: holds up |
+
+**Rule 0 holds:** with the force pusher mass & friction matter (74.5 & 75.5 points); on the slow path mass does not (1.0 [-1.0, 3.0]).
+
+**What may be said:** calibration beats *blind* randomization on this task. **Not** that it beats randomization: given the same test shoves, both do about equally well. The spring's 4.8 points are under the 10 the rules ask for.
+
+### The extension changed the arm's numbers
+
+| arm | first 100 boxes | the 100 added | all 200 |
+|---|---|---|---|
+| truth | 80.0 | 71.8 | 75.9 |
+| mass: drop | 12.5 [8.5, 16.8] | 3.8 [-0.5, 7.8] | 8.1 [5.1, 11.2] |
+
+Mass probably costs a little on the arm, but far less than friction or the center of mass. The added boxes were harder even with the truth. Every other verdict is the same in both halves.
+
+### Also reported
+
+- **Calibration's accuracy** (median error of "fitted"): arm, friction 8.5%, mass 38.4%, center of mass 2.7 / 2.6% of the side; spring, 18.2%, 17.7%, 2.4 / 2.5%. So the 10% assumed for "all close" is **not** reached for mass on either pusher, nor for friction on the spring. "Fitted" still scores above "all close" on the spring (61.5 against 50.2%), perhaps because its errors in mass & friction partly cancel; that was not tested.
+- **Errors that cancel.** Spring, mass & friction wrong the same way / opposite ways: all wrong 2.0 / 26.0%, all close 33.5 / 67.0%. On the arm it makes little difference (6.0 / 3.8, 62.0 / 59.0).
+- **A second shove after a look** does not wipe out the gap: all close against all wrong is 83.8 / 45.4% (arm) & 94.8 / 39.0% (spring).
+- **Shove noise:** without it / twice as much, the truth gives 84.8 / 57.2% (arm) & 83.5 / 55.5% (spring). A real arm less repeatable than guessed would fail rule 1.
+- **The arm's motors** are at their limit for 44% of the sweep.
+- **The clouds are still a little too sure:** their middle 80% holds the truth 83, 64, 81, 80% of the time on the arm & 68, 68, 90, 88% on the spring (friction, mass, center x, y).
+
+**The guesses:** right that the arm passes without mass, that the spring is a full pass & that the method check comes out about equal. Wrong that rule 4 was the likeliest to fail: it passed by a wide margin.
+
+### Limits
+
+- MuJoCo on both sides, with the robot known exactly. Real errors come on top.
+- The spring has not been built, & the shove noise is a guess.
+- Plain boxes with invented numbers. The pass must be repeated on scans of objects whose data is online.
+- A planner that is told the numbers, not a trained policy.
+
+## C30: post-training on boxes where friction & weight both matter (simulated) (2026-12-27)
+
+**Without touching the object, practice around our guess beats randomized practice. With five test pushes, a calibrated simulator is no better than a randomized policy that reads the same pushes.** Rules: `docs/c30_rules.md`, fixed before any scored run. Practice in MuJoCo, test in Drake, which stands in for reality.
+
+One scored run: 64 boxes, 3 seeds, 1,344 trainings of 1 million pushes, 100 targets per policy, 2 pushes. Every gate had passed in the pilot (8 other boxes). No crash, no changed setting.
+
+- **A. Search only minus randomized: +12.8 points [+8.5, +17.1], is better; & search only minus randomized that knows the size: +10.5 points [+2.9, +18.3].**
+- **B. Calibrated minus randomized + test pushes: +0.1 points [-2.2, +2.6], no difference that matters.**
+
+### Drake, the headline
+
+| arm | within 2 cm, % | median miss, cm | with 1 more push, % |
+|---|---|---|---|
+| 0 start | 9.9 | 28.1 | 14.2 |
+| 1 uncalibrated | 11.2 | 29.0 | 14.5 |
+| 2 randomized | 51.9 | 1.9 | 82.2 |
+| 2b randomized, knows the size | 54.2 | 1.8 | 88.0 |
+| 3 search only | 64.7 | 1.3 | 89.8 |
+| 4 randomized + test pushes | 93.2 | 0.5 | 98.8 |
+| 5 calibrated | 93.3 | 0.4 | 98.0 |
+| 6 ceiling | 98.3 | 0.3 | 99.7 |
+
+Reported, deciding nothing (points): test pushes add 41.3 [33.9, 48.4] to randomizing & 28.6 [22.2, 35.3] to searching. Calibrated minus uncalibrated: 82.0 [73.6, 89.4]. Search only minus the true numbers: -33.7 [-40.7, -27.1]. A is +15.3 on the 36 boxes whose weight guess was within 1.5x & +9.6 on the other 28.
+
+### MuJoCo with the true numbers (report only)
+
+| arm | within 2 cm, % | median miss, cm | with 1 more push, % |
+|---|---|---|---|
+| 0 start | 8.6 | 26.2 | 14.0 |
+| 1 uncalibrated | 9.3 | 27.4 | 14.4 |
+| 2 randomized | 48.0 | 2.1 | 79.2 |
+| 2b randomized, knows the size | 50.8 | 2.0 | 85.1 |
+| 3 search only | 60.4 | 1.5 | 87.3 |
+| 4 randomized + test pushes | 92.0 | 0.5 | 98.1 |
+| 5 calibrated | 93.5 | 0.4 | 98.3 |
+| 6 ceiling | 99.2 | 0.3 | 99.9 |
+
+The same picture: A +12.4 [+8.3, +16.6], against 2b +9.6 [+2.5, +16.9], B +1.6 [-0.6, +3.8].
+
+### How even is it?
+
+By box (mean of 3 seeds; the 2-point band was chosen after the run):
+
+| | first ahead by over 2 points | behind by over 2 | within 2 | std over boxes, points |
+|---|---|---|---|---|
+| search only against randomized | 42 | 8 | 14 | 16.6 |
+| search only against randomized, knows the size | 34 | 30 | 0 | 31.0 |
+| calibrated against randomized + test pushes | 10 | 10 | 44 | 9.5 |
+
+So the gain over 2b is an average: on almost half of the boxes 2b was ahead. Seeds agree: A 12.2, 11.9 & 14.3 points; B -0.5, 0.1 & 0.7.
+
+### What may be said, & what not
+
+- **"Search only" means guessed from a saved photo & a material table, not looked up on the web.** No web page was used for these boxes.
+- **It is search's best case.** The materials of both surfaces are taken as recognised, which the photo path does not do today. How much of the gain comes from friction & how much from weight was not separated.
+- **Not "calibration beats randomization".** It beats *blind* randomization by a lot, but so does randomization that sees the test pushes. C28 found the same with a planner instead of trained policies.
+- **Knowing the object matters most with few looks.** One more push takes randomized from 52 to 82% & search only from 65 to 90%.
+- Simulation only; rigid boxes; listed weights; frictions measured on other objects; positions, not images; a pusher with a set force.
+
+**The guesses in the rules were wrong about A** (+3 points, & about 0 against 2b) & right about B (about 0), 4 minus 2 (+25 to +40; it was 41) & roughly 5 minus 3.
+
+**About an arm, by the rules' table:** go on towards one, with a test that needs no test pushes; with test pushes the claim is only "as good as randomization that sees them". C28 adds that weight matters on the SO-101 only with the spring. Not tested yet: search only against randomized on that arm.
+
+The run was shared by three machines, each doing a third of the boxes with the runner's own jobs; their starting policies were identical. The headline was recomputed from the raw distances with separate code. Raw scores: `data/c30_full/` (not in git).
+
+### Exploratory: would a second search after the pushes help? (2026-12-27)
+
+Idea: when the test pushes disagree with the guess, search the web again for a page that fits the felt weight. Checked for free on old data, outside C30's boxes; the script is not in the repo.
+
+- **Best case, the exact weight given after 5 test pushes** (10 YCB objects x 6 draws, Drake, C30's planner, no training): within 2 cm after 2 shoves 87% against 83%, +3 [-3, +12]. After 1 shove +10 [-3, +25], after 3 +12 [+2, +23]. The bar set before the run was 10 points; which number of shoves counts was not written down, & 2 is C30's task. Pushes alone already get the weight to 1.08x in the median.
+- **Saved pages:** some usable page lists a weight for 15 of the 18 objects the search was tuned on & 3 of 14 others; within 10% of the scale for 8 & 2.
+
+Not worth building for now.
+
+## C32: search only against randomized on the simulated SO-101, before buying one (2027-01-01)
+
+**With the spring tip, practice around our guess ties with randomized practice, so the check fails & the arm should not be bought for this claim.** The rules were written before the run: search only had to beat randomized & randomized that knows the size, by at least 5 points each with an interval above 0.
+
+43 of C30's 130 product boxes fit the arm (footprint 5-20 cm, height 3-15 cm, weight x friction at most 1 N). 4 targets each, C28's planner, noise & scoring (2 cm & 15 degrees), 32 worlds per belief, 2 shoves; worlds that disagree with the first shove are dropped. No training. One scored run, no box dropped.
+
+| spring tip | 1 shove, % | 2 shoves, % | median miss after 1 / 2, cm |
+|---|---|---|---|
+| uncalibrated | 2.3 | 5.2 | 17.1 / 11.9 |
+| randomized | 8.7 | 77.9 | 6.4 / 1.1 |
+| randomized, knows the size | 12.2 | 66.3 | 6.2 / 1.1 |
+| search only | 13.4 | 77.3 | 5.2 / 1.0 |
+| true numbers | 76.7 | 98.3 | 1.1 / 0.4 |
+
+- **Search only minus randomized: -0.6 points [-9.3, +8.7], no difference that matters.** Ahead on 10 boxes, behind on 11.
+- **Search only minus randomized that knows the size: +11.0 [+0.6, +22.1], better.**
+- The setup is valid: the true numbers reach 98.3% (the rules asked for 70).
+
+### Side question: the plain tip at two motor voltages (decides nothing, by the rules)
+
+2 targets a box, so half the data.
+
+| 2 shoves, % | 5 V | 12 V |
+|---|---|---|
+| uncalibrated | 22.1 | 22.1 |
+| randomized | 46.5 | 37.2 |
+| randomized, knows the size | 46.5 | 48.8 |
+| search only | 59.3 | 53.5 |
+| true numbers | 84.9 | 84.9 |
+| search only minus randomized | +12.8 [+1.2, +25.6] | +16.3 [+3.5, +27.9] |
+| search only minus randomized, knows the size | +12.8 [0.0, +25.6] | +4.7 [-7.0, +16.3] |
+
+Here search only is ahead of randomized at both voltages. That is a lead, not a result: it was a side question, the intervals are wide, & neither voltage clears both comparisons with an interval above 0. The stronger motors did not raise success.
+
+### Limits
+
+- The same boxes & guesses as C30, so not a fresh test of the guesses. "Search only" has C30's meaning: a saved photo & a material table, no web lookup.
+- A planner, not trained policies; MuJoCo on both sides; the spring tip has not been built; the 12 V motor speed is unverified.
+- It differs from C30 (+12.8 points) in the pusher, the boxes, the planner & the simulator, so the cause of the different answer is not known.
+- Calibration from test pushes was not tested here. C28 & C30 found it level with randomization that sees the same pushes.
+
+Raw scores & the script: `data/arm_check/` (not in git).

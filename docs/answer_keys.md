@@ -228,3 +228,21 @@ Every loader returns a list of `AnswerKey` records (`physest/datasets/answer_key
 2. **13 GB for VisPhysQuant images**, & **14.5 GB for XDen-1K meshes**: both are needed before those sets can be used end to end, & both are over this task's 3 GB allowance.
 3. **SMDRA's paper.** Anyone with IEEE Xplore access can resolve the unverified points (probe material, static or kinetic).
 4. **Center of mass has no measured answer key at all.** If "derived from X-ray" is not good enough under the measured-only rule, the honest position is that center-of-mass accuracy cannot currently be scored against real objects, only in simulation.
+
+## Friction sources found for B39 (2026-12-27)
+
+Searched for measured friction of everyday objects & surfaces. "Read" means the values were copied to `data/b39/` (not in the repo). None needed a form or an account.
+
+| source | pairs | how measured | static or kinetic | photos | licence | status |
+|---|---|---|---|---|---|---|
+| [Matheus & Dollar, IROS 2010](https://www.eng.yale.edu/grablab/pubs/matheus_iros2010.pdf), "Objects of Daily Living" | 215: 65 household objects on 3 surfaces, 7 of them on 6 | pushed by a probe with a force sensor, repeated, mean & std given | static | a few examples, not per object | IEEE copyright on the paper | **read**, development |
+| [The Physics Factbook](https://hypertextbook.com/facts/2005/wood.shtml): wood, aluminum, rubber, granite, glass & paper pages | 23 | students' tilt test with an accelerometer, one trial | static | the set-up only | "educational, fair use website" | **read**, development |
+| [PhyPush, arXiv 2605.26284](https://arxiv.org/abs/2605.26284) | 47 conditions; 4 objects, so at most 12 different pairs on 3 surfaces (rough wood, smooth wood, rubber) | timed slide down a slope, on video | kinetic | in the paper's figures | CC BY 4.0 | **held out**, values not looked at |
+| [Timoshenko oscillator, arXiv 1710.04481](https://arxiv.org/abs/1710.04481) | 8 rigid materials & 2 foams on PVC tube | oscillation period | kinetic | the set-up only | not checked | seen, not used: PVC tube is no household surface |
+| [PEER report 2005/05](https://peer.berkeley.edu/publications/2005-05), lab equipment on lab benches | not counted | friction tests & a shake table (from its abstract) | not checked | likely | public PDF, 33 MB; terms not checked | not opened; a second held-out candidate |
+| [PEER report 2005/07](https://peer.berkeley.edu/sites/default/files/peer_507_d._konstantinidis_n.makris.pdf), lab equipment on floors | not counted | slow pulls | likely both | likely | public PDF; terms not checked | not opened; heavy equipment |
+| [Office furniture on carpet & vinyl, Bulletin NZSEE 51(1)](https://bulletin.nzsee.org.nz/article/view/41) | not counted | pull & shake-table tests | both | likely | public PDF; terms not checked | not opened. Its abstract gives 0.36 to 0.45 static without wheels |
+| [Friction from vision, GTF set](https://www.martimbrandao.com/friction-from-vision/) | 43 floor surfaces against a robot's foot | not checked | static | **yes, one each,** plus 12 people's guesses from the photo | asks to be cited; no licence named | not downloaded. The best test of "can a photo show friction?" |
+| [Penn Haptic Texture Toolkit](https://repository.upenn.edu/meam_papers/299) | 100 materials against a hand-held tool | force recordings; friction must be worked out | kinetic | yes | free with attribution | not downloaded; a tool tip, not an object on a table |
+
+**Needs the owner** (paid or behind a wall): VDI 2700 part 14 & the Fraunhofer / DEKRA load-securing tables behind it (cartons, pallets, plywood); the journal versions of the PEER work; SMDRA's paper, which would say what its probe is made of. **Still not released:** no download of IPE-Real turned up (its paper is arXiv 2612.06280).
